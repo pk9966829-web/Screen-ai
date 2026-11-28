@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase1-\${{ github.workflow }}-\${{ github.ref }}
+  group: phase1-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
