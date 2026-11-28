@@ -103,6 +103,16 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "reversible": True,
         "description": "Set device volume within the platform's supported limits.",
     },
+    "device.app.launch": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Launch one application from the Windows desktop executor allow-list.",
+    },
+    "device.browser.open_url": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Open a validated HTTPS page in the user's default browser.",
+    },
     "device.volume.action": {
         "platforms": ["desktop"],
         "risk": "low",
