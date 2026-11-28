@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, File, Header, HTTPException
+from fastapi import FastAPI, UploadFile, File, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -660,6 +660,10 @@ class AskRequest(BaseModel):
     include_screen: bool = False
 
 
+class NativeExecutionRequest(BaseModel):
+    command: str
+
+
 class TaskRequest(BaseModel):
     task_name: Optional[str] = None
     step: Optional[str] = None
@@ -800,6 +804,67 @@ async def receive_screen(
     file_path.write_bytes(payload)
     return active_pipeline.process_image(str(file_path))
 
+
+
+
+@app.get("/execution-agent/status")
+def execution_agent_status():
+    """Report native execution and optional standalone-agent availability."""
+    mounted_agent_routes = [
+        route.path for route in app.routes
+        if route.path.startswith("/vosi-execution") or route.path.startswith("/execution-agent/")
+    ]
+    native_capabilities = [
+        "open_app_or_website", "youtube_search", "web_search", "calculator",
+        "volume_set", "volume_up_down_mute", "pc_lock", "wifi_settings",
+        "bluetooth_settings", "screenshot", "timer_shortcut",
+    ]
+    return {
+        "success": True,
+        "available": True,
+        "executor": "native_allowlisted_command_router",
+        "platform": os.name,
+        "native_capabilities": native_capabilities,
+        "standalone_agent_available": bool(mounted_agent_routes),
+        "standalone_agent_routes": mounted_agent_routes,
+        "message": "Native command executor is loaded. Commands run only through the allowlisted local router; unsupported commands are not passed to a shell.",
+    }
+
+
+@app.post("/execution-agent/execute")
+def execute_native_command(
+    req: NativeExecutionRequest,
+    request: Request,
+    x_vosi_account_token: str | None = Header(default=None),
+):
+    """Execute an allowlisted command on the backend host; loopback only."""
+    client_host = request.client.host if request.client else ""
+    try:
+        import ipaddress
+        is_loopback = ipaddress.ip_address(client_host).is_loopback
+    except ValueError:
+        is_loopback = False
+    if not is_loopback:
+        raise HTTPException(status_code=403, detail="Native PC execution is available only from the local desktop app/browser.")
+    _account_user_id(x_vosi_account_token)
+    command = (req.command or "").strip()
+    if not command or len(command) > 2000:
+        raise HTTPException(status_code=422, detail="Enter a command between 1 and 2000 characters.")
+    result = route_local_command(command)
+    if result is None:
+        return {"success": False, "supported": False, "executed": False,
+                "message": "This command is not supported by the native allowlist. No action was taken."}
+    requires_confirmation = bool(result.get("requires_confirmation"))
+    executed = bool(result.get("success")) and not requires_confirmation
+    return {
+        "success": bool(result.get("success")),
+        "supported": True,
+        "executed": executed,
+        "requires_confirmation": requires_confirmation,
+        "command": command,
+        "result": result,
+        "message": result.get("understanding", "Command processed."),
+    }
 
 @app.post("/ask")
 def ask_screen_ai(
