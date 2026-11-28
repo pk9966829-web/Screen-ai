@@ -24,6 +24,8 @@ This branch connects the desktop chat UI to the existing allowlisted Windows com
 - Set volume, volume up/down, mute toggle
 - Lock PC
 - Open Wi-Fi/Bluetooth settings
+- Launch a fixed allow-list of Windows apps (Calculator, Notepad, Explorer, Task Manager, Paint, Edge, Chrome, Office apps)
+- Open validated HTTPS pages in the default browser
 - Screenshot
 - Windows Clock timer shortcut (timer entry is manual)
 
@@ -31,4 +33,21 @@ Unsupported commands return `supported=false` and `executed=false`. No shell exe
 
 ## Boundaries and next steps
 
-This is the native desktop executor bridge, not the missing separately packaged standalone VOSI agent. The standalone archive/package must be supplied and audited before it can be wired in. Next work is to extend safe command coverage, add verified execution receipts and action history, and connect the paired-device task runtime to native desktop capabilities without allowing remote clients to execute PC commands.
+## Paired Windows task executor
+
+The Windows desktop UI already has a secure pairing panel and worker loop:
+- Pairing code is one-time and expires after five minutes.
+- Device bearer token is stored through Windows Credential Manager.
+- The app sends a heartbeat every 60 seconds and polls available tasks every 15 seconds.
+- Tasks are claimed by the paired desktop, executed through fixed Tauri commands, and reported to the task ledger.
+- Sensitive shutdown/restart requests are shown as a local confirmation dialog before approval is sent; the native OS command still requires the explicit confirmed flag.
+
+New desktop task capabilities added in this change:
+- `device.app.launch`: fixed executable allow-list; no arbitrary executable paths or shell strings.
+- `device.browser.open_url`: HTTPS only, rejects embedded credentials, control/whitespace and overlong URLs.
+
+The task planner checks that a matching online paired device advertises the capability before queuing a task. Multi-step tasks remain sequential in the durable runtime. The executor reports the native adapter's success message in its receipt; this confirms the native API accepted the action, not that a human-visible page finished loading.
+
+## Standalone agent package
+
+The standalone execution-agent package is not present in this repository tree. It must be provided as a release/archive or repository path before integration. It will be inspected for its process model, permissions, network endpoints, update mechanism, and shell/command surface before any code is connected. No availability claim is made for that separate package.
