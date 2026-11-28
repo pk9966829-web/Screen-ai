@@ -321,6 +321,11 @@ async function askScreenAI(message?: string) {
     return;
   }
 
+  addTimelineItem("You asked CHERRY AI", question, "violet");
+  if (askInput) askInput.value = "";
+  setStatus("CHECKING COMMAND...");
+  mascot?.classList.add("thinking");
+
   // Try the native allowlisted executor first. Unsupported chat/screen questions
   // fall through to the existing AI endpoint without being executed.
   try {
@@ -349,9 +354,6 @@ async function askScreenAI(message?: string) {
 
   setStatus("THINKING...");
   mascot?.classList.add("thinking");
-  addTimelineItem("You asked CHERRY AI", question, "violet");
-  if (askInput) askInput.value = "";
-
   try {
     const response = await fetch("http://127.0.0.1:8001/ask", {
       method: "POST",
