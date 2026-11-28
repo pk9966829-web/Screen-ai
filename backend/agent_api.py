@@ -178,7 +178,7 @@ def request_agent_task(
         supported_targets = {
             "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page", "commerce.order.place"},
             "desktop": {
-                "device.alarm.create", "device.volume.action", "device.timer.create",
+                "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
                 "device.pc.shutdown", "device.pc.restart",
             },
