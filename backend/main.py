@@ -820,8 +820,8 @@ def _is_loopback_client(request: Request) -> bool:
 def execution_agent_status():
     """Report native execution and optional standalone-agent availability."""
     mounted_agent_routes = [
-        route.path for route in app.routes
-        if route.path.startswith("/vosi-execution") or route.path.startswith("/execution-agent/")
+        route.path for route in app.routes if hasattr(route, "path")
+        and (route.path.startswith("/vosi-execution") or route.path.startswith("/execution-agent/"))
     ]
     native_capabilities = [
         "open_app_or_website", "youtube_search", "web_search", "calculator",
