@@ -4,7 +4,7 @@ import main
 from local_command import _open_target
 
 
-client = TestClient(main.app)
+client = TestClient(main.app, client=("127.0.0.1", 54321))
 
 
 def test_execution_agent_status_reports_native_executor():
