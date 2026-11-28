@@ -55,6 +55,24 @@ fn open_device_target(app: tauri::AppHandle, target: String) -> Result<(), Strin
         .map_err(|error| format!("Could not open the requested page: {error}"))
 }
 
+/// Open a validated HTTPS URL requested by the user. Credentials and non-HTTPS schemes are rejected.
+#[tauri::command]
+fn open_approved_url(app: tauri::AppHandle, url: String) -> Result<String, String> {
+    let value = url.trim();
+    if value.len() > 2048 || value.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return Err("The requested URL is invalid or too long.".into());
+    }
+    let rest = value.strip_prefix("https://").ok_or("Only HTTPS pages can be opened by a desktop task.")?;
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') || authority.starts_with('.') || authority.ends_with('.')
+        || !authority.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | ':')) {
+        return Err("The requested HTTPS host is invalid.".into());
+    }
+    app.opener().open_url(value, None::<&str>)
+        .map_err(|error| format!("Could not open the requested page: {error}"))?;
+    Ok(format!("Opened {value} in the default browser."))
+}
+
 /// Search a fixed, trusted provider. The query is treated only as encoded URL data.
 #[tauri::command]
 fn search_device_web(app: tauri::AppHandle, provider: String, query: String) -> Result<(), String> {
@@ -359,7 +377,7 @@ async fn hide_voice_companion(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, open_device_target, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
+        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
         .setup(|app| {
             #[cfg(desktop)]
             {
