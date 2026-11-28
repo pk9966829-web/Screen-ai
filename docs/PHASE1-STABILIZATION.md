@@ -46,3 +46,4 @@ Stabilize the integrated baseline without merging into main or renaming Android 
 - 2026-11-29: Updated visible README/Tauri/Android project branding to CHERRY AI while retaining legacy identifiers.
 - 2026-11-29: Added separate pinned runtime/test dependency locks; Dockerfile uses runtime lock.
 - 2026-11-29: CI includes Android, Windows Tauri, and Docker builds; results pending.
+- 2026-11-29: Fixed Tauri API/CLI/Rust crate version mismatch; refreshed frontend lock to Tauri API 2.12.5, CLI 2.12.6, Vite 8.4.0. Windows Tauri build and `npm audit --audit-level=high` both passed in the dependency-refresh workflow. Full Phase 1 CI rerun is pending on the refreshed branch.
