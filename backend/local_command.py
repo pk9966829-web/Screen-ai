@@ -237,9 +237,18 @@ def route_local_command(message: str) -> dict[str, Any] | None:
         return {"success": False, "local_command": True,
                 "understanding": "Please specify a brightness percentage, for example: set screen brightness to 70%."}
 
-    if low in {"mute", "mute volume", "unmute", "unmute volume", "volume up", "volume down", "increase volume", "decrease volume"}:
+    volume_action_aliases = {
+        "mute": "mute", "mute volume": "mute", "mute my volume": "mute", "turn volume off": "mute",
+        "unmute": "unmute", "unmute volume": "unmute", "unmute my volume": "unmute", "turn volume on": "unmute",
+        "volume up": "up", "turn volume up": "up", "increase volume": "up", "increase my volume": "up",
+        "raise volume": "up", "turn up the volume": "up", "volume down": "down",
+        "turn volume down": "down", "decrease volume": "down", "decrease my volume": "down",
+        "lower volume": "down", "turn down the volume": "down",
+    }
+    volume_action = volume_action_aliases.get(low)
+    if volume_action:
         if platform.system() == "Windows":
-            key = {"mute":"0xAD","mute volume":"0xAD","unmute":"0xAD","unmute volume":"0xAD","volume up":"0xAF","increase volume":"0xAF","volume down":"0xAE","decrease volume":"0xAE"}[low]
+            key = {"mute":"0xAD","unmute":"0xAD","up":"0xAF","down":"0xAE"}[volume_action]
             # Windows key event; mute/unmute toggles, so cannot guarantee state.
             ctypes.windll.user32.keybd_event(int(key, 16), 0, 0, 0)
             ctypes.windll.user32.keybd_event(int(key, 16), 0, 2, 0)
