@@ -77,3 +77,19 @@ def test_unsafe_brightness_range_rejected(monkeypatch):
     result = route_local_command("set brightness to 120%")
     assert result["local_command"] and not result["success"]
     assert "between 0 and 100%" in result["understanding"]
+
+
+def test_natural_volume_action_aliases_route_locally(monkeypatch):
+    import local_command
+    calls = []
+    class User32:
+        @staticmethod
+        def keybd_event(key, scan, flags, extra):
+            calls.append((key, flags))
+    class Windll:
+        user32 = User32()
+    monkeypatch.setattr(local_command.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(local_command.ctypes, "windll", Windll(), raising=False)
+    result = route_local_command("increase my volume")
+    assert result["success"] and "Windows audio key command" in result["understanding"]
+    assert calls
