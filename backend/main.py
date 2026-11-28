@@ -807,6 +807,15 @@ async def receive_screen(
 
 
 
+
+
+def _is_loopback_client(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    try:
+        import ipaddress
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 @app.get("/execution-agent/status")
 def execution_agent_status():
     """Report native execution and optional standalone-agent availability."""
@@ -838,13 +847,7 @@ def execute_native_command(
     x_vosi_account_token: str | None = Header(default=None),
 ):
     """Execute an allowlisted command on the backend host; loopback only."""
-    client_host = request.client.host if request.client else ""
-    try:
-        import ipaddress
-        is_loopback = ipaddress.ip_address(client_host).is_loopback
-    except ValueError:
-        is_loopback = False
-    if not is_loopback:
+    if not _is_loopback_client(request):
         raise HTTPException(status_code=403, detail="Native PC execution is available only from the local desktop app/browser.")
     _account_user_id(x_vosi_account_token)
     command = (req.command or "").strip()
@@ -869,6 +872,7 @@ def execute_native_command(
 @app.post("/ask")
 def ask_screen_ai(
     req: AskRequest,
+    request: Request,
     x_vosi_account_token: str | None = Header(default=None),
 ):
     user_id = _account_user_id(x_vosi_account_token)
@@ -880,7 +884,7 @@ def ask_screen_ai(
     # Local allowlisted commands are intercepted before any AI/provider call,
     # even while screen observation is active. Unrecognised requests continue
     # to the normal screen-aware AI path below.
-    local_result = route_local_command(message)
+    local_result = route_local_command(message) if _is_loopback_client(request) else None
     if local_result is not None:
         return {"success": local_result.get("success", False), "message": message,
                 "brain": local_result, "local_command": True, "screen_used": False}
