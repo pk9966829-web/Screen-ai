@@ -26,7 +26,8 @@ The backend environment has its own requirements. Install those using the reposi
 In a separate PowerShell terminal, from the repository root:
 
 ```powershell
-$Env:VOSI_AGENT_TOKEN = Read-Host "Enter VOSI_AGENT_TOKEN"
+$secureToken = Read-Host "Enter VOSI_AGENT_TOKEN" -AsSecureString
+$Env:VOSI_AGENT_TOKEN = [System.Net.NetworkCredential]::new("", $secureToken).Password
 py -3.12 -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -78,7 +79,7 @@ py -3.12 -m desktop.executor
 | `device.app.launch` | Opens a fixed safe application alias using the existing local command router. | Checks for the expected process. Folder aliases without a unique process are not marked verified. |
 | `device.browser.open_url` | Opens a validated HTTPS URL in the default browser. | Checks browser process command-line evidence for the URL or host. If unavailable, reports unverified. |
 | `device.volume.set` | Sets volume through the existing allow-listed command router. | Reads volume back through WinMM and compares with the requested level. |
-| `device.volume.action` | Supports up/down/mute/unmute through the existing router. | Up/down checks a volume delta. Mute/unmute are executed but remain unverified because the router exposes no mute-state readback. |
+| `device.volume.action` | Supports volume up/down through the existing router. | Checks the volume delta. Mute/unmute are rejected before dispatch because the router exposes no mute-state readback. |
 
 Keyboard injection, system power actions, alarms, timers, and settings shortcuts are deliberately not advertised by this first executor version. Add them only after their approval and verification requirements are implemented.
 
