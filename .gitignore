@@ -8,3 +8,16 @@ screen ai/src-tauri/target/
 
 *.pyc
 .env
+backend/gmail_token.json
+backend/vosi_companion.sqlite3
+backend/vosi_agent.db
+backend/*.backup
+backend/*.whatsapp-backup
+
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/local.properties
+android/kotlin-error.log
+*.before-*
