@@ -35,6 +35,27 @@ def test_desktop_shortcuts_are_fixed_allow_list_only():
     assert not brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "run arbitrary sequence"})
 
 
+def test_desktop_keyboard_task_plan_requires_online_capability_and_approval(tmp_path):
+    from agent_runtime import AgentRuntime
+
+    runtime = AgentRuntime(tmp_path / "keyboard-plan.sqlite3")
+    plan = {
+        "goal": "Type a note into the active Windows app",
+        "steps": [{
+            "step_id": "type-note",
+            "capability": "device.keyboard.type_text",
+            "target_platform": "desktop",
+            "title": "Type the note",
+            "arguments": {"text": "A simple test note"},
+        }],
+    }
+    device = {"platform": "desktop", "capabilities": ["device.keyboard.type_text"], "status": "online"}
+    task = brain._safe_task_plan(plan, "Type a simple note into Notepad", runtime, [device])
+    assert task is not None
+    assert task["steps"][0]["capability"] == "device.keyboard.type_text"
+    assert task["steps"][0]["approval_required"] is True
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([
