@@ -2849,7 +2849,7 @@
                 }
             }
             for (const task of (Array.isArray(data.tasks) ? data.tasks : []).slice(0, 3)) {
-                if (!["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text"].includes(task.capability)) continue;
+                if (!["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text", "device.keyboard.shortcut"].includes(task.capability)) continue;
                 const claimResponse = await fetch(DEVICE_API + "/agent/tasks/" + encodeURIComponent(task.task_id) + "/claim", {
                     method: "POST",
                     headers: { "Authorization": "Bearer " + credential.device_token }
@@ -2857,7 +2857,7 @@
                 if (!claimResponse.ok) continue;
                 const claimed = await claimResponse.json();
                 const step = claimed.step;
-                if (!step || !["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text"].includes(step.capability)) continue;
+                if (!step || !["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text", "device.keyboard.shortcut"].includes(step.capability)) continue;
                 try {
                     let message;
                     if (step.capability === "device.alarm.create") {
@@ -2886,6 +2886,13 @@
                         if (!["calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"].includes(appName)) throw new Error("This Windows app is not on the approved launch list.");
                         await invoke("launch_device_app", { target: appName });
                         message = "Windows launched " + appName + ".";
+                    } else if (step.capability === "device.keyboard.shortcut") {
+                        const shortcut = step.arguments?.shortcut;
+                        const allowed = ["CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X", "CTRL+Z", "CTRL+Y", "CTRL+S", "CTRL+F", "CTRL+L", "CTRL+W", "CTRL+SHIFT+T", "ESC", "TAB", "BACKSPACE"];
+                        if (typeof shortcut !== "string" || !allowed.includes(shortcut)) {
+                            throw new Error("Keyboard shortcut is not on the fixed CHERRY AI allow-list.");
+                        }
+                        message = await invoke("send_approved_shortcut", { shortcut });
                     } else if (step.capability === "device.keyboard.type_text") {
                         const text = step.arguments?.text;
                         if (typeof text !== "string" || text.length < 1 || Array.from(text).length > 500 || Array.from(text).some(ch => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127)) {
@@ -2938,7 +2945,7 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     pairing_code: pairingCode,
-                    capabilities: ["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text"]
+                    capabilities: ["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text", "device.keyboard.shortcut"]
                 })
             });
             const data = await response.json();
