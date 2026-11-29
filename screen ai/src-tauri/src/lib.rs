@@ -160,7 +160,7 @@ fn type_text_into_foreground(text: String) -> Result<String, String> {
         #[repr(C)]
         struct KeybdInput { w_vk: u16, w_scan: u16, dw_flags: u32, time: u32, dw_extra_info: usize }
         #[repr(C)]
-        union InputUnion { ki: KeybdInput, padding: [usize; 4] }
+        union InputUnion { ki: KeybdInput, #[cfg(target_pointer_width = "64")] padding: [usize; 4], #[cfg(target_pointer_width = "32")] padding: [usize; 6] }
         #[repr(C)]
         struct Input { input_type: u32, data: InputUnion }
 
