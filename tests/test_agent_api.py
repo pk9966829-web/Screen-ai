@@ -616,7 +616,7 @@ def test_desktop_text_entry_task_is_bounded_and_local_approval_gated(monkeypatch
         }).json()["device"]
 
     phone = pair("android", "Phone", ["agent.task.request"])
-    desktop = pair("desktop", "PC", ["device.keyboard.type_text"])
+    pair("desktop", "PC", ["device.keyboard.type_text"])
     phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
     response = client.post("/agent/tasks/request", headers=phone_headers, json={
         "goal": "Type a short note into the active app",
