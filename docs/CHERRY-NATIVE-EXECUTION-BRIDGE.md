@@ -59,6 +59,7 @@ The standalone execution-agent package is not present in this repository tree. I
 ### Phase 2 implementation progress
 
 - [x] Bounded plain-text task capability wired through planner, task API, paired Windows executor, and Tauri native bridge.
+- [x] Fixed keyboard shortcuts wired through the task stack with an allow-list (Ctrl+A/C/V/X/Z/Y/S/F/L/W, Ctrl+Shift+T, Esc, Tab, Backspace) and native local confirmation.
 - [x] Text is limited to 500 characters / 1,000 UTF-16 units and rejects control characters.
 - [x] Windows captures the foreground window title and refuses CHERRY AI/VOSI windows.
 - [x] Native OS yes/no confirmation displays target window and exact text preview before input.
@@ -69,7 +70,7 @@ The standalone execution-agent package is not present in this repository tree. I
 ### Phase 2 remaining work (Windows interactive execution)
 
 - [x] Bounded plain-text entry adapter implemented (Windows build and manual tests pending).
-- [ ] Keyboard shortcut adapter using a fixed key allow-list (no arbitrary key sequences).
+- [x] Fixed allow-list keyboard shortcut adapter implemented with local OS confirmation (Windows build/manual behavior tests pending).
 - [ ] Mouse click/scroll adapter with bounded coordinates and explicit foreground-window targeting; do not silently click background windows.
 - [x] Text adapter captures foreground title, rejects CHERRY AI/VOSI, and rechecks/restores target after native confirmation. Other input primitives still need their own focus checks.
 - [ ] Support basic app workflows (Notepad typing, Calculator entry, Explorer navigation) using explicit, testable step primitives.
