@@ -143,6 +143,87 @@ fn launch_device_app(target: String) -> Result<(), String> {
     }
 }
 
+/// Send one fixed, allow-listed keyboard shortcut to the foreground Windows app after local approval.
+#[tauri::command]
+fn send_approved_shortcut(shortcut: String) -> Result<String, String> {
+    let (modifiers, key): (Vec<u16>, u16) = match shortcut.as_str() {
+        "CTRL+A" => (vec![0x11], 0x41),
+        "CTRL+C" => (vec![0x11], 0x43),
+        "CTRL+V" => (vec![0x11], 0x56),
+        "CTRL+X" => (vec![0x11], 0x58),
+        "CTRL+Z" => (vec![0x11], 0x5A),
+        "CTRL+Y" => (vec![0x11], 0x59),
+        "CTRL+S" => (vec![0x11], 0x53),
+        "CTRL+F" => (vec![0x11], 0x46),
+        "CTRL+L" => (vec![0x11], 0x4C),
+        "CTRL+W" => (vec![0x11], 0x57),
+        "CTRL+SHIFT+T" => (vec![0x11, 0x10], 0x54),
+        "ESC" => (vec![], 0x1B),
+        "TAB" => (vec![], 0x09),
+        "BACKSPACE" => (vec![], 0x08),
+        _ => return Err("Shortcut is not on CHERRY AI's fixed allow-list.".into()),
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::mem::size_of;
+        type Hwnd = *mut std::ffi::c_void;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct KeybdInput { w_vk: u16, w_scan: u16, dw_flags: u32, time: u32, dw_extra_info: usize }
+        #[repr(C)]
+        union InputUnion { ki: KeybdInput, #[cfg(target_pointer_width = "64")] padding: [usize; 4], #[cfg(target_pointer_width = "32")] padding: [usize; 6] }
+        #[repr(C)]
+        struct Input { input_type: u32, data: InputUnion }
+        const INPUT_KEYBOARD: u32 = 1;
+        const KEYEVENTF_KEYUP: u32 = 0x0002;
+        const MB_YESNO: u32 = 0x00000004;
+        const MB_ICONWARNING: u32 = 0x00000030;
+        const MB_TOPMOST: u32 = 0x00040000;
+        const IDYES: i32 = 6;
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetForegroundWindow() -> Hwnd;
+            fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
+            fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
+            fn SetForegroundWindow(hwnd: Hwnd) -> i32;
+            fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, flags: u32) -> i32;
+        }
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.is_null() { return Err("No foreground window is available.".into()); }
+        let mut title_buffer = [0u16; 512];
+        let title_len = unsafe { GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32) };
+        let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+        if title.trim().is_empty() || title.to_ascii_lowercase().contains("cherry ai") || title.to_ascii_lowercase().contains("vosi") {
+            return Err("Refusing to send a shortcut to CHERRY AI or an unidentified window. Focus the destination app.".into());
+        }
+        let prompt = format!("CHERRY AI wants to send shortcut {} to foreground window \"{}\". This may change or close content in that app. Continue?", shortcut, title);
+        let prompt_w: Vec<u16> = prompt.encode_utf16().chain(std::iter::once(0)).collect();
+        let caption_w: Vec<u16> = "Approve CHERRY AI keyboard shortcut".encode_utf16().chain(std::iter::once(0)).collect();
+        if unsafe { MessageBoxW(hwnd, prompt_w.as_ptr(), caption_w.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_TOPMOST) } != IDYES {
+            return Err("User declined the keyboard shortcut.".into());
+        }
+        if unsafe { SetForegroundWindow(hwnd) } == 0 || unsafe { GetForegroundWindow() } != hwnd {
+            return Err("Could not restore the target app after approval; shortcut not sent.".into());
+        }
+        let mut inputs: Vec<Input> = Vec::with_capacity((modifiers.len() + 1) * 2);
+        for vk in &modifiers {
+            inputs.push(Input { input_type: INPUT_KEYBOARD, data: InputUnion { ki: KeybdInput { w_vk: *vk, w_scan: 0, dw_flags: 0, time: 0, dw_extra_info: 0 } } });
+        }
+        inputs.push(Input { input_type: INPUT_KEYBOARD, data: InputUnion { ki: KeybdInput { w_vk: key, w_scan: 0, dw_flags: 0, time: 0, dw_extra_info: 0 } } });
+        inputs.push(Input { input_type: INPUT_KEYBOARD, data: InputUnion { ki: KeybdInput { w_vk: key, w_scan: 0, dw_flags: KEYEVENTF_KEYUP, time: 0, dw_extra_info: 0 } } });
+        for vk in modifiers.iter().rev() {
+            inputs.push(Input { input_type: INPUT_KEYBOARD, data: InputUnion { ki: KeybdInput { w_vk: *vk, w_scan: 0, dw_flags: KEYEVENTF_KEYUP, time: 0, dw_extra_info: 0 } } });
+        }
+        if unsafe { GetForegroundWindow() } != hwnd { return Err("Target focus changed; shortcut not sent.".into()); }
+        let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32) };
+        if sent != inputs.len() as u32 { return Err(format!("Windows accepted only {sent} of {} shortcut events.", inputs.len())); }
+        return Ok(format!("Windows accepted all {} events for {} in \"{}\". App outcome is not verified.", sent, shortcut, title));
+    }
+    #[cfg(not(target_os = "windows"))]
+    { let _ = shortcut; Err("Keyboard shortcuts are available only in the Windows desktop app.".into()) }
+}
+
 /// Type bounded plain text into the foreground Windows app after an OS-level local approval prompt.
 #[tauri::command]
 fn type_text_into_foreground(text: String) -> Result<String, String> {
@@ -467,7 +548,7 @@ async fn hide_voice_companion(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, type_text_into_foreground, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
+        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
         .setup(|app| {
             #[cfg(desktop)]
             {
