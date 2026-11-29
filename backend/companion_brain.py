@@ -27,7 +27,7 @@ MAX_MEMORIES = 50
 IMPLEMENTED_EXECUTORS = {
     "android": {"device.alarm.create", "device.volume.set"},
     "desktop": {
-        "device.alarm.create", "device.volume.action", "device.app.launch", "device.browser.open_url",
+        "device.alarm.create", "device.volume.action", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text",
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
     },
@@ -258,6 +258,9 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         return arguments.get("action") in {"up", "down", "mute", "unmute"}
     if capability == "device.app.launch":
         return arguments.get("app") in {"calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"}
+    if capability == "device.keyboard.type_text":
+        value = arguments.get("text")
+        return isinstance(value, str) and 1 <= len(value) <= 500 and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
     if capability == "device.browser.open_url":
         from urllib.parse import urlsplit
         raw = arguments.get("url")
