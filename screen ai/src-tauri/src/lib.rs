@@ -217,7 +217,14 @@ fn send_approved_shortcut(shortcut: String) -> Result<String, String> {
         }
         if unsafe { GetForegroundWindow() } != hwnd { return Err("Target focus changed; shortcut not sent.".into()); }
         let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32) };
-        if sent != inputs.len() as u32 { return Err(format!("Windows accepted only {sent} of {} shortcut events.", inputs.len())); }
+        if sent != inputs.len() as u32 {
+            let release_inputs: Vec<Input> = std::iter::once(key).chain(modifiers.iter().copied()).map(|vk| Input {
+                input_type: INPUT_KEYBOARD,
+                data: InputUnion { ki: KeybdInput { w_vk: vk, w_scan: 0, dw_flags: KEYEVENTF_KEYUP, time: 0, dw_extra_info: 0 } },
+            }).collect();
+            let _ = unsafe { SendInput(release_inputs.len() as u32, release_inputs.as_ptr(), size_of::<Input>() as i32) };
+            return Err(format!("Windows accepted only {sent} of {} shortcut events. Key release cleanup was attempted.", inputs.len()));
+        }
         return Ok(format!("Windows accepted all {} events for {} in \"{}\". App outcome is not verified.", sent, shortcut, title));
     }
     #[cfg(not(target_os = "windows"))]
@@ -302,7 +309,14 @@ fn type_text_into_foreground(text: String) -> Result<String, String> {
         }
         let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32) };
         if sent != inputs.len() as u32 {
-            return Err(format!("Windows accepted only {sent} of {} keyboard events. Input may be incomplete.", inputs.len()));
+            let release_inputs: Vec<Input> = text.encode_utf16().map(|unit| Input {
+                input_type: INPUT_KEYBOARD,
+                data: InputUnion { ki: KeybdInput {
+                    w_vk: 0, w_scan: unit, dw_flags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time: 0, dw_extra_info: 0
+                } },
+            }).collect();
+            let _ = unsafe { SendInput(release_inputs.len() as u32, release_inputs.as_ptr(), size_of::<Input>() as i32) };
+            return Err(format!("Windows accepted only {sent} of {} keyboard events. Input may be incomplete; key-release cleanup was attempted.", inputs.len()));
         }
         return Ok(format!("Windows accepted all {sent} Unicode keyboard events for the foreground window \"{}\" after local approval. This verifies input delivery only, not application processing or saving.", title));
     }
