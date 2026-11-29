@@ -24,6 +24,16 @@ def test_desktop_text_input_executor_is_registered_and_strictly_bounded():
     assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": 42})
 
 
+def test_desktop_shortcuts_are_fixed_allow_list_only():
+    assert "device.keyboard.shortcut" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "CTRL+S"})
+    assert brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "CTRL+SHIFT+T"})
+    assert brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "ESC"})
+    assert not brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "CTRL+ALT+DELETE"})
+    assert not brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "WIN+D"})
+    assert not brain._validate_plan_arguments("device.keyboard.shortcut", {"shortcut": "run arbitrary sequence"})
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([
