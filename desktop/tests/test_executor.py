@@ -251,6 +251,37 @@ def test_device_token_is_used_for_heartbeat_not_admin_token():
     assert "admin" not in session.calls[0]["headers"]["Authorization"].lower()
 
 
+
+def test_volume_action_rejects_mute_without_dispatch(monkeypatch):
+    executor, _, _ = make_executor()
+    called = False
+
+    def forbidden(_command):
+        nonlocal called
+        called = True
+        return {"success": True}
+
+    monkeypatch.setattr("desktop.executor.route_local_command", forbidden)
+    outcome = executor.execute_step({
+        "capability": "device.volume.action",
+        "arguments": {"action": "mute"},
+    })
+
+    assert called is False
+    assert outcome["success"] is False
+    assert outcome["verified"] is False
+    assert "mute/unmute is not dispatched" in outcome["error"]
+
+
+def test_remote_http_backend_url_is_rejected():
+    with pytest.raises(Exception):
+        DesktopExecutor(
+            base_url="http://api.example.com",
+            session=FakeSession([]),
+            credential_store=MemoryCredentials(),
+        )
+
+
 def test_browser_and_power_capabilities_are_not_over_advertised():
     assert "device.app.launch" in SUPPORTED_CAPABILITIES
     assert "device.browser.open_url" in SUPPORTED_CAPABILITIES
