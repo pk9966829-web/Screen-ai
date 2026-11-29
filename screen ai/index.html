@@ -2849,7 +2849,7 @@
                 }
             }
             for (const task of (Array.isArray(data.tasks) ? data.tasks : []).slice(0, 3)) {
-                if (!["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url"].includes(task.capability)) continue;
+                if (!["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text"].includes(task.capability)) continue;
                 const claimResponse = await fetch(DEVICE_API + "/agent/tasks/" + encodeURIComponent(task.task_id) + "/claim", {
                     method: "POST",
                     headers: { "Authorization": "Bearer " + credential.device_token }
@@ -2857,7 +2857,7 @@
                 if (!claimResponse.ok) continue;
                 const claimed = await claimResponse.json();
                 const step = claimed.step;
-                if (!step || !["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url"].includes(step.capability)) continue;
+                if (!step || !["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text"].includes(step.capability)) continue;
                 try {
                     let message;
                     if (step.capability === "device.alarm.create") {
@@ -2886,6 +2886,12 @@
                         if (!["calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"].includes(appName)) throw new Error("This Windows app is not on the approved launch list.");
                         await invoke("launch_device_app", { target: appName });
                         message = "Windows launched " + appName + ".";
+                    } else if (step.capability === "device.keyboard.type_text") {
+                        const text = step.arguments?.text;
+                        if (typeof text !== "string" || text.length < 1 || Array.from(text).length > 500 || /[\\u0000-\\u001f\\u007f]/.test(text)) {
+                            throw new Error("Text entry must be plain text, 1–500 characters, without control characters.");
+                        }
+                        message = await invoke("type_text_into_foreground", { text });
                     } else if (step.capability === "device.browser.open_url") {
                         const url = String(step.arguments?.url || "");
                         if (!url.startsWith("https://") || url.length > 2048 || /[\\s\\u0000-\\u001f]/.test(url)) throw new Error("Only a valid HTTPS URL can be opened.");
@@ -2932,7 +2938,7 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     pairing_code: pairingCode,
-                    capabilities: ["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url"]
+                    capabilities: ["device.alarm.create", "device.volume.action", "device.timer.create", "device.bluetooth.settings.open", "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text"]
                 })
             });
             const data = await response.json();
