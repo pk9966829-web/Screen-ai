@@ -262,7 +262,7 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         return arguments.get("shortcut") in {"CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X", "CTRL+Z", "CTRL+Y", "CTRL+S", "CTRL+F", "CTRL+L", "CTRL+W", "CTRL+SHIFT+T", "ESC", "TAB", "BACKSPACE"}
     if capability == "device.keyboard.type_text":
         value = arguments.get("text")
-        return isinstance(value, str) and 1 <= len(value) <= 500 and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+        return isinstance(value, str) and 1 <= len(value) <= 500 and not any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value)
     if capability == "device.browser.open_url":
         from urllib.parse import urlsplit
         raw = arguments.get("url")
