@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from desktop.executor import (
+    AuthenticationError,
+    DesktopExecutor,
+    SUPPORTED_CAPABILITIES,
+    UnsupportedCapability,
+)
+
+
+class MemoryCredentials:
+    def __init__(self) -> None:
+        self.token = None
+        self.device_id = None
+
+    def load(self):
+        return self.token, self.device_id
+
+    def save(self, token: str, device_id: str) -> None:
+        self.token = token
+        self.device_id = device_id
+
+    def clear(self) -> None:
+        self.token = None
+        self.device_id = None
+
+
+class FakeResponse:
+    def __init__(self, status_code: int, payload: dict[str, Any]) -> None:
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+
+class FakeSession:
+    def __init__(self, responses: list[FakeResponse]) -> None:
+        self.responses = list(responses)
+        self.calls = []
+
+    def request(self, method, url, headers=None, json=None, timeout=None):
+        self.calls.append({
+            "method": method,
+            "url": url,
+            "headers": headers or {},
+            "json": json,
+            "timeout": timeout,
+        })
+        if not self.responses:
+            raise AssertionError("Unexpected HTTP request.")
+        return self.responses.pop(0)
+
+
+def make_executor(responses=None):
+    credentials = MemoryCredentials()
+    credentials.save("device-secret", "device-123")
+    session = FakeSession(responses or [])
+    executor = DesktopExecutor(
+        base_url="http://127.0.0.1:8000",
+        session=session,
+        credential_store=credentials,
+        poll_interval=1,
+        heartbeat_interval=10,
+        verification_timeout=0.5,
+    )
+    return executor, session, credentials
+
+
+def test_pairing_uses_admin_only_for_pairing_code_and_saves_device_token():
+    credentials = MemoryCredentials()
+    session = FakeSession([
+        FakeResponse(200, {"success": True, "pairing": {"pairing_code": "p" * 32}}),
+        FakeResponse(200, {"success": True, "device": {
+            "device_id": "desktop-123",
+            "device_token": "device-secret",
+            "platform": "desktop",
+            "capabilities": list(SUPPORTED_CAPABILITIES),
+        }}),
+    ])
+    executor = DesktopExecutor(
+        base_url="http://127.0.0.1:8000",
+        session=session,
+        credential_store=credentials,
+    )
+
+    device = executor.pair_device("admin-secret")
+
+    assert device["device_id"] == "desktop-123"
+    assert credentials.token == "device-secret"
+    assert credentials.device_id == "desktop-123"
+    assert session.calls[0]["headers"]["Authorization"] == "Bearer admin-secret"
+    assert "Authorization" not in session.calls[1]["headers"]
+    assert session.calls[1]["json"]["pairing_code"] == "p" * 32
+    assert session.calls[1]["json"]["capabilities"] == list(SUPPORTED_CAPABILITIES)
+
+
+def test_available_claim_and_result_use_actual_backend_routes(monkeypatch):
+    executor, session, _ = make_executor([
+        FakeResponse(200, {"success": True, "tasks": [{
+            "task_id": "task-1", "step_id": "step-1", "capability": "device.app.launch"
+        }]}),
+        FakeResponse(200, {"success": True, "step": {
+            "step_id": "step-1",
+            "capability": "device.app.launch",
+            "arguments": {"app": "notepad"},
+            "target_platform": "desktop",
+        }}),
+        FakeResponse(200, {"success": True, "task": {"state": "completed"}}),
+    ])
+    monkeypatch.setattr(
+        "desktop.executor.route_local_command",
+        lambda command: {"success": True, "understanding": "Opened Notepad."},
+    )
+    monkeypatch.setattr(
+        executor, "_verify",
+        lambda specification, before_volume=None: {"verified": True, "method": "test-process-check"},
+    )
+
+    processed = executor.poll_once()
+
+    assert processed == 1
+    assert [call["url"].replace("http://127.0.0.1:8000", "") for call in session.calls] == [
+        "/agent/tasks/available",
+        "/agent/tasks/task-1/claim",
+        "/agent/tasks/task-1/steps/step-1/result",
+    ]
+    result_payload = session.calls[2]["json"]
+    assert result_payload["success"] is True
+    assert result_payload["verified"] is True
+    assert result_payload["receipt"]["verification"]["verified"] is True
+
+
+def test_claim_endpoint_does_not_include_step_id_in_path():
+    executor, session, _ = make_executor([
+        FakeResponse(200, {"success": True, "step": None}),
+    ])
+
+    assert executor.claim_step("task-2") is None
+    assert session.calls[0]["url"].endswith("/agent/tasks/task-2/claim")
+
+
+def test_unknown_capability_is_rejected_without_local_execution(monkeypatch):
+    executor, _, _ = make_executor()
+    called = False
+
+    def forbidden(_command):
+        nonlocal called
+        called = True
+        return {"success": True}
+
+    monkeypatch.setattr("desktop.executor.route_local_command", forbidden)
+    outcome = executor.execute_step({
+        "capability": "device.pc.shutdown",
+        "arguments": {},
+    })
+
+    assert called is False
+    assert outcome["success"] is False
+    assert outcome["verified"] is False
+    assert "Unsupported desktop capability" in outcome["error"]
+
+
+def test_app_launch_requires_fixed_alias():
+    executor, _, _ = make_executor()
+    command, verification = executor._build_command({
+        "capability": "device.app.launch",
+        "arguments": {"app": "notepad"},
+    })
+    assert command == "open notepad"
+    assert verification["process_name"] == "notepad.exe"
+
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.app.launch",
+            "arguments": {"app": "powershell"},
+        })
+
+
+def test_browser_requires_https_and_no_embedded_credentials():
+    executor, _, _ = make_executor()
+    command, _ = executor._build_command({
+        "capability": "device.browser.open_url",
+        "arguments": {"url": "https://example.com/path"},
+    })
+    assert command == "open https://example.com/path"
+
+    for url in ("http://example.com", "https://user:pass@example.com", "not-a-url"):
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({
+                "capability": "device.browser.open_url",
+                "arguments": {"url": url},
+            })
+
+
+def test_volume_set_is_bounded_and_mapped_to_existing_router():
+    executor, _, _ = make_executor()
+    command, spec = executor._build_command({
+        "capability": "device.volume.set",
+        "arguments": {"percent": 35},
+    })
+    assert command == "set volume to 35%"
+    assert spec["percent"] == 35
+
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.volume.set",
+            "arguments": {"percent": 101},
+        })
+
+
+def test_browser_dispatch_is_not_claimed_verified_without_browser_evidence(monkeypatch):
+    executor, _, _ = make_executor()
+    monkeypatch.setattr(
+        "desktop.executor.route_local_command",
+        lambda command: {"success": True, "understanding": command},
+    )
+    monkeypatch.setattr(executor, "_process_exists", lambda process_name, url=None: False)
+
+    outcome = executor.execute_step({
+        "capability": "device.browser.open_url",
+        "arguments": {"url": "https://example.com"},
+    })
+
+    assert outcome["success"] is True
+    assert outcome["verified"] is False
+    assert "could not be independently confirmed" in outcome["error"]
+
+
+def test_401_is_a_fatal_device_authentication_error():
+    executor, _, _ = make_executor([
+        FakeResponse(401, {"detail": "Invalid or revoked device token."}),
+    ])
+    with pytest.raises(AuthenticationError):
+        executor.heartbeat_once()
+
+
+def test_device_token_is_used_for_heartbeat_not_admin_token():
+    executor, session, _ = make_executor([
+        FakeResponse(200, {"success": True, "device": {"status": "online"}}),
+    ])
+
+    device = executor.heartbeat_once()
+
+    assert device["status"] == "online"
+    assert session.calls[0]["headers"]["Authorization"] == "Bearer device-secret"
+    assert "admin" not in session.calls[0]["headers"]["Authorization"].lower()
+
+
+def test_browser_and_power_capabilities_are_not_over_advertised():
+    assert "device.app.launch" in SUPPORTED_CAPABILITIES
+    assert "device.browser.open_url" in SUPPORTED_CAPABILITIES
+    assert "device.pc.shutdown" not in SUPPORTED_CAPABILITIES
+    assert "device.keyboard.type_text" not in SUPPORTED_CAPABILITIES
+    assert "device.timer.create" not in SUPPORTED_CAPABILITIES
