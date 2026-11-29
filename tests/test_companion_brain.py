@@ -7,6 +7,13 @@ sys.path.insert(0, str(BACKEND_DIR))
 import companion_brain as brain
 
 
+def test_absolute_volume_is_not_advertised_for_unimplemented_desktop_executor():
+    assert "device.volume.set" in brain.IMPLEMENTED_EXECUTORS["android"]
+    assert "device.volume.set" not in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert "device.volume.action" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([
