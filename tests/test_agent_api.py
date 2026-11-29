@@ -645,3 +645,47 @@ def test_desktop_text_entry_task_is_bounded_and_local_approval_gated(monkeypatch
     })
     assert invalid.status_code == 422
 
+def test_desktop_shortcut_tasks_are_allow_listed_and_local_approval_gated(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-shortcut.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.keyboard.shortcut"])
+    phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
+    accepted = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Save the current document",
+        "steps": [{
+            "step_id": "save",
+            "capability": "device.keyboard.shortcut",
+            "target_platform": "desktop",
+            "title": "Save using shortcut",
+            "arguments": {"shortcut": "CTRL+S"},
+        }],
+    })
+    assert accepted.status_code == 200
+    assert accepted.json()["task"]["state"] == "awaiting_approval"
+
+    rejected = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Try an unsupported shortcut",
+        "steps": [{
+            "step_id": "unsafe",
+            "capability": "device.keyboard.shortcut",
+            "target_platform": "desktop",
+            "title": "Unsupported shortcut",
+            "arguments": {"shortcut": "CTRL+ALT+DELETE"},
+        }],
+    })
+    assert rejected.status_code == 422
+
