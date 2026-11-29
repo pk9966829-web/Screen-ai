@@ -2895,7 +2895,7 @@
                         message = await invoke("send_approved_shortcut", { shortcut });
                     } else if (step.capability === "device.keyboard.type_text") {
                         const text = step.arguments?.text;
-                        if (typeof text !== "string" || text.length < 1 || Array.from(text).length > 500 || Array.from(text).some(ch => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127)) {
+                        if (typeof text !== "string" || text.length < 1 || Array.from(text).length > 500 || Array.from(text).some(ch => ch.codePointAt(0) < 32 || (ch.codePointAt(0) >= 127 && ch.codePointAt(0) <= 159))) {
                             throw new Error("Text entry must be plain text, 1–500 characters, without control characters.");
                         }
                         message = await invoke("type_text_into_foreground", { text });
