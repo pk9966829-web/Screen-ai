@@ -143,6 +143,95 @@ fn launch_device_app(target: String) -> Result<(), String> {
     }
 }
 
+/// Type bounded plain text into the foreground Windows app after an OS-level local approval prompt.
+#[tauri::command]
+fn type_text_into_foreground(text: String) -> Result<String, String> {
+    if text.is_empty() || text.chars().count() > 500 || text.encode_utf16().count() > 1000 {
+        return Err("Text input must contain 1–500 characters (maximum 1,000 UTF-16 units).".into());
+    }
+    if text.chars().any(|ch| ch.is_control()) {
+        return Err("Text input cannot contain control characters, tabs, or line breaks.".into());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::mem::size_of;
+        type Hwnd = *mut std::ffi::c_void;
+        #[repr(C)]
+        struct KeybdInput { w_vk: u16, w_scan: u16, dw_flags: u32, time: u32, dw_extra_info: usize }
+        #[repr(C)]
+        union InputUnion { ki: KeybdInput, padding: [usize; 4] }
+        #[repr(C)]
+        struct Input { input_type: u32, data: InputUnion }
+
+        const INPUT_KEYBOARD: u32 = 1;
+        const KEYEVENTF_UNICODE: u32 = 0x0004;
+        const KEYEVENTF_KEYUP: u32 = 0x0002;
+        const MB_YESNO: u32 = 0x00000004;
+        const MB_ICONWARNING: u32 = 0x00000030;
+        const MB_TOPMOST: u32 = 0x00040000;
+        const IDYES: i32 = 6;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetForegroundWindow() -> Hwnd;
+            fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
+            fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
+            fn SetForegroundWindow(hwnd: Hwnd) -> i32;
+            fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, flags: u32) -> i32;
+        }
+
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.is_null() {
+            return Err("No foreground application is available. Focus the destination app and retry.".into());
+        }
+        let mut title_buffer = [0u16; 512];
+        let title_len = unsafe { GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32) };
+        let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+        if title.trim().is_empty() {
+            return Err("The foreground window has no readable title; refusing to type.".into());
+        }
+        if title.to_ascii_lowercase().contains("cherry ai") || title.to_ascii_lowercase().contains("vosi") {
+            return Err("Refusing to type into CHERRY AI itself. Focus the destination app first.".into());
+        }
+
+        let prompt = format!("CHERRY AI wants to type the following plain text into the foreground window:\n\nTarget: {}\n\nText preview:\n{}\n\nOnly plain text will be typed. No Enter, Tab, or shortcuts will be sent. Continue?", title, text);
+        let prompt_w: Vec<u16> = prompt.encode_utf16().chain(std::iter::once(0)).collect();
+        let caption_w: Vec<u16> = "Approve CHERRY AI text entry".encode_utf16().chain(std::iter::once(0)).collect();
+        let decision = unsafe { MessageBoxW(hwnd, prompt_w.as_ptr(), caption_w.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_TOPMOST) };
+        if decision != IDYES {
+            return Err("User declined text entry. Nothing was typed.".into());
+        }
+        if unsafe { SetForegroundWindow(hwnd) } == 0 || unsafe { GetForegroundWindow() } != hwnd {
+            return Err("Could not safely restore the target app after approval. Nothing was typed.".into());
+        }
+
+        let mut inputs: Vec<Input> = Vec::with_capacity(text.encode_utf16().count() * 2);
+        for unit in text.encode_utf16() {
+            inputs.push(Input { input_type: INPUT_KEYBOARD, data: InputUnion { ki: KeybdInput {
+                w_vk: 0, w_scan: unit, dw_flags: KEYEVENTF_UNICODE, time: 0, dw_extra_info: 0
+            } } });
+            inputs.push(Input { input_type: INPUT_KEYBOARD, data: InputUnion { ki: KeybdInput {
+                w_vk: 0, w_scan: unit, dw_flags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time: 0, dw_extra_info: 0
+            } } });
+        }
+        if unsafe { GetForegroundWindow() } != hwnd {
+            return Err("The foreground app changed after approval. Nothing was typed.".into());
+        }
+        let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32) };
+        if sent != inputs.len() as u32 {
+            return Err(format!("Windows accepted only {sent} of {} keyboard events. Input may be incomplete.", inputs.len()));
+        }
+        return Ok(format!("Windows accepted all {sent} Unicode keyboard events for the foreground window \"{}\" after local approval. This verifies input delivery only, not application processing or saving.", title));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = text;
+        Err("Foreground text entry is available only in the Windows desktop app.".into())
+    }
+}
+
 /// Adjust Windows master volume or toggle mute using the standard media keys.
 #[tauri::command]
 fn control_volume(action: String) -> Result<String,String> {
@@ -377,7 +466,7 @@ async fn hide_voice_companion(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
+        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, type_text_into_foreground, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
         .setup(|app| {
             #[cfg(desktop)]
             {
