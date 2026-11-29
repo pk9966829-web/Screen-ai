@@ -180,13 +180,18 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
         if capability not in supported_targets.get(target_platform, set()):
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
+        if target_platform == "desktop" and capability == "device.keyboard.shortcut":
+            shortcut_value = arguments.get("shortcut") if isinstance(arguments, dict) else None
+            allowed_shortcuts = {"CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X", "CTRL+Z", "CTRL+Y", "CTRL+S", "CTRL+F", "CTRL+L", "CTRL+W", "CTRL+SHIFT+T", "ESC", "TAB", "BACKSPACE"}
+            if shortcut_value not in allowed_shortcuts:
+                raise HTTPException(status_code=422, detail="Shortcut is not in the fixed desktop allow-list.")
         if target_platform == "desktop" and capability == "device.keyboard.type_text":
             text_value = arguments.get("text") if isinstance(arguments, dict) else None
             if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500 or any(ord(ch) < 32 or ord(ch) == 127 for ch in text_value):
