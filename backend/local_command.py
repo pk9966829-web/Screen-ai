@@ -204,12 +204,12 @@ def route_local_command(message: str) -> dict[str, Any] | None:
         return {"success": ok, "local_command": True, "understanding": "Opened Windows settings. Use the settings page to change the radio state." if ok else "Windows settings shortcut is supported on Windows only."}
 
     volume_match = re.match(
-        r"^(?:(?:please\\s+)?(?:set|change|make)\\s+(?:my\\s+)?(?:system\\s+)?volume\\s+(?:to\\s+)?"
-        r"(\\d{1,3})\\s*(?:%|percent)?)$",
+        r"^(?:(?:please\s+)?(?:set|change|make|adjust|turn)\s+(?:my\s+)?(?:system\s+)?volume\s+(?:to\s+)?"
+        r"(\d{1,3})\s*(?:%|percent)?|(?:volume|my volume)\s+(?:at\s+)?(\d{1,3})\s*(?:%|percent)?)$",
         low,
     )
     if volume_match:
-        pct = int(volume_match.group(1))
+        pct = int(volume_match.group(1) or volume_match.group(2))
         if not 0 <= pct <= 100: return {"success": False, "local_command": True, "understanding": "Volume must be between 0 and 100%."}
         if platform.system() == "Windows":
             try:
@@ -221,12 +221,12 @@ def route_local_command(message: str) -> dict[str, Any] | None:
         return {"success": False, "local_command": True, "understanding": "Volume control is supported on Windows desktop only."}
 
     brightness_match = re.match(
-        r"^(?:(?:please\\s+)?(?:set|change|make)\\s+(?:my\\s+)?(?:screen\\s+|display\\s+)?brightness\\s+(?:to\\s+)?"
-        r"(\\d{1,3})\\s*(?:%|percent)?)$",
+        r"^(?:(?:please\s+)?(?:set|change|make|adjust)\s+(?:my\s+)?(?:screen\s+|display\s+)?brightness\s+(?:to\s+)?"
+        r"(\d{1,3})\s*(?:%|percent)?|(?:brightness|screen brightness)\s+(?:at\s+)?(\d{1,3})\s*(?:%|percent)?)$",
         low,
     )
     if brightness_match:
-        pct = int(brightness_match.group(1))
+        pct = int(brightness_match.group(1) or brightness_match.group(2))
         if not 0 <= pct <= 100:
             return {"success": False, "local_command": True, "understanding": "Brightness must be between 0 and 100%."}
         ok, detail = _set_windows_brightness(pct)
