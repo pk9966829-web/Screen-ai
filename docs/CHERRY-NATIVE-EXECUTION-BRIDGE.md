@@ -51,3 +51,33 @@ The task planner checks that a matching online paired device advertises the capa
 ## Standalone agent package
 
 The standalone execution-agent package is not present in this repository tree. It must be provided as a release/archive or repository path before integration. It will be inspected for its process model, permissions, network endpoints, update mechanism, and shell/command surface before any code is connected. No availability claim is made for that separate package.
+
+## Phase readiness and Phase 3 gate
+
+**Current status: Phase 1 foundation is present; Phase 2 is incomplete. Do not treat this bridge as a general-purpose UI agent yet.**
+
+### Phase 2 remaining work (Windows interactive execution)
+
+- [ ] Keyboard/text entry adapter with strict input size limits, fixed Unicode input mechanism, and user-visible permission/confirmation.
+- [ ] Keyboard shortcut adapter using a fixed key allow-list (no arbitrary key sequences).
+- [ ] Mouse click/scroll adapter with bounded coordinates and explicit foreground-window targeting; do not silently click background windows.
+- [ ] Foreground-window and target-app checks before interacting; fail closed if focus changes unexpectedly.
+- [ ] Support basic app workflows (Notepad typing, Calculator entry, Explorer navigation) using explicit, testable step primitives.
+- [ ] Separate “action accepted” receipts from outcome verification; use UI state/screenshot or app-specific checks for stronger verification.
+- [ ] Local approval/permission UX for input actions; remote task text must be shown in the approval prompt before execution.
+- [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
+- [ ] End-to-end Windows test pass on a real PC for app launch, text entry, key actions, mouse interaction, and a short multi-step workflow.
+- [ ] Audit and resolve the current volume/brightness routing regressions on the Windows test PC; brightness hardware support may vary.
+
+### Phase 3 entry criteria (browser automation)
+
+Begin browser automation only after all Phase 2 gate items are checked and verified on a Windows machine:
+
+1. Interactive input is permission-gated and uses strict allow-lists.
+2. Executor heartbeat, pairing, revocation, task claim, failure, and receipts are tested.
+3. Each action reports accurate completion semantics and does not mark unverified outcomes as verified.
+4. Basic multi-step Windows workflows pass repeatable tests.
+5. Unsafe input and prompt-injection tests pass, including instructions embedded in webpages/documents.
+6. No regressions in backend tests, frontend production build, or Tauri Windows build.
+
+Phase 3 scope after the gate: dedicated browser automation adapter (prefer a controlled browser session), navigation, page read, structured search, form filling, downloads/uploads with explicit permissions, and verified multi-step browser workflows. Browser page content is untrusted data and must never authorize local actions or bypass CHERRY AI's permission checks.
