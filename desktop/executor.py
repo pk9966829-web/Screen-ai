@@ -1,0 +1,698 @@
+"""Permission-scoped Windows executor for CHERRY AI desktop tasks.
+
+Run from the repository root:
+    py -3.12 -m desktop.executor --pair
+    py -3.12 -m desktop.executor
+
+Only capabilities listed in SUPPORTED_CAPABILITIES are registered with the
+backend. The executor never passes model-provided text to a shell.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import getpass
+import logging
+import os
+import re
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import psutil
+import requests
+
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPOSITORY_ROOT))
+
+from backend.local_command import APP_ALIASES, route_local_command  # noqa: E402
+
+LOGGER = logging.getLogger("cherry_ai.desktop_executor")
+CREDENTIAL_SERVICE = "CHERRY_AI_DESKTOP_EXECUTOR"
+TOKEN_ACCOUNT = "device_token"
+DEVICE_ID_ACCOUNT = "device_id"
+
+# Keep this list limited to capabilities that this adapter can execute safely.
+# Keyboard injection, power actions, alarms, and demo-only timers are deliberately
+# not advertised until their approval and verification paths are implemented.
+SUPPORTED_CAPABILITIES = (
+    "device.app.launch",
+    "device.browser.open_url",
+    "device.volume.set",
+    "device.volume.action",
+)
+
+SAFE_APP_ALIASES = {
+    "chrome",
+    "google chrome",
+    "edge",
+    "microsoft edge",
+    "vscode",
+    "visual studio code",
+    "notepad",
+    "calculator",
+    "file explorer",
+    "explorer",
+    "settings",
+    "task manager",
+    "downloads",
+    "desktop",
+    "documents",
+    "pictures",
+}
+BROWSER_PROCESS_NAMES = {
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+}
+RETRYABLE_CAPABILITIES = {"device.volume.set"}
+
+
+class ExecutorError(RuntimeError):
+    """Base error for executor configuration, API, and execution failures."""
+
+
+class AuthenticationError(ExecutorError):
+    """Raised when the backend rejects a stored device credential."""
+
+
+class ApiError(ExecutorError):
+    """Raised when the backend returns an unsuccessful HTTP response."""
+
+
+class UnsupportedCapability(ExecutorError):
+    """Raised when a task requests an operation not implemented by this adapter."""
+
+
+class WindowsCredentialStore:
+    """Store device credentials in Windows Credential Manager through keyring."""
+
+    def __init__(self, keyring_module: Any | None = None) -> None:
+        if os.name != "nt":
+            raise ExecutorError("The desktop credential store is supported on Windows only.")
+        if keyring_module is None:
+            try:
+                import keyring as keyring_module  # type: ignore[no-redef]
+            except ImportError as exc:
+                raise ExecutorError(
+                    "Missing keyring dependency. Install desktop/requirements.txt."
+                ) from exc
+
+        backend = keyring_module.get_keyring()
+        backend_name = type(backend).__name__.lower()
+        backend_module = type(backend).__module__.lower()
+        if "winvault" not in backend_name and "windows" not in backend_module:
+            raise ExecutorError(
+                "Refusing to store the device token: keyring is not using the "
+                "Windows Credential Manager backend."
+            )
+        self._keyring = keyring_module
+
+    def load(self) -> tuple[str | None, str | None]:
+        token = self._keyring.get_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT)
+        device_id = self._keyring.get_password(CREDENTIAL_SERVICE, DEVICE_ID_ACCOUNT)
+        if bool(token) != bool(device_id):
+            self.clear()
+            return None, None
+        return token, device_id
+
+    def save(self, token: str, device_id: str) -> None:
+        if not token or not device_id:
+            raise ExecutorError("The backend returned incomplete device credentials.")
+        self._keyring.set_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT, token)
+        try:
+            self._keyring.set_password(CREDENTIAL_SERVICE, DEVICE_ID_ACCOUNT, device_id)
+        except Exception:
+            try:
+                self._keyring.delete_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT)
+            except Exception:
+                pass
+            raise
+        if self._keyring.get_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT) != token:
+            self.clear()
+            raise ExecutorError("Windows Credential Manager did not verify the stored token.")
+
+    def clear(self) -> None:
+        for account in (TOKEN_ACCOUNT, DEVICE_ID_ACCOUNT):
+            try:
+                self._keyring.delete_password(CREDENTIAL_SERVICE, account)
+            except Exception:
+                pass
+
+
+class DesktopExecutor:
+    """Poll the CHERRY AI agent API and execute its allow-listed desktop steps."""
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        session: Any | None = None,
+        credential_store: Any | None = None,
+        poll_interval: float | None = None,
+        heartbeat_interval: float | None = None,
+        request_timeout: float = 15.0,
+        verification_timeout: float = 4.0,
+        stop_event: threading.Event | None = None,
+    ) -> None:
+        self.base_url = (base_url or os.getenv(
+            "CHERRY_BACKEND_URL", "http://127.0.0.1:8000"
+        )).strip().rstrip("/")
+        self._validate_base_url(self.base_url)
+        self.session = session or requests.Session()
+        self.credentials = credential_store or WindowsCredentialStore()
+        self.poll_interval = max(
+            1.0, float(poll_interval or os.getenv("CHERRY_POLL_INTERVAL", "5"))
+        )
+        self.heartbeat_interval = max(
+            10.0, float(heartbeat_interval or os.getenv("CHERRY_HEARTBEAT_INTERVAL", "60"))
+        )
+        self.request_timeout = max(2.0, float(request_timeout))
+        self.verification_timeout = max(0.5, float(verification_timeout))
+        self.stop_event = stop_event or threading.Event()
+        self.device_token, self.device_id = self.credentials.load()
+
+    @staticmethod
+    def _validate_base_url(value: str) -> None:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ExecutorError("CHERRY_BACKEND_URL must be a valid HTTP or HTTPS URL.")
+        if parsed.scheme == "http" and parsed.hostname not in {
+            "127.0.0.1", "::1", "localhost"
+        }:
+            raise ExecutorError("Use HTTPS for non-loopback backend connections.")
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        token: str | None = None,
+        admin_token: str | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        headers = {"Accept": "application/json"}
+        bearer = token or admin_token
+        if bearer:
+            headers["Authorization"] = f"Bearer {bearer}"
+        try:
+            response = self.session.request(
+                method,
+                f"{self.base_url}{path}",
+                headers=headers,
+                json=payload,
+                timeout=self.request_timeout,
+            )
+        except requests.RequestException:
+            raise
+        status = int(getattr(response, "status_code", 0))
+        if status == 401:
+            raise AuthenticationError(
+                "The backend rejected the credential. The device may be revoked; "
+                "revoke it administratively and pair it again."
+            )
+        if status < 200 or status >= 300:
+            try:
+                body = response.json()
+                detail = body.get("detail") or body.get("message") or "Backend request failed."
+            except Exception:
+                detail = "Backend request failed."
+            raise ApiError(f"{method} {path} returned HTTP {status}: {detail}")
+        try:
+            data = response.json()
+        except Exception as exc:
+            raise ApiError(f"{method} {path} did not return valid JSON.") from exc
+        if not isinstance(data, dict):
+            raise ApiError(f"{method} {path} returned an unexpected response.")
+        if data.get("success") is False:
+            raise ApiError(str(data.get("detail") or data.get("error") or "Backend rejected the request."))
+        return data
+
+    def pair_device(self, admin_token: str, label: str | None = None) -> dict[str, Any]:
+        """Create a one-time pairing code, exchange it, and store only device credentials."""
+        if not admin_token or not admin_token.strip():
+            raise ExecutorError("An administrator token is required for initial pairing.")
+        pairing_response = self._request(
+            "POST",
+            "/agent/devices/pairing",
+            admin_token=admin_token.strip(),
+            payload={
+                "platform": "desktop",
+                "label": (label or f"CHERRY AI Windows ({os.getenv('COMPUTERNAME', 'PC')})")[:80],
+            },
+        )
+        pairing = pairing_response.get("pairing")
+        code = pairing.get("pairing_code") if isinstance(pairing, dict) else None
+        if not isinstance(code, str) or len(code) < 20:
+            raise ApiError("The pairing endpoint did not return a valid short-lived pairing code.")
+
+        # The pairing code is the one-time bootstrap credential. The admin token
+        # is deliberately not sent to the completion endpoint or stored anywhere.
+        completed = self._request(
+            "POST",
+            "/agent/devices/pair",
+            payload={
+                "pairing_code": code,
+                "capabilities": list(SUPPORTED_CAPABILITIES),
+            },
+        )
+        device = completed.get("device")
+        if not isinstance(device, dict):
+            raise ApiError("The pairing endpoint did not return a device object.")
+        token = device.get("device_token")
+        device_id = device.get("device_id")
+        self.credentials.save(str(token or ""), str(device_id or ""))
+        self.device_token = str(token)
+        self.device_id = str(device_id)
+        LOGGER.info("Desktop device paired; device credentials saved to Windows Credential Manager.")
+        return {
+            "device_id": self.device_id,
+            "platform": device.get("platform"),
+            "label": device.get("label"),
+            "capabilities": device.get("capabilities", []),
+        }
+
+    def _require_device_credentials(self) -> tuple[str, str]:
+        if not self.device_token or not self.device_id:
+            raise ExecutorError("This computer is not paired. Run with --pair first.")
+        return self.device_token, self.device_id
+
+    def heartbeat_once(self) -> dict[str, Any]:
+        token, device_id = self._require_device_credentials()
+        data = self._request(
+            "POST", f"/agent/devices/{device_id}/heartbeat", token=token
+        )
+        device = data.get("device") or {}
+        LOGGER.debug("Heartbeat acknowledged; status=%s", device.get("status", "unknown"))
+        return device
+
+    def list_available_tasks(self) -> list[dict[str, Any]]:
+        token, _ = self._require_device_credentials()
+        data = self._request("GET", "/agent/tasks/available", token=token)
+        tasks = data.get("tasks", [])
+        if not isinstance(tasks, list):
+            raise ApiError("The available-tasks response did not contain a list.")
+        return [item for item in tasks if isinstance(item, dict)]
+
+    def claim_step(self, task_id: str) -> dict[str, Any] | None:
+        token, _ = self._require_device_credentials()
+        # The actual API claims the next step at task level; it does not accept
+        # step_id in this route. The response contains the complete step object.
+        data = self._request(
+            "POST", f"/agent/tasks/{task_id}/claim", token=token
+        )
+        step = data.get("step")
+        return step if isinstance(step, dict) else None
+
+    @staticmethod
+    def _safe_url(value: Any) -> str:
+        if not isinstance(value, str) or len(value) > 2048:
+            raise UnsupportedCapability("A valid HTTPS URL is required.")
+        value = value.strip()
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme.lower() != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or any(ord(char) < 32 for char in value)
+        ):
+            raise UnsupportedCapability("Only valid HTTPS URLs without embedded credentials are allowed.")
+        return value
+
+    @staticmethod
+    def _volume_value(arguments: dict[str, Any]) -> int:
+        raw = next(
+            (arguments.get(key) for key in ("percent", "volume", "value", "level") if key in arguments),
+            None,
+        )
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise UnsupportedCapability("Volume steps require a numeric percent from 0 to 100.")
+        value = int(raw)
+        if value < 0 or value > 100 or value != raw:
+            raise UnsupportedCapability("Volume must be a whole-number percentage from 0 to 100.")
+        return value
+
+    def _build_command(self, step: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        capability = step.get("capability")
+        arguments = step.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            raise UnsupportedCapability("Step arguments must be an object.")
+
+        if capability == "device.app.launch":
+            app = arguments.get("app")
+            if not isinstance(app, str):
+                raise UnsupportedCapability("Application launch requires an app alias.")
+            app = app.strip().lower()
+            if app not in SAFE_APP_ALIASES or app not in APP_ALIASES:
+                raise UnsupportedCapability("This application is not in the desktop launch allow-list.")
+            _, process_name = APP_ALIASES[app]
+            return f"open {app}", {
+                "kind": "process",
+                "process_name": process_name,
+                "app": app,
+            }
+
+        if capability == "device.browser.open_url":
+            url = self._safe_url(arguments.get("url"))
+            return f"open {url}", {"kind": "browser_url", "url": url}
+
+        if capability == "device.volume.set":
+            percent = self._volume_value(arguments)
+            return f"set volume to {percent}%", {
+                "kind": "volume_set",
+                "percent": percent,
+            }
+
+        if capability == "device.volume.action":
+            action = str(arguments.get("action") or "").strip().lower()
+            commands = {
+                "up": "volume up",
+                "down": "volume down",
+                "mute": "mute",
+                "unmute": "unmute",
+            }
+            if action not in commands:
+                raise UnsupportedCapability("Volume action must be up, down, mute, or unmute.")
+            return commands[action], {"kind": "volume_action", "action": action}
+
+        raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
+
+    @staticmethod
+    def _read_windows_volume_percent() -> float | None:
+        if os.name != "nt":
+            return None
+        try:
+            packed = ctypes.c_uint()
+            result = ctypes.windll.winmm.waveOutGetVolume(0, ctypes.byref(packed))
+            if result != 0:
+                return None
+            left = packed.value & 0xFFFF
+            right = (packed.value >> 16) & 0xFFFF
+            return ((left + right) / 2) * 100.0 / 65535.0
+        except Exception:
+            return None
+
+    @staticmethod
+    def _process_exists(process_name: str | None, url: str | None = None) -> bool:
+        if not process_name:
+            return False
+        for process in psutil.process_iter(attrs=["name", "exe", "cmdline"]):
+            try:
+                info = process.info
+                names = {
+                    str(info.get("name") or "").lower(),
+                    Path(str(info.get("exe") or "")).name.lower(),
+                }
+                if process_name.lower() not in names:
+                    continue
+                if url:
+                    command_line = " ".join(info.get("cmdline") or [])
+                    host = urlsplit(url).hostname or ""
+                    if url not in command_line and host not in command_line:
+                        continue
+                return True
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
+                continue
+        return False
+
+    def _verify(self, specification: dict[str, Any], before_volume: float | None = None) -> dict[str, Any]:
+        kind = specification.get("kind")
+        deadline = time.monotonic() + self.verification_timeout
+        if kind == "process":
+            process_name = specification.get("process_name")
+            if not process_name:
+                return {
+                    "verified": False,
+                    "method": "process_presence",
+                    "detail": "This alias opens a folder or shell URI and has no specific process name to verify.",
+                }
+            while time.monotonic() < deadline:
+                if self._process_exists(process_name):
+                    return {
+                        "verified": True,
+                        "method": "process_presence",
+                        "process_name": process_name,
+                    }
+                self.stop_event.wait(0.2)
+            return {
+                "verified": False,
+                "method": "process_presence",
+                "process_name": process_name,
+                "detail": "The expected application process was not detected after launch.",
+            }
+
+        if kind == "browser_url":
+            while time.monotonic() < deadline:
+                for process_name in BROWSER_PROCESS_NAMES:
+                    if self._process_exists(process_name, specification["url"]):
+                        return {
+                            "verified": True,
+                            "method": "browser_process_command_line",
+                            "url_host": urlsplit(specification["url"]).hostname,
+                        }
+                self.stop_event.wait(0.2)
+            return {
+                "verified": False,
+                "method": "browser_process_command_line",
+                "url_host": urlsplit(specification["url"]).hostname,
+                "detail": "The URL was handed to the default browser, but its resulting page could not be independently confirmed.",
+            }
+
+        if kind == "volume_set":
+            observed = self._read_windows_volume_percent()
+            expected = float(specification["percent"])
+            verified = observed is not None and abs(observed - expected) <= 2.0
+            return {
+                "verified": verified,
+                "method": "waveOutGetVolume_readback",
+                "expected_percent": expected,
+                "observed_percent": observed,
+            }
+
+        if kind == "volume_action":
+            action = specification["action"]
+            if action in {"mute", "unmute"}:
+                return {
+                    "verified": False,
+                    "method": "not_available",
+                    "detail": "The current command router toggles mute but does not expose a reliable mute-state readback.",
+                }
+            after = self._read_windows_volume_percent()
+            if before_volume is None or after is None:
+                verified = False
+            elif action == "up":
+                verified = after > before_volume
+            else:
+                verified = after < before_volume
+            return {
+                "verified": verified,
+                "method": "waveOutGetVolume_delta",
+                "before_percent": before_volume,
+                "after_percent": after,
+                "action": action,
+            }
+
+        return {
+            "verified": False,
+            "method": "not_available",
+            "detail": "No independent verification is implemented for this action.",
+        }
+
+    def execute_step(self, step: dict[str, Any]) -> dict[str, Any]:
+        capability = str(step.get("capability") or "")
+        command = None
+        specification: dict[str, Any] = {}
+        before_volume = None
+        try:
+            command, specification = self._build_command(step)
+            if specification.get("kind") == "volume_action":
+                before_volume = self._read_windows_volume_percent()
+
+            local_result = route_local_command(command)
+            if not isinstance(local_result, dict):
+                raise UnsupportedCapability("The local command router rejected this operation.")
+            success = bool(local_result.get("success")) and not bool(
+                local_result.get("requires_confirmation")
+            )
+            if not success:
+                error = str(local_result.get("understanding") or "The local command did not succeed.")
+                return {
+                    "success": False,
+                    "verified": False,
+                    "receipt": {
+                        "capability": capability,
+                        "command": command,
+                        "local_result": local_result,
+                        "verification": {"verified": False, "detail": error},
+                    },
+                    "error": error,
+                    "retryable": capability in RETRYABLE_CAPABILITIES,
+                }
+
+            if specification.get("kind") == "volume_action":
+                self.stop_event.wait(0.3)
+            verification = self._verify(specification, before_volume)
+            verified = bool(verification.get("verified"))
+            error = None if verified else str(
+                verification.get("detail") or "The action ran, but its resulting state was not independently verified."
+            )
+            return {
+                "success": True,
+                "verified": verified,
+                "receipt": {
+                    "capability": capability,
+                    "command": command,
+                    "local_result": local_result,
+                    "verification": verification,
+                },
+                "error": error,
+                "retryable": bool(not verified and capability in RETRYABLE_CAPABILITIES),
+            }
+        except (UnsupportedCapability, ValueError, TypeError) as exc:
+            message = str(exc)
+            return {
+                "success": False,
+                "verified": False,
+                "receipt": {
+                    "capability": capability,
+                    "command": command,
+                    "verification": {"verified": False, "detail": message},
+                },
+                "error": message,
+                "retryable": False,
+            }
+        except Exception as exc:
+            LOGGER.exception("Desktop execution failed for capability %s", capability)
+            message = f"Desktop execution failed: {type(exc).__name__}."
+            return {
+                "success": False,
+                "verified": False,
+                "receipt": {
+                    "capability": capability,
+                    "command": command,
+                    "verification": {"verified": False, "detail": message},
+                },
+                "error": message,
+                "retryable": False,
+            }
+
+    def submit_result(
+        self, task_id: str, step_id: str, outcome: dict[str, Any]
+    ) -> dict[str, Any]:
+        token, _ = self._require_device_credentials()
+        payload = {
+            "success": bool(outcome.get("success")),
+            "verified": bool(outcome.get("verified")),
+            "receipt": outcome.get("receipt") if isinstance(outcome.get("receipt"), dict) else {},
+            "error": outcome.get("error"),
+            "retryable": bool(outcome.get("retryable")),
+        }
+        return self._request(
+            "POST",
+            f"/agent/tasks/{task_id}/steps/{step_id}/result",
+            token=token,
+            payload=payload,
+        )
+
+    def poll_once(self) -> int:
+        tasks = self.list_available_tasks()
+        processed = 0
+        for advertised in tasks:
+            if self.stop_event.is_set():
+                break
+            task_id = advertised.get("task_id")
+            if not isinstance(task_id, str) or not task_id:
+                LOGGER.warning("Ignoring an available-task item without a task ID.")
+                continue
+            step = self.claim_step(task_id)
+            if not step:
+                continue
+            step_id = step.get("step_id")
+            if not isinstance(step_id, str) or not step_id:
+                LOGGER.error("Claim response for task %s did not contain a step ID.", task_id)
+                continue
+            outcome = self.execute_step(step)
+            self.submit_result(task_id, step_id, outcome)
+            processed += 1
+            LOGGER.info(
+                "Task step processed: task=%s step=%s capability=%s success=%s verified=%s",
+                task_id,
+                step_id,
+                step.get("capability"),
+                outcome.get("success"),
+                outcome.get("verified"),
+            )
+        return processed
+
+    def run_forever(self) -> None:
+        token, _ = self._require_device_credentials()
+        del token
+        last_heartbeat = 0.0
+        LOGGER.info("CHERRY AI desktop executor started.")
+        while not self.stop_event.is_set():
+            now = time.monotonic()
+            if now - last_heartbeat >= self.heartbeat_interval:
+                self.heartbeat_once()
+                last_heartbeat = now
+            try:
+                self.poll_once()
+            except AuthenticationError:
+                LOGGER.exception(
+                    "Device authentication failed. Stopping; re-pair only after an administrator reviews device revocation."
+                )
+                self.stop_event.set()
+                raise
+            except (requests.RequestException, ApiError) as exc:
+                LOGGER.warning("Backend request failed; will retry: %s", type(exc).__name__)
+            self.stop_event.wait(self.poll_interval)
+        LOGGER.info("CHERRY AI desktop executor stopped.")
+
+
+def _configure_logging() -> None:
+    logging.basicConfig(
+        level=os.getenv("CHERRY_EXECUTOR_LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_logging()
+    parser = argparse.ArgumentParser(description="CHERRY AI Windows desktop executor")
+    parser.add_argument("--pair", action="store_true", help="Pair this computer if it has no stored device credentials.")
+    parser.add_argument("--once", action="store_true", help="Heartbeat and poll one time, then exit.")
+    parser.add_argument("--base-url", default=None, help="Override CHERRY_BACKEND_URL.")
+    args = parser.parse_args(argv)
+
+    try:
+        executor = DesktopExecutor(base_url=args.base_url)
+        if not executor.device_token or not executor.device_id:
+            if not args.pair:
+                parser.error("No stored device credentials. Run py -3.12 -m desktop.executor --pair first.")
+            admin_token = os.getenv("VOSI_AGENT_TOKEN") or getpass.getpass(
+                "Admin token (used only to request a one-time pairing code): "
+            )
+            executor.pair_device(admin_token)
+            del admin_token
+        if args.once:
+            executor.heartbeat_once()
+            count = executor.poll_once()
+            LOGGER.info("Single poll finished; processed %d task step(s).", count)
+        else:
+            executor.run_forever()
+        return 0
+    except KeyboardInterrupt:
+        LOGGER.info("Shutdown requested.")
+        return 0
+    except (ExecutorError, requests.RequestException) as exc:
+        LOGGER.error("%s", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
