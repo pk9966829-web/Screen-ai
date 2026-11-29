@@ -27,7 +27,7 @@ MAX_MEMORIES = 50
 IMPLEMENTED_EXECUTORS = {
     "android": {"device.alarm.create", "device.volume.set"},
     "desktop": {
-        "device.alarm.create", "device.volume.set", "device.volume.action", "device.app.launch", "device.browser.open_url",
+        "device.alarm.create", "device.volume.action", "device.app.launch", "device.browser.open_url",
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
     },
