@@ -14,6 +14,16 @@ def test_absolute_volume_is_not_advertised_for_unimplemented_desktop_executor():
 
 
 
+def test_desktop_text_input_executor_is_registered_and_strictly_bounded():
+    assert "device.keyboard.type_text" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.keyboard.type_text", {"text": "Hello CHERRY AI"})
+    assert brain._validate_plan_arguments("device.keyboard.type_text", {"text": "😀 unicode"})
+    assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": ""})
+    assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": "x" * 501})
+    assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": "hello\\nworld"})
+    assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": 42})
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([
