@@ -56,6 +56,16 @@ The standalone execution-agent package is not present in this repository tree. I
 
 **Current status: Phase 1 foundation is present; Phase 2 is incomplete. Do not treat this bridge as a general-purpose UI agent yet.**
 
+### Phase 2 implementation progress
+
+- [x] Bounded plain-text task capability wired through planner, task API, paired Windows executor, and Tauri native bridge.
+- [x] Text is limited to 500 characters / 1,000 UTF-16 units and rejects control characters.
+- [x] Windows captures the foreground window title and refuses CHERRY AI/VOSI windows.
+- [x] Native OS yes/no confirmation displays target window and exact text preview before input.
+- [x] Focus is restored and rechecked after approval; Unicode input uses SendInput without shell/PowerShell.
+- [x] Receipt semantics are explicit: all input events accepted by Windows; this does not prove app processing, persistence, or saving.
+- [ ] Windows build and manual Notepad/Unicode/focus-loss tests are still required before marking this adapter verified.
+
 ### Phase 2 remaining work (Windows interactive execution)
 
 - [ ] Keyboard/text entry adapter with strict input size limits, fixed Unicode input mechanism, and user-visible permission/confirmation.
