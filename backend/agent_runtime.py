@@ -108,6 +108,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": False, "reversible": True,
         "description": "Launch one application from the Windows desktop executor allow-list.",
     },
+    "device.keyboard.type_text": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Type bounded plain text into the foreground Windows application after local OS approval.",
+    },
     "device.browser.open_url": {
         "platforms": ["desktop"], "risk": "low", "requires_permission": True,
         "requires_approval": False, "reversible": True,
