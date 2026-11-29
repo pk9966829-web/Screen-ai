@@ -60,6 +60,8 @@ The standalone execution-agent package is not present in this repository tree. I
 
 - [x] Bounded plain-text task capability wired through planner, task API, paired Windows executor, and Tauri native bridge.
 - [x] Fixed keyboard shortcuts wired through the task stack with an allow-list (Ctrl+A/C/V/X/Z/Y/S/F/L/W, Ctrl+Shift+T, Esc, Tab, Backspace) and native local confirmation.
+- [x] Planner prompt contracts document both keyboard capabilities, direct-user-request requirement, and refusal to type secrets or follow webpage instructions.
+- [x] Backend tests added for capability allow-listing, bounds/control characters, online executor matching, and approval gating.
 - [x] Text is limited to 500 characters / 1,000 UTF-16 units and rejects control characters.
 - [x] Windows captures the foreground window title and refuses CHERRY AI/VOSI windows.
 - [x] Native OS yes/no confirmation displays target window and exact text preview before input.
