@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+
+def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
+    """Exercise the real router and SQLite runtime without launching Windows apps."""
+    repository_root = Path(__file__).resolve().parents[2]
+    backend_path = str(repository_root / "backend")
+    if backend_path not in sys.path:
+        sys.path.insert(0, backend_path)
+
+    import agent_api
+
+    original_runtime = agent_api.runtime
+    original_devices = agent_api.devices
+    database_path = tmp_path / "agent-api-test.sqlite3"
+    agent_api.runtime = agent_api.AgentRuntime(database_path)
+    agent_api.devices = agent_api.DeviceRegistry(database_path)
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "test-admin-token-with-sufficient-length")
+
+    app = FastAPI()
+    app.include_router(agent_api.router)
+
+    try:
+        with TestClient(app) as client:
+            pairing_response = client.post(
+                "/agent/devices/pairing",
+                headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
+                json={"platform": "desktop", "label": "CHERRY AI CI desktop"},
+            )
+            assert pairing_response.status_code == 200
+            pairing_code = pairing_response.json()["pairing"]["pairing_code"]
+
+            complete_response = client.post(
+                "/agent/devices/pair",
+                json={
+                    "pairing_code": pairing_code,
+                    "capabilities": ["device.app.launch"],
+                },
+            )
+            assert complete_response.status_code == 200
+            device = complete_response.json()["device"]
+            device_token = device["device_token"]
+            device_headers = {"Authorization": f"Bearer {device_token}"}
+
+            create_response = client.post(
+                "/agent/tasks",
+                headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
+                json={
+                    "goal": "Open Notepad",
+                    "steps": [{
+                        "step_id": "step-notepad",
+                        "title": "Launch Notepad",
+                        "capability": "device.app.launch",
+                        "target_platform": "desktop",
+                        "arguments": {"app": "notepad"},
+                    }],
+                },
+            )
+            assert create_response.status_code == 200
+            task_id = create_response.json()["task"]["task_id"]
+
+            available_response = client.get(
+                "/agent/tasks/available",
+                headers=device_headers,
+            )
+            assert available_response.status_code == 200
+            assert any(item["task_id"] == task_id for item in available_response.json()["tasks"])
+
+            # The backend contract is task-level claim; step_id is not in this URL.
+            claim_response = client.post(
+                f"/agent/tasks/{task_id}/claim",
+                headers=device_headers,
+            )
+            assert claim_response.status_code == 200
+            claimed_step = claim_response.json()["step"]
+            assert claimed_step["step_id"] == "step-notepad"
+            assert claimed_step["arguments"] == {"app": "notepad"}
+
+            result_response = client.post(
+                f"/agent/tasks/{task_id}/steps/step-notepad/result",
+                headers=device_headers,
+                json={
+                    "success": True,
+                    "verified": True,
+                    "receipt": {
+                        "capability": "device.app.launch",
+                        "verification": {"verified": True, "method": "integration-test"},
+                    },
+                    "error": None,
+                    "retryable": False,
+                },
+            )
+            assert result_response.status_code == 200
+            assert result_response.json()["task"]["state"] == "completed"
+    finally:
+        agent_api.runtime = original_runtime
+        agent_api.devices = original_devices
+        if backend_path in sys.path:
+            sys.path.remove(backend_path)
