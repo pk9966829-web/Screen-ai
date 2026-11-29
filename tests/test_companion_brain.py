@@ -21,6 +21,7 @@ def test_desktop_text_input_executor_is_registered_and_strictly_bounded():
     assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": ""})
     assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": "x" * 501})
     assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": "hello" + chr(10) + "world"})
+    assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": "hello" + chr(133) + "world"})
     assert not brain._validate_plan_arguments("device.keyboard.type_text", {"text": 42})
 
 
