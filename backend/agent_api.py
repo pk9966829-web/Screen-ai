@@ -194,7 +194,7 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Shortcut is not in the fixed desktop allow-list.")
         if target_platform == "desktop" and capability == "device.keyboard.type_text":
             text_value = arguments.get("text") if isinstance(arguments, dict) else None
-            if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500 or any(ord(ch) < 32 or ord(ch) == 127 for ch in text_value):
+            if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in text_value):
                 raise HTTPException(status_code=422, detail="Text input must be 1–500 plain-text characters with no control characters.")
         if target_platform == "browser" and capability == "browser.open_tab":
             raw_url = arguments.get("url") if isinstance(arguments, dict) else None
