@@ -93,3 +93,30 @@ def test_natural_volume_action_aliases_route_locally(monkeypatch):
     result = route_local_command("increase my volume")
     assert result["success"] and "Windows audio key command" in result["understanding"]
     assert calls
+
+
+
+def test_volume_parser_accepts_adjust_and_at_percent_phrases(monkeypatch):
+    import local_command
+    calls = []
+    class WinMM:
+        @staticmethod
+        def waveOutSetVolume(device, level):
+            calls.append(level)
+    class Windll:
+        winmm = WinMM()
+    monkeypatch.setattr(local_command.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(local_command.ctypes, "windll", Windll(), raising=False)
+    for phrase, expected in [("adjust volume to 40", 40), ("volume at 35 percent", 35)]:
+        result = route_local_command(phrase)
+        assert result["success"] and f"{expected}%" in result["understanding"]
+    assert len(calls) == 2
+
+
+def test_brightness_parser_accepts_adjust_and_at_percent_phrases(monkeypatch):
+    import local_command
+    monkeypatch.setattr(local_command.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(local_command, "_set_windows_brightness", lambda pct: (True, f"Set Windows display brightness to {pct}%."))
+    for phrase, expected in [("adjust my display brightness to 80", 80), ("brightness at 60 percent", 60)]:
+        result = route_local_command(phrase)
+        assert result["success"] and f"{expected}%" in result["understanding"]
