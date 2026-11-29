@@ -180,13 +180,17 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
         if capability not in supported_targets.get(target_platform, set()):
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
+        if target_platform == "desktop" and capability == "device.keyboard.type_text":
+            text_value = arguments.get("text") if isinstance(arguments, dict) else None
+            if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500 or any(ord(ch) < 32 or ord(ch) == 127 for ch in text_value):
+                raise HTTPException(status_code=422, detail="Text input must be 1–500 plain-text characters with no control characters.")
         if target_platform == "browser" and capability == "browser.open_tab":
             raw_url = arguments.get("url") if isinstance(arguments, dict) else None
             parsed_url = urlsplit(raw_url.strip()) if isinstance(raw_url, str) else None
