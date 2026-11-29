@@ -640,7 +640,7 @@ def test_desktop_text_entry_task_is_bounded_and_local_approval_gated(monkeypatch
             "capability": "device.keyboard.type_text",
             "target_platform": "desktop",
             "title": "Invalid text",
-            "arguments": {"text": "bad\\ninput"},
+            "arguments": {"text": "bad" + chr(10) + "input"},
         }],
     })
     assert invalid.status_code == 422
