@@ -7,6 +7,7 @@ import pytest
 from desktop.executor import (
     AuthenticationError,
     DesktopExecutor,
+    ExecutorError,
     SUPPORTED_CAPABILITIES,
     UnsupportedCapability,
 )
@@ -274,7 +275,7 @@ def test_volume_action_rejects_mute_without_dispatch(monkeypatch):
 
 
 def test_remote_http_backend_url_is_rejected():
-    with pytest.raises(Exception):
+    with pytest.raises(ExecutorError):
         DesktopExecutor(
             base_url="http://api.example.com",
             session=FakeSession([]),
