@@ -57,12 +57,7 @@ SAFE_APP_ALIASES = {
     "calculator",
     "file explorer",
     "explorer",
-    "settings",
     "task manager",
-    "downloads",
-    "desktop",
-    "documents",
-    "pictures",
 }
 BROWSER_PROCESS_NAMES = {
     "chrome.exe",
@@ -374,11 +369,12 @@ class DesktopExecutor:
             commands = {
                 "up": "volume up",
                 "down": "volume down",
-                "mute": "mute",
-                "unmute": "unmute",
             }
             if action not in commands:
-                raise UnsupportedCapability("Volume action must be up, down, mute, or unmute.")
+                raise UnsupportedCapability(
+                    "This executor currently supports volume up/down only. "
+                    "Mute-state readback is not available, so mute/unmute is not dispatched."
+                )
             return commands[action], {"kind": "volume_action", "action": action}
 
         raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
@@ -637,10 +633,10 @@ class DesktopExecutor:
         LOGGER.info("CHERRY AI desktop executor started.")
         while not self.stop_event.is_set():
             now = time.monotonic()
-            if now - last_heartbeat >= self.heartbeat_interval:
-                self.heartbeat_once()
-                last_heartbeat = now
             try:
+                if now - last_heartbeat >= self.heartbeat_interval:
+                    self.heartbeat_once()
+                    last_heartbeat = now
                 self.poll_once()
             except AuthenticationError:
                 LOGGER.exception(
@@ -678,6 +674,8 @@ def main(argv: list[str] | None = None) -> int:
                 "Admin token (used only to request a one-time pairing code): "
             )
             executor.pair_device(admin_token)
+            # Do not leave an administrator token in this executor process environment.
+            os.environ.pop("VOSI_AGENT_TOKEN", None)
             del admin_token
         if args.once:
             executor.heartbeat_once()
