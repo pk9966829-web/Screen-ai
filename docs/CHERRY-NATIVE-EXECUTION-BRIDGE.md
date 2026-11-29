@@ -68,13 +68,13 @@ The standalone execution-agent package is not present in this repository tree. I
 
 ### Phase 2 remaining work (Windows interactive execution)
 
-- [ ] Keyboard/text entry adapter with strict input size limits, fixed Unicode input mechanism, and user-visible permission/confirmation.
+- [x] Bounded plain-text entry adapter implemented (Windows build and manual tests pending).
 - [ ] Keyboard shortcut adapter using a fixed key allow-list (no arbitrary key sequences).
 - [ ] Mouse click/scroll adapter with bounded coordinates and explicit foreground-window targeting; do not silently click background windows.
-- [ ] Foreground-window and target-app checks before interacting; fail closed if focus changes unexpectedly.
+- [x] Text adapter captures foreground title, rejects CHERRY AI/VOSI, and rechecks/restores target after native confirmation. Other input primitives still need their own focus checks.
 - [ ] Support basic app workflows (Notepad typing, Calculator entry, Explorer navigation) using explicit, testable step primitives.
 - [ ] Separate “action accepted” receipts from outcome verification; use UI state/screenshot or app-specific checks for stronger verification.
-- [ ] Local approval/permission UX for input actions; remote task text must be shown in the approval prompt before execution.
+- [x] Text input requires local OS yes/no approval with the exact text preview. Keyboard shortcuts and mouse primitives still need approval UX.
 - [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
 - [ ] End-to-end Windows test pass on a real PC for app launch, text entry, key actions, mouse interaction, and a short multi-step workflow.
 - [ ] Audit and resolve the current volume/brightness routing regressions on the Windows test PC; brightness hardware support may vary.
