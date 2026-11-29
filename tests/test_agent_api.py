@@ -598,3 +598,50 @@ def test_device_result_api_accepts_bounded_retry_hint(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.json()["task"]["state"] == "ready"
     assert response.json()["task"]["steps"][0]["attempt_count"] == 1
+
+def test_desktop_text_entry_task_is_bounded_and_local_approval_gated(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-text-entry.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    desktop = pair("desktop", "PC", ["device.keyboard.type_text"])
+    phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
+    response = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Type a short note into the active app",
+        "steps": [{
+            "step_id": "type-note",
+            "capability": "device.keyboard.type_text",
+            "target_platform": "desktop",
+            "title": "Type the approved note",
+            "arguments": {"text": "Hello from CHERRY AI"},
+        }],
+    })
+    assert response.status_code == 200
+    task = response.json()["task"]
+    assert task["steps"][0]["capability"] == "device.keyboard.type_text"
+    assert task["state"] == "awaiting_approval"
+
+    invalid = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Type invalid text",
+        "steps": [{
+            "step_id": "invalid-text",
+            "capability": "device.keyboard.type_text",
+            "target_platform": "desktop",
+            "title": "Invalid text",
+            "arguments": {"text": "bad\\ninput"},
+        }],
+    })
+    assert invalid.status_code == 422
+
