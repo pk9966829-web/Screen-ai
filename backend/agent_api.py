@@ -192,6 +192,8 @@ def request_agent_task(
     for step in request.steps:
         capability = step.get("capability") if isinstance(step, dict) else None
         target_platform = step.get("target_platform") if isinstance(step, dict) else None
+        if not isinstance(capability, str) or not isinstance(target_platform, str):
+            raise HTTPException(status_code=403, detail="Each task step must specify a supported capability and target platform.")
         metadata = runtime.list_capabilities()
         details = next((item for item in metadata if item["name"] == capability), None)
         supported_targets = {
@@ -217,8 +219,10 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Text input must be 1–500 plain-text characters with no control characters.")
         if target_platform == "browser" and capability == "browser.open_tab":
             raw_url = arguments.get("url") if isinstance(arguments, dict) else None
-            parsed_url = urlsplit(raw_url.strip()) if isinstance(raw_url, str) else None
-            if not parsed_url or parsed_url.scheme != "https" or not parsed_url.hostname or parsed_url.username or parsed_url.password or len(raw_url) > 2048:
+            if not isinstance(raw_url, str) or len(raw_url) > 2048:
+                raise HTTPException(status_code=422, detail="Chrome can open only a valid HTTPS URL without embedded credentials.")
+            parsed_url = urlsplit(raw_url.strip())
+            if not parsed_url or parsed_url.scheme != "https" or not parsed_url.hostname or parsed_url.username or parsed_url.password:
                 raise HTTPException(status_code=422, detail="Chrome can open only a valid HTTPS URL without embedded credentials.")
         if target_platform == "browser" and capability == "browser.read_visible_page" and arguments not in (None, {}):
             raise HTTPException(status_code=422, detail="Reading the active page does not accept additional arguments.")

@@ -101,19 +101,18 @@ def _call_model(user_message: str) -> Optional[Mapping[str, Any]]:
     if not providers:
         return None
     provider = providers[0]
-    payload = {
-        "model": provider["model"],
-        "messages": [
-            {"role": "system", "content": _system_prompt()},
-            {"role": "user", "content": user_message},
-        ],
-    }
     # The actual HTTP call is abstracted away in the existing companion_brain
     # code; we reuse its helper by constructing a temporary OpenAI client.
     from openai import OpenAI
 
     client = OpenAI(api_key=provider["api_key"], base_url=provider["base_url"])
-    response = client.chat.completions.create(**payload)
+    response = client.chat.completions.create(
+        model=provider["model"],
+        messages=[
+            {"role": "system", "content": _system_prompt()},
+            {"role": "user", "content": user_message},
+        ],
+    )
     try:
         return _decode_model_json(response.choices[0].message.content)
     except Exception:
@@ -123,7 +122,7 @@ def _call_model(user_message: str) -> Optional[Mapping[str, Any]]:
 def plan_from_nl(
     request: str,
     runtime: Any,
-    devices: List[Mapping[str, Any]],
+    devices: List[dict[str, Any]],
     origin_device_id: Optional[str] = None,
 ) -> PlannerResult:
     """Create a VOSI task from a natural‑language request.
