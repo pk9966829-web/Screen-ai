@@ -731,6 +731,47 @@ def test_desktop_foreground_wait_is_allowlisted_and_bounded(monkeypatch, tmp_pat
     assert invalid.status_code == 422
 
 
+def test_explorer_folder_request_rejects_arbitrary_paths(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "explorer-folders.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.explorer.open_known_folder"])
+    headers = {"Authorization": "Bearer " + phone["device_token"]}
+
+    accepted = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Open Downloads",
+        "steps": [{
+            "step_id": "downloads", "capability": "device.explorer.open_known_folder",
+            "target_platform": "desktop", "title": "Open Downloads folder",
+            "arguments": {"folder": "downloads"},
+        }],
+    })
+    assert accepted.status_code == 200
+
+    rejected = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Open arbitrary path",
+        "steps": [{
+            "step_id": "arbitrary", "capability": "device.explorer.open_known_folder",
+            "target_platform": "desktop", "title": "Open arbitrary path",
+            "arguments": {"folder": "C:\\Users\\Public"},
+        }],
+    })
+    assert rejected.status_code == 422
+
+
 def test_desktop_mouse_tasks_are_bounded_and_approval_gated(monkeypatch, tmp_path):
     monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
     db_path = tmp_path / "desktop-mouse.sqlite3"
