@@ -146,7 +146,7 @@ fn launch_device_app(target: String) -> Result<(), String> {
 /// Wait for a specific built-in Windows app to become the foreground window.
 /// This is a bounded observation only: it does not steal focus or send input.
 #[tauri::command]
-fn wait_for_foreground_app(target: String, timeout_seconds: u64) -> Result<String, String> {
+async fn wait_for_foreground_app(target: String, timeout_seconds: u64) -> Result<String, String> {
     if !(1..=15).contains(&timeout_seconds) {
         return Err("Foreground wait timeout must be between 1 and 15 seconds.".into());
     }
