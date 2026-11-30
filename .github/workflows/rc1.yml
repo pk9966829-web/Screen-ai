@@ -50,7 +50,11 @@ jobs:
       - name: Install desktop executor dependencies
         run: |
           pip install -r desktop/requirements.txt
-          pip install pyinstaller
+          pip install pyinstaller pytest
+      - name: Run desktop executor tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m pytest desktop/tests
       - name: Package Windows executor
         run: pyinstaller desktop/executor.py --onefile --name desktop_executor.exe
       - name: Upload executor artifact
