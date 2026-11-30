@@ -689,3 +689,73 @@ def test_desktop_shortcut_tasks_are_allow_listed_and_local_approval_gated(monkey
     })
     assert rejected.status_code == 422
 
+def test_desktop_mouse_tasks_are_bounded_and_approval_gated(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-mouse.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.mouse.click", "device.mouse.scroll"])
+    phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
+
+    click = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Click a UI control",
+        "steps": [{
+            "step_id": "click-one",
+            "capability": "device.mouse.click",
+            "target_platform": "desktop",
+            "title": "Click the requested screen point",
+            "arguments": {"x": 640, "y": 360},
+        }],
+    })
+    assert click.status_code == 200
+    assert click.json()["task"]["state"] == "awaiting_approval"
+
+    scroll = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Scroll the current app",
+        "steps": [{
+            "step_id": "scroll-down",
+            "capability": "device.mouse.scroll",
+            "target_platform": "desktop",
+            "title": "Scroll down",
+            "arguments": {"direction": "down", "notches": 2},
+        }],
+    })
+    assert scroll.status_code == 200
+    assert scroll.json()["task"]["state"] == "awaiting_approval"
+
+    invalid_click = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Click outside bounds",
+        "steps": [{
+            "step_id": "click-outside",
+            "capability": "device.mouse.click",
+            "target_platform": "desktop",
+            "title": "Invalid click",
+            "arguments": {"x": -1, "y": 999999},
+        }],
+    })
+    assert invalid_click.status_code == 422
+
+    invalid_scroll = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Scroll too far",
+        "steps": [{
+            "step_id": "scroll-too-far",
+            "capability": "device.mouse.scroll",
+            "target_platform": "desktop",
+            "title": "Invalid scroll",
+            "arguments": {"direction": "down", "notches": 9},
+        }],
+    })
+    assert invalid_scroll.status_code == 422
+
