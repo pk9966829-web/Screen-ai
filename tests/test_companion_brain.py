@@ -69,6 +69,15 @@ def test_desktop_mouse_tasks_are_bounded():
     assert not brain._validate_plan_arguments("device.mouse.scroll", {"direction": "up", "notches": 4})
 
 
+def test_desktop_foreground_wait_plan_is_bounded():
+    assert "device.app.wait_foreground" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.app.wait_foreground", {"app": "notepad", "timeout_seconds": 10})
+    assert brain._validate_plan_arguments("device.app.wait_foreground", {"app": "calculator", "timeout_seconds": 1})
+    assert not brain._validate_plan_arguments("device.app.wait_foreground", {"app": "chrome", "timeout_seconds": 5})
+    assert not brain._validate_plan_arguments("device.app.wait_foreground", {"app": "notepad", "timeout_seconds": 16})
+    assert not brain._validate_plan_arguments("device.app.wait_foreground", {"app": "file-explorer", "timeout_seconds": True})
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([
