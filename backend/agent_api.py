@@ -490,6 +490,15 @@ def claim_agent_task_step(
         device["platform"],
         set(device["capabilities"]),
     )
+    if step is not None:
+        # The device signs the account scope alongside the exact claimed step.
+        # Keep this context server-derived; never accept it from the task planner.
+        step = {
+            **step,
+            "receipt_context": {
+                "account_id": existing_task.get("owner_user_id") or "",
+            },
+        }
     return {"success": True, "step": step}
 
 
