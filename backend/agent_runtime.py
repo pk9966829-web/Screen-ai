@@ -108,6 +108,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": False, "reversible": True,
         "description": "Launch one application from the Windows desktop executor allow-list.",
     },
+    "device.app.wait_foreground": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Wait briefly until the requested allow-listed Windows app is the foreground window.",
+    },
     "device.mouse.click": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": False,
