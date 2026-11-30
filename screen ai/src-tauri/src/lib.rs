@@ -379,10 +379,16 @@ fn perform_mouse_action(action: String, x: i32, y: i32, direction: String, notch
         const MB_ICONWARNING: u32 = 0x00000030;
         const MB_TOPMOST: u32 = 0x00040000;
         const IDYES: i32 = 6;
+        const GA_ROOT: u32 = 2;
+        #[repr(C)]
+        struct Point { x: i32, y: i32 }
         #[link(name = "user32")]
         extern "system" {
             fn GetForegroundWindow() -> Hwnd;
             fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
+            fn GetCursorPos(point: *mut Point) -> i32;
+            fn WindowFromPoint(point: Point) -> Hwnd;
+            fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
             fn GetSystemMetrics(index: i32) -> i32;
             fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
             fn SetForegroundWindow(hwnd: Hwnd) -> i32;
