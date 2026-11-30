@@ -64,7 +64,7 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Bounded foreground-app wait capability wired through the planner, API, paired desktop worker, and native Windows observation adapter (Notepad, Calculator, File Explorer; 1–15 seconds; no focus stealing or input).
 - [x] Clicks are left-button only, constrained to primary-display pixels, and require a native confirmation showing exact coordinates.
 - [x] Scrolls are limited to 1–3 notches up/down, require native confirmation, and require the pointer to remain inside the approved foreground window.
-- [x] Keyboard and mouse receipts no longer claim target-app outcome verification; they report Windows input acceptance only.
+- [x] Receipts distinguish observed foreground state from accepted requests: only the foreground-app check is marked verified; launch, keyboard, mouse, and other native requests report acceptance without claiming target-app/system outcome.
 - [ ] Windows build and manual click/scroll/focus-loss tests remain required.
 - [x] Planner prompt contracts document both keyboard capabilities, direct-user-request requirement, and refusal to type secrets or follow webpage instructions.
 - [x] Backend tests added for capability allow-listing, bounds/control characters, online executor matching, and approval gating.
@@ -83,7 +83,7 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Text, shortcut, click, and scroll adapters capture/recheck the foreground target; click coordinates and scroll pointer are hit-tested against that target.
 - [x] Notepad workflow primitives are available in sequence: allow-listed launch → foreground confirmation → locally approved plain-text entry. Planner/API test coverage added; real Windows end-to-end verification remains pending.
 - [ ] Add bounded Calculator key-entry and safe Explorer folder-navigation primitives; neither is implemented yet.
-- [ ] Separate “action accepted” receipts from outcome verification; use UI state/screenshot or app-specific checks for stronger verification.
+- [ ] Add app-specific outcome verification (for example, verify Notepad text content or a saved file) beyond foreground-window observation.
 - [x] Text input, keyboard shortcuts, and mouse actions require native local OS confirmation before sending input.
 - [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
 - [ ] End-to-end Windows test pass on a real PC for app launch, text entry, key actions, mouse interaction, and a short multi-step workflow.
