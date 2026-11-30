@@ -689,6 +689,43 @@ def test_desktop_shortcut_tasks_are_allow_listed_and_local_approval_gated(monkey
     })
     assert rejected.status_code == 422
 
+def test_desktop_foreground_wait_is_allowlisted_and_bounded(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-focus.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+    pairing = client.post("/agent/devices/pairing", headers=admin, json={
+        "platform": "desktop", "label": "PC",
+    }).json()["pairing"]
+    desktop = client.post("/agent/devices/pair", json={
+        "pairing_code": pairing["pairing_code"], "capabilities": ["device.app.wait_foreground"],
+    }).json()["device"]
+    headers = {"Authorization": f"Bearer {desktop["device_token"]}"}
+
+    accepted = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Wait for Notepad",
+        "steps": [{
+            "step_id": "wait-notepad", "capability": "device.app.wait_foreground",
+            "target_platform": "desktop", "title": "Confirm Notepad is focused",
+            "arguments": {"app": "notepad", "timeout_seconds": 10},
+        }],
+    })
+    assert accepted.status_code == 200
+    assert accepted.json()["task"]["steps"][0]["arguments"] == {"app": "notepad", "timeout_seconds": 10}
+
+    invalid = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Wait for arbitrary app",
+        "steps": [{
+            "step_id": "wait-chrome", "capability": "device.app.wait_foreground",
+            "target_platform": "desktop", "title": "Wait for unsupported app",
+            "arguments": {"app": "chrome", "timeout_seconds": 10},
+        }],
+    })
+    assert invalid.status_code == 422
+
+
 def test_desktop_mouse_tasks_are_bounded_and_approval_gated(monkeypatch, tmp_path):
     monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
     db_path = tmp_path / "desktop-mouse.sqlite3"
