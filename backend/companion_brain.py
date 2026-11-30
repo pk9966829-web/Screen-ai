@@ -259,7 +259,7 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
     if capability == "device.app.launch":
         return arguments.get("app") in {"calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"}
     if capability == "device.app.wait_foreground":
-        return (arguments.get("app") in {"calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"}
+        return (arguments.get("app") in {"calculator", "notepad", "file-explorer"}
                 and integer("timeout_seconds", 1, 15))
     if capability == "device.mouse.click":
         return integer("x", 0, 20000) and integer("y", 0, 20000)
