@@ -181,9 +181,15 @@ fn send_approved_shortcut(shortcut: String) -> Result<String, String> {
         const MB_ICONWARNING: u32 = 0x00000030;
         const MB_TOPMOST: u32 = 0x00040000;
         const IDYES: i32 = 6;
+        const GA_ROOT: u32 = 2;
+        #[repr(C)]
+        struct Point { x: i32, y: i32 }
         #[link(name = "user32")]
         extern "system" {
             fn GetForegroundWindow() -> Hwnd;
+            fn GetCursorPos(point: *mut Point) -> i32;
+            fn WindowFromPoint(point: Point) -> Hwnd;
+            fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
             fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
             fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
             fn SetForegroundWindow(hwnd: Hwnd) -> i32;
@@ -391,6 +397,16 @@ fn perform_mouse_action(action: String, x: i32, y: i32, direction: String, notch
         if title.trim().is_empty() || lowered.contains("cherry ai") || lowered.contains("vosi") {
             return Err("Refusing mouse input on CHERRY AI or an unidentified window.".into());
         }
+        if action == "scroll" {
+            let mut cursor = Point { x: 0, y: 0 };
+            if unsafe { GetCursorPos(&mut cursor) } == 0 {
+                return Err("Could not verify the current mouse pointer position; scroll cancelled.".into());
+            }
+            let under_pointer = unsafe { WindowFromPoint(cursor) };
+            if under_pointer.is_null() || unsafe { GetAncestor(under_pointer, GA_ROOT) } != hwnd {
+                return Err("Move the mouse pointer inside the foreground app before requesting a scroll.".into());
+            }
+        }
         let prompt = if action == "click" {
             let width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
             let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
@@ -426,6 +442,16 @@ fn perform_mouse_action(action: String, x: i32, y: i32, direction: String, notch
             inputs.push(Input { input_type: INPUT_MOUSE, data: InputUnion { mi: MouseInput { dx: 0, dy: 0, mouse_data: delta as u32, dw_flags: MOUSEEVENTF_WHEEL, time: 0, dw_extra_info: 0 } } });
         }
         if unsafe { GetForegroundWindow() } != hwnd { return Err("Foreground app changed after approval; mouse action cancelled.".into()); }
+        if action == "scroll" {
+            let mut cursor = Point { x: 0, y: 0 };
+            if unsafe { GetCursorPos(&mut cursor) } == 0 {
+                return Err("Could not recheck the mouse pointer; scroll cancelled.".into());
+            }
+            let under_pointer = unsafe { WindowFromPoint(cursor) };
+            if under_pointer.is_null() || unsafe { GetAncestor(under_pointer, GA_ROOT) } != hwnd {
+                return Err("Mouse pointer left the foreground app after approval; scroll cancelled.".into());
+            }
+        }
         let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32) };
         if sent != inputs.len() as u32 {
             return Err(format!("Windows accepted only {sent} of {} mouse events. Action may be incomplete.", inputs.len()));
