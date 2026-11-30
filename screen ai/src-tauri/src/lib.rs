@@ -143,6 +143,33 @@ fn launch_device_app(target: String) -> Result<(), String> {
     }
 }
 
+/// Open one fixed Windows user folder in File Explorer without invoking a shell command.
+#[tauri::command]
+fn open_known_user_folder(folder: String) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let shell_location = match folder.as_str() {
+            "desktop" => "shell:Desktop",
+            "documents" => "shell:Personal",
+            "downloads" => "shell:Downloads",
+            "pictures" => "shell:My Pictures",
+            "music" => "shell:My Music",
+            "videos" => "shell:My Video",
+            _ => return Err("That Windows user folder is not on the approved list.".into()),
+        };
+        Command::new("explorer.exe")
+            .arg(shell_location)
+            .spawn()
+            .map(|_| format!("Opened the Windows {} folder in File Explorer.", folder))
+            .map_err(|error| format!("Could not open the requested user folder: {error}"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = folder;
+        Err("Known-folder navigation is available only in the Windows desktop app.".into())
+    }
+}
+
 /// Wait for a specific built-in Windows app to become the foreground window.
 /// This is a bounded observation only: it does not steal focus or send input.
 #[tauri::command]
@@ -764,7 +791,7 @@ async fn hide_voice_companion(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, wait_for_foreground_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, perform_mouse_action, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
+        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, open_known_user_folder, wait_for_foreground_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, perform_mouse_action, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
         .setup(|app| {
             #[cfg(desktop)]
             {
