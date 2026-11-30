@@ -60,6 +60,11 @@ The standalone execution-agent package is not present in this repository tree. I
 
 - [x] Bounded plain-text task capability wired through planner, task API, paired Windows executor, and Tauri native bridge.
 - [x] Fixed keyboard shortcuts wired through the task stack with an allow-list (Ctrl+A/C/V/X/Z/Y/S/F/L/W, Ctrl+Shift+T, Esc, Tab, Backspace) and native local confirmation.
+- [x] Bounded mouse click and scroll tasks wired through the planner, API, paired desktop worker, and native Tauri adapter.
+- [x] Clicks are left-button only, constrained to primary-display pixels, and require a native confirmation showing exact coordinates.
+- [x] Scrolls are limited to 1–3 notches up/down, require native confirmation, and require the pointer to remain inside the approved foreground window.
+- [x] Keyboard and mouse receipts no longer claim target-app outcome verification; they report Windows input acceptance only.
+- [ ] Windows build and manual click/scroll/focus-loss tests remain required.
 - [x] Planner prompt contracts document both keyboard capabilities, direct-user-request requirement, and refusal to type secrets or follow webpage instructions.
 - [x] Backend tests added for capability allow-listing, bounds/control characters, online executor matching, and approval gating.
 - [x] Text is limited to 500 characters / 1,000 UTF-16 units and rejects control characters.
