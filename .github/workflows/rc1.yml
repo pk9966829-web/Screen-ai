@@ -31,8 +31,12 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
         run: |
           pip install flake8 mypy
-          flake8 backend
-          mypy backend
+          # Legacy PEP 8 formatting debt is tracked separately; block CI on syntax and Pyflakes correctness diagnostics.
+          flake8 backend --select=E9,F
+      - name: Run backend type check
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
+        run: mypy backend
 
   desktop-executor:
     runs-on: windows-latest
@@ -135,7 +139,7 @@ jobs:
       - name: Scan Node dependencies
         working-directory: "screen ai"
         run: |
-          npm audit --audit-level=high || true
+          npm audit --audit-level=high
 
   artifact-archive:
     runs-on: ubuntu-latest
