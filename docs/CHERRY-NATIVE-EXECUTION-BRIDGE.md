@@ -62,6 +62,7 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Fixed keyboard shortcuts wired through the task stack with an allow-list (Ctrl+A/C/V/X/Z/Y/S/F/L/W, Ctrl+Shift+T, Esc, Tab, Backspace) and native local confirmation.
 - [x] Bounded mouse click and scroll tasks wired through the planner, API, paired desktop worker, and native Tauri adapter.
 - [x] Bounded foreground-app wait capability wired through the planner, API, paired desktop worker, and native Windows observation adapter (Notepad, Calculator, File Explorer; 1–15 seconds; no focus stealing or input).
+- [x] Fixed Explorer user-folder navigation wired through the planner, API, paired desktop worker, and native Windows adapter (Desktop, Documents, Downloads, Pictures, Music, Videos); arbitrary paths and shell commands are rejected.
 - [x] Clicks are left-button only, constrained to primary-display pixels, and require a native confirmation showing exact coordinates.
 - [x] Scrolls are limited to 1–3 notches up/down, require native confirmation, and require the pointer to remain inside the approved foreground window.
 - [x] Receipts distinguish observed foreground state from accepted requests: only the foreground-app check is marked verified; launch, keyboard, mouse, and other native requests report acceptance without claiming target-app/system outcome.
@@ -82,7 +83,7 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Mouse click/scroll adapter with bounded coordinates, hit-testing against the approved foreground window, and local confirmation (Windows build/manual tests pending).
 - [x] Text, shortcut, click, and scroll adapters capture/recheck the foreground target; click coordinates and scroll pointer are hit-tested against that target.
 - [x] Notepad workflow primitives are available in sequence: allow-listed launch → foreground confirmation → locally approved plain-text entry. Planner/API test coverage added; real Windows end-to-end verification remains pending.
-- [ ] Add bounded Calculator key-entry and safe Explorer folder-navigation primitives; neither is implemented yet.
+- [ ] Add bounded Calculator key-entry. Explorer navigation is limited to the six fixed user folders; arbitrary path navigation is intentionally not supported.
 - [ ] Add app-specific outcome verification (for example, verify Notepad text content or a saved file) beyond foreground-window observation.
 - [x] Text input, keyboard shortcuts, and mouse actions require native local OS confirmation before sending input.
 - [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
