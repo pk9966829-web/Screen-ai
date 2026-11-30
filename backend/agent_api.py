@@ -188,7 +188,7 @@ def request_agent_task(
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
         if target_platform == "desktop" and capability == "device.app.wait_foreground":
-            allowed_apps = {"calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"}
+            allowed_apps = {"calculator", "notepad", "file-explorer"}
             if not isinstance(arguments, dict) or arguments.get("app") not in allowed_apps or type(arguments.get("timeout_seconds")) is not int or not (1 <= arguments["timeout_seconds"] <= 15):
                 raise HTTPException(status_code=422, detail="Foreground wait requires an allow-listed app and a timeout of 1–15 seconds.")
         if target_platform == "desktop" and capability == "device.mouse.click":
