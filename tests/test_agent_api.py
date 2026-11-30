@@ -696,13 +696,18 @@ def test_desktop_foreground_wait_is_allowlisted_and_bounded(monkeypatch, tmp_pat
     agent_api.runtime = AgentRuntime(db_path)
     client = make_client()
     admin = {"Authorization": "Bearer admin-secret"}
-    pairing = client.post("/agent/devices/pairing", headers=admin, json={
-        "platform": "desktop", "label": "PC",
-    }).json()["pairing"]
-    desktop = client.post("/agent/devices/pair", json={
-        "pairing_code": pairing["pairing_code"], "capabilities": ["device.app.wait_foreground"],
-    }).json()["device"]
-    headers = {"Authorization": f"Bearer {desktop["device_token"]}"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.app.wait_foreground"])
+    headers = {"Authorization": "Bearer " + phone["device_token"]}
 
     accepted = client.post("/agent/tasks/request", headers=headers, json={
         "goal": "Wait for Notepad",
