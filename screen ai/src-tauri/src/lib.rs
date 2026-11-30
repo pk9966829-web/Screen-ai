@@ -153,8 +153,6 @@ fn wait_for_foreground_app(target: String, timeout_seconds: u64) -> Result<Strin
     #[cfg(target_os = "windows")]
     {
         type Hwnd = *mut std::ffi::c_void;
-        #[repr(C)]
-        struct Point { x: i32, y: i32 }
         #[link(name = "user32")]
         extern "system" {
             fn GetForegroundWindow() -> Hwnd;
