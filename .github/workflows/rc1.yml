@@ -2,7 +2,7 @@ name: RC1 – Release Candidate
 
 on:
   push:
-    branches: [feature/desktop-executor-v1]
+    branches: [feature/desktop-executor-v1, feature/cherry-device-receipts]
   pull_request:
     branches: [feature/desktop-executor-v1]
   workflow_dispatch:
