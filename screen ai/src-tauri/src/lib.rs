@@ -413,6 +413,11 @@ fn perform_mouse_action(action: String, x: i32, y: i32, direction: String, notch
             if width <= 0 || height <= 0 || x >= width || y >= height {
                 return Err(format!("Click must be within the primary display ({}×{} pixels).", width, height));
             }
+            let point = Point { x, y };
+            let under_point = unsafe { WindowFromPoint(point) };
+            if under_point.is_null() || unsafe { GetAncestor(under_point, GA_ROOT) } != hwnd {
+                return Err("The requested click point is not inside the approved foreground application.".into());
+            }
             format!("CHERRY AI requests one LEFT click at screen position ({}, {}) in foreground app \"{}\". This may activate controls or change content. Continue?", x, y, title)
         } else {
             format!("CHERRY AI requests scrolling {} by {} notch(es) in foreground app \"{}\". Continue?", direction, notches, title)
@@ -431,6 +436,11 @@ fn perform_mouse_action(action: String, x: i32, y: i32, direction: String, notch
             let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
             if width <= 0 || height <= 0 || x >= width || y >= height {
                 return Err("Display geometry changed after approval; click cancelled.".into());
+            }
+            let point = Point { x, y };
+            let under_point = unsafe { WindowFromPoint(point) };
+            if under_point.is_null() || unsafe { GetAncestor(under_point, GA_ROOT) } != hwnd {
+                return Err("The click point no longer belongs to the approved foreground app; click cancelled.".into());
             }
             let dx = ((x as i64 * 65535) / (width as i64 - 1).max(1)) as i32;
             let dy = ((y as i64 * 65535) / (height as i64 - 1).max(1)) as i32;
