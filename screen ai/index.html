@@ -2929,8 +2929,14 @@
                     }
                     await postStepResult(credential, task.task_id, step.step_id, {
                         success: true,
-                        verified: !["device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll"].includes(step.capability),
-                        receipt: { capability: step.capability, confirmation: message, verification_scope: ["device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll"].includes(step.capability) ? "Windows accepted input events; target-app outcome is not verified." : "Executor reported completion." }
+                        verified: step.capability === "device.app.wait_foreground",
+                        receipt: {
+                            capability: step.capability,
+                            confirmation: message,
+                            verification_scope: step.capability === "device.app.wait_foreground"
+                                ? "Windows foreground window title/class matched the requested app."
+                                : "Native adapter accepted the request; the target app or system outcome was not independently verified."
+                        }
                     });
                     setDeviceStatus("PC completed a CHERRY AI task: " + message);
                 } catch (error) {
