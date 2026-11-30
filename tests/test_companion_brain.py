@@ -56,6 +56,19 @@ def test_desktop_keyboard_task_plan_requires_online_capability_and_approval(tmp_
     assert task["steps"][0]["approval_required"] is True
 
 
+def test_desktop_mouse_tasks_are_bounded():
+    assert "device.mouse.click" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert "device.mouse.scroll" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.mouse.click", {"x": 0, "y": 0})
+    assert brain._validate_plan_arguments("device.mouse.click", {"x": 1920, "y": 1080})
+    assert not brain._validate_plan_arguments("device.mouse.click", {"x": -1, "y": 10})
+    assert not brain._validate_plan_arguments("device.mouse.click", {"x": True, "y": 10})
+    assert not brain._validate_plan_arguments("device.mouse.click", {"x": 20001, "y": 10})
+    assert brain._validate_plan_arguments("device.mouse.scroll", {"direction": "down", "notches": 3})
+    assert not brain._validate_plan_arguments("device.mouse.scroll", {"direction": "left", "notches": 1})
+    assert not brain._validate_plan_arguments("device.mouse.scroll", {"direction": "up", "notches": 4})
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([
