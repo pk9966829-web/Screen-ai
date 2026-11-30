@@ -488,6 +488,7 @@ class AgentRuntime:
         receipt: dict[str, Any] | None = None,
         error: str | None = None,
         retryable: bool = False,
+        receipt_id: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(receipt or {}, dict) or len(json.dumps(receipt or {}, ensure_ascii=False)) > 10000:
             raise AgentRuntimeError("Execution receipt must be an object under 10 KB.")
@@ -507,6 +508,25 @@ class AgentRuntime:
             if task_row["state"] == "cancelled":
                 raise AgentRuntimeError("Cancelled tasks cannot accept execution results.")
             completed = bool(success and verified and receipt)
+            if completed:
+                if not receipt_id:
+                    raise AgentRuntimeError("A verified device receipt ID is required to complete a step.")
+                db.execute(
+                    """CREATE TABLE IF NOT EXISTS consumed_execution_receipts (
+                        receipt_id TEXT PRIMARY KEY,
+                        task_id TEXT NOT NULL,
+                        step_id TEXT NOT NULL,
+                        device_id TEXT NOT NULL,
+                        consumed_at TEXT NOT NULL
+                    )"""
+                )
+                try:
+                    db.execute(
+                        "INSERT INTO consumed_execution_receipts (receipt_id, task_id, step_id, device_id, consumed_at) VALUES (?, ?, ?, ?, ?)",
+                        (receipt_id, task_id, step_id, device_id, _now()),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise AgentRuntimeError("Execution receipt has already been consumed.") from exc
             should_retry = bool(
                 not completed
                 and retryable
