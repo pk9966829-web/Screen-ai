@@ -178,7 +178,7 @@ def request_agent_task(
         supported_targets = {
             "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page", "commerce.order.place"},
             "desktop": {
-                "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
+                "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.app.wait_foreground", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
                 "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
             },
@@ -187,6 +187,10 @@ def request_agent_task(
         if capability not in supported_targets.get(target_platform, set()):
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
+        if target_platform == "desktop" and capability == "device.app.wait_foreground":
+            allowed_apps = {"calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"}
+            if not isinstance(arguments, dict) or arguments.get("app") not in allowed_apps or type(arguments.get("timeout_seconds")) is not int or not (1 <= arguments["timeout_seconds"] <= 15):
+                raise HTTPException(status_code=422, detail="Foreground wait requires an allow-listed app and a timeout of 1–15 seconds.")
         if target_platform == "desktop" and capability == "device.mouse.click":
             if not isinstance(arguments, dict) or type(arguments.get("x")) is not int or type(arguments.get("y")) is not int or not (0 <= arguments["x"] <= 20000 and 0 <= arguments["y"] <= 20000):
                 raise HTTPException(status_code=422, detail="Mouse click coordinates must be integer pixels between 0 and 20000.")
