@@ -245,25 +245,6 @@ def request_agent_task(
     )
     return {"success": True, "task": task}
 
-@router.post("/tasks/plan")
-def plan_nl_task(request_body: dict, authorization: str | None = Header(default=None)):
-    """Create a task from a natural‑language request.
-    Expected JSON payload: {"request": "Open Chrome and then Notepad"}
-    """
-    _authorize(authorization)
-    request = request_body.get("request")
-    if not isinstance(request, str) or not request.strip():
-        raise HTTPException(status_code=422, detail="Missing or empty 'request' field.")
-    # Authenticate the calling device and get its user ID.
-    device = devices.authenticate(_bearer(authorization))
-    paired_devices = devices.list_devices(user_id=device.get("user_id"))
-    from planner import plan_from_nl
-    result = plan_from_nl(request, runtime, paired_devices, origin_device_id=device.get("device_id"))
-    if result.error:
-        raise HTTPException(status_code=422, detail=result.error)
-    # ``result.task`` is the durable task dict expected by the client API
-    return {"success": True, "task": result.task}
-
 
 @router.get("/tasks/updates")
 def get_origin_device_task_updates(authorization: str | None = Header(default=None)):
@@ -413,25 +394,6 @@ def get_agent_task(task_id: str, authorization: str | None = Header(default=None
     task = _runtime_call(runtime.get_task, task_id)
     return {"success": True, "task": task}
 
-@router.post("/tasks/plan")
-def plan_nl_task(request_body: dict, authorization: str | None = Header(default=None)):
-    """Create a task from a natural‑language request.
-    Expected JSON payload: {"request": "Open Chrome and then Notepad"}
-    """
-    _authorize(authorization)
-    request = request_body.get("request")
-    if not isinstance(request, str) or not request.strip():
-        raise HTTPException(status_code=422, detail="Missing or empty 'request' field.")
-    # Authenticate the calling device and get its user ID.
-    device = devices.authenticate(_bearer(authorization))
-    paired_devices = devices.list_devices(user_id=device.get("user_id"))
-    from planner import plan_from_nl
-    result = plan_from_nl(request, runtime, paired_devices, origin_device_id=device.get("device_id"))
-    if result.error:
-        raise HTTPException(status_code=422, detail=result.error)
-    # ``result.task`` is the durable task dict expected by the client API
-    return {"success": True, "task": result.task}
-
 
 @router.post("/tasks/{task_id}/steps/{step_id}/approve")
 def approve_agent_step(
@@ -443,50 +405,12 @@ def approve_agent_step(
     task = _runtime_call(runtime.approve_step, task_id, step_id)
     return {"success": True, "task": task}
 
-@router.post("/tasks/plan")
-def plan_nl_task(request_body: dict, authorization: str | None = Header(default=None)):
-    """Create a task from a natural‑language request.
-    Expected JSON payload: {"request": "Open Chrome and then Notepad"}
-    """
-    _authorize(authorization)
-    request = request_body.get("request")
-    if not isinstance(request, str) or not request.strip():
-        raise HTTPException(status_code=422, detail="Missing or empty 'request' field.")
-    # Authenticate the calling device and get its user ID.
-    device = devices.authenticate(_bearer(authorization))
-    paired_devices = devices.list_devices(user_id=device.get("user_id"))
-    from planner import plan_from_nl
-    result = plan_from_nl(request, runtime, paired_devices, origin_device_id=device.get("device_id"))
-    if result.error:
-        raise HTTPException(status_code=422, detail=result.error)
-    # ``result.task`` is the durable task dict expected by the client API
-    return {"success": True, "task": result.task}
-
 
 @router.post("/tasks/{task_id}/cancel")
 def cancel_agent_task(task_id: str, authorization: str | None = Header(default=None)):
     _authorize(authorization)
     task = _runtime_call(runtime.cancel_task, task_id)
     return {"success": True, "task": task}
-
-@router.post("/tasks/plan")
-def plan_nl_task(request_body: dict, authorization: str | None = Header(default=None)):
-    """Create a task from a natural‑language request.
-    Expected JSON payload: {"request": "Open Chrome and then Notepad"}
-    """
-    _authorize(authorization)
-    request = request_body.get("request")
-    if not isinstance(request, str) or not request.strip():
-        raise HTTPException(status_code=422, detail="Missing or empty 'request' field.")
-    # Authenticate the calling device and get its user ID.
-    device = devices.authenticate(_bearer(authorization))
-    paired_devices = devices.list_devices(user_id=device.get("user_id"))
-    from planner import plan_from_nl
-    result = plan_from_nl(request, runtime, paired_devices, origin_device_id=device.get("device_id"))
-    if result.error:
-        raise HTTPException(status_code=422, detail=result.error)
-    # ``result.task`` is the durable task dict expected by the client API
-    return {"success": True, "task": result.task}
 
 
 @router.post("/devices/pairing/local")
@@ -587,21 +511,4 @@ def record_agent_step_result(
     )
     return {"success": True, "task": task}
 
-@router.post("/tasks/plan")
-def plan_nl_task(request_body: dict, authorization: str | None = Header(default=None)):
-    """Create a task from a natural‑language request.
-    Expected JSON payload: {"request": "Open Chrome and then Notepad"}
-    """
-    _authorize(authorization)
-    request = request_body.get("request")
-    if not isinstance(request, str) or not request.strip():
-        raise HTTPException(status_code=422, detail="Missing or empty 'request' field.")
-    # Authenticate the calling device and get its user ID.
-    device = devices.authenticate(_bearer(authorization))
-    paired_devices = devices.list_devices(user_id=device.get("user_id"))
-    from planner import plan_from_nl
-    result = plan_from_nl(request, runtime, paired_devices, origin_device_id=device.get("device_id"))
-    if result.error:
-        raise HTTPException(status_code=422, detail=result.error)
-    # ``result.task`` is the durable task dict expected by the client API
-    return {"success": True, "task": result.task}
+

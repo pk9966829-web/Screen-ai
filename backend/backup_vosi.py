@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Create a secret-free VOSI backup using SQLite's online backup API."""
 from __future__ import annotations
-import json, os, shutil, sqlite3, sys, tarfile, tempfile
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 

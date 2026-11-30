@@ -9,15 +9,11 @@ Provides a single public function `plan_from_nl` that:
 
 from __future__ import annotations
 
-import hashlib
-import json
-from datetime import datetime, timezone
 from typing import Any, List, Mapping, Optional
 
 from companion_brain import (
     _provider_candidates,
     _decode_model_json,
-    _validate_plan_arguments,
     _safe_task_plan,
 )
 
