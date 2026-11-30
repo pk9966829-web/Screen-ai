@@ -496,7 +496,7 @@ def claim_agent_task_step(
         step = {
             **step,
             "receipt_context": {
-                "account_id": existing_task.get("owner_user_id") or "",
+                "account_id": task.get("owner_user_id") or "",
             },
         }
     return {"success": True, "step": step}
