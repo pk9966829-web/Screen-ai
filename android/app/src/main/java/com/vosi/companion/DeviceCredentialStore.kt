@@ -59,7 +59,7 @@ object DeviceCredentialStore {
 
     fun signingPublicKeyPem(): String {
         val body = Base64.encodeToString(getOrCreateSigningKeyPair().public.encoded, Base64.NO_WRAP)
-        return "-----BEGIN PUBLIC KEY-----\\n$body\\n-----END PUBLIC KEY-----\\n"
+        return "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----\n"
     }
 
     fun signReceipt(payload: JSONObject): String {
