@@ -143,6 +143,59 @@ fn launch_device_app(target: String) -> Result<(), String> {
     }
 }
 
+/// Wait for a specific built-in Windows app to become the foreground window.
+/// This is a bounded observation only: it does not steal focus or send input.
+#[tauri::command]
+fn wait_for_foreground_app(target: String, timeout_seconds: u64) -> Result<String, String> {
+    if !(1..=15).contains(&timeout_seconds) {
+        return Err("Foreground wait timeout must be between 1 and 15 seconds.".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        type Hwnd = *mut std::ffi::c_void;
+        #[repr(C)]
+        struct Point { x: i32, y: i32 }
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetForegroundWindow() -> Hwnd;
+            fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
+            fn GetClassNameW(hwnd: Hwnd, class_name: *mut u16, max_count: i32) -> i32;
+        }
+        let started = std::time::Instant::now();
+        loop {
+            let hwnd = unsafe { GetForegroundWindow() };
+            if !hwnd.is_null() {
+                let mut title_buffer = [0u16; 512];
+                let title_len = unsafe { GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32) };
+                let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+                let mut class_buffer = [0u16; 256];
+                let class_len = unsafe { GetClassNameW(hwnd, class_buffer.as_mut_ptr(), class_buffer.len() as i32) };
+                let class_name = String::from_utf16_lossy(&class_buffer[..class_len.max(0) as usize]);
+                let title_lower = title.to_ascii_lowercase();
+                let class_lower = class_name.to_ascii_lowercase();
+                let matches = match target.as_str() {
+                    "notepad" => title_lower.contains("notepad") || class_lower == "notepad",
+                    "calculator" => title_lower.contains("calculator"),
+                    "file-explorer" => class_lower == "cabinetwclass",
+                    _ => return Err("Foreground waiting currently supports Notepad, Calculator, and File Explorer only.".into()),
+                };
+                if matches {
+                    return Ok(format!("Confirmed {} is the foreground window: {}", target, if title.is_empty() { class_name } else { title }));
+                }
+            }
+            if started.elapsed() >= std::time::Duration::from_secs(timeout_seconds) {
+                return Err(format!("Timed out after {timeout_seconds} seconds waiting for {} to become the foreground app. No input was sent.", target));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (target, timeout_seconds);
+        Err("Foreground app checks are available only in the Windows desktop app.".into())
+    }
+}
+
 /// Send one fixed, allow-listed keyboard shortcut to the foreground Windows app after local approval.
 #[tauri::command]
 fn send_approved_shortcut(shortcut: String) -> Result<String, String> {
@@ -713,7 +766,7 @@ async fn hide_voice_companion(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, perform_mouse_action, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
+        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, wait_for_foreground_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, perform_mouse_action, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
         .setup(|app| {
             #[cfg(desktop)]
             {
