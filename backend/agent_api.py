@@ -219,6 +219,9 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Order submission requires a complete checkout summary and explicit approval.")
             if not isinstance(checkout.get("items"), list) or not checkout["items"] or not isinstance(checkout.get("total"), (int, float)) or checkout["total"] < 0:
                 raise HTTPException(status_code=422, detail="Checkout items and a non-negative total are required.")
+        elif capability in {"device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll"}:
+            if not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="Desktop input actions must remain medium-risk and approval-gated.")
         elif not details or details["risk"] != "low" or details["requires_approval"]:
             raise HTTPException(status_code=403, detail="Phone requests are limited to supported low-risk actions or explicitly approval-gated actions.")
     task = _runtime_call(
