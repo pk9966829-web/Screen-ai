@@ -69,6 +69,32 @@ def test_desktop_mouse_tasks_are_bounded():
     assert not brain._validate_plan_arguments("device.mouse.scroll", {"direction": "up", "notches": 4})
 
 
+def test_notepad_workflow_plan_is_ordered_and_supported(tmp_path):
+    from agent_runtime import AgentRuntime
+
+    runtime = AgentRuntime(tmp_path / "notepad-workflow.sqlite3")
+    plan = {
+        "goal": "Open Notepad and type a short note",
+        "steps": [
+            {"step_id": "launch", "capability": "device.app.launch", "target_platform": "desktop",
+             "title": "Open Notepad", "arguments": {"app": "notepad"}},
+            {"step_id": "focus", "capability": "device.app.wait_foreground", "target_platform": "desktop",
+             "title": "Confirm Notepad is in front", "arguments": {"app": "notepad", "timeout_seconds": 10}},
+            {"step_id": "type", "capability": "device.keyboard.type_text", "target_platform": "desktop",
+             "title": "Type the requested note", "arguments": {"text": "Hello from CHERRY AI"}},
+        ],
+    }
+    device = {"platform": "desktop", "capabilities": [
+        "device.app.launch", "device.app.wait_foreground", "device.keyboard.type_text",
+    ], "status": "online"}
+    task = brain._safe_task_plan(plan, "Open Notepad and type Hello from CHERRY AI", runtime, [device])
+    assert task is not None
+    assert [step["capability"] for step in task["steps"]] == [
+        "device.app.launch", "device.app.wait_foreground", "device.keyboard.type_text",
+    ]
+    assert task["steps"][2]["approval_required"] is True
+
+
 def test_desktop_foreground_wait_plan_is_bounded():
     assert "device.app.wait_foreground" in brain.IMPLEMENTED_EXECUTORS["desktop"]
     assert brain._validate_plan_arguments("device.app.wait_foreground", {"app": "notepad", "timeout_seconds": 10})
