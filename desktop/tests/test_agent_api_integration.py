@@ -132,18 +132,51 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert result_response.status_code == 200
             assert result_response.json()["task"]["state"] == "completed"
 
+            # A fresh valid signature for another step must still be rejected
+            # when it reuses a receipt ID that the backend has already consumed.
+            second_task_response = client.post(
+                "/agent/tasks",
+                headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
+                json={
+                    "goal": "Open Notepad again",
+                    "steps": [{
+                        "step_id": "step-notepad-2",
+                        "title": "Launch Notepad again",
+                        "capability": "device.app.launch",
+                        "target_platform": "desktop",
+                        "arguments": {"app": "notepad"},
+                    }],
+                },
+            )
+            assert second_task_response.status_code == 200
+            second_task_id = second_task_response.json()["task"]["task_id"]
+            second_claim = client.post(
+                f"/agent/tasks/{second_task_id}/claim",
+                headers=device_headers,
+            )
+            assert second_claim.status_code == 200
+
+            second_issued_at = int(time.time())
+            replay_payload = {
+                **receipt_payload,
+                "task_id": second_task_id,
+                "step_id": "step-notepad-2",
+                "issued_at": second_issued_at,
+                "expires_at": second_issued_at + 120,
+            }
+            replay_signed_receipt = sign_receipt(replay_payload, private_key_pem)
             replay_response = client.post(
-                f"/agent/tasks/{task_id}/steps/step-notepad/result",
+                f"/agent/tasks/{second_task_id}/steps/step-notepad-2/result",
                 headers=device_headers,
                 json={
                     "success": True,
                     "verified": True,
-                    "receipt": signed_receipt,
+                    "receipt": replay_signed_receipt,
                     "error": None,
                     "retryable": False,
                 },
             )
-            assert replay_response.status_code == 409
+            assert replay_response.status_code == 422
     finally:
         agent_api.runtime = original_runtime
         agent_api.devices = original_devices
