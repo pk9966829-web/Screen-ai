@@ -55,6 +55,15 @@ object DeviceCredentialStore {
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        // Revoke local signing identity on disconnect so the next pairing gets a fresh key.
+        try {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (keyStore.containsAlias(SIGNING_ALIAS)) keyStore.deleteEntry(SIGNING_ALIAS)
+            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        } catch (_: Exception) {
+            // The backend credential has already been cleared locally; stale aliases
+            // cannot authenticate without a newly issued device token.
+        }
     }
 
 
