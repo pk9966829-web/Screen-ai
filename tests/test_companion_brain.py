@@ -69,6 +69,14 @@ def test_desktop_mouse_tasks_are_bounded():
     assert not brain._validate_plan_arguments("device.mouse.scroll", {"direction": "up", "notches": 4})
 
 
+def test_explorer_known_folder_plan_is_allowlisted():
+    assert "device.explorer.open_known_folder" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "downloads"})
+    assert brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "documents"})
+    assert not brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "C:\\Users\\Public"})
+    assert not brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "network"})
+
+
 def test_notepad_workflow_plan_is_ordered_and_supported(tmp_path):
     from agent_runtime import AgentRuntime
 
