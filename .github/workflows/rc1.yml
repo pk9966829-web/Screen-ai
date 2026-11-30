@@ -47,8 +47,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install PyInstaller
-        run: pip install pyinstaller
+      - name: Install desktop executor dependencies
+        run: |
+          pip install -r desktop/requirements.txt
+          pip install pyinstaller
       - name: Package Windows executor
         run: pyinstaller desktop/executor.py --onefile --name desktop_executor.exe
       - name: Upload executor artifact
