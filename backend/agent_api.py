@@ -178,7 +178,7 @@ def request_agent_task(
         supported_targets = {
             "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page", "commerce.order.place"},
             "desktop": {
-                "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.app.wait_foreground", "device.browser.open_url",
+                "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.app.wait_foreground", "device.explorer.open_known_folder", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
                 "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
             },
@@ -187,6 +187,9 @@ def request_agent_task(
         if capability not in supported_targets.get(target_platform, set()):
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
+        if target_platform == "desktop" and capability == "device.explorer.open_known_folder":
+            if not isinstance(arguments, dict) or arguments.get("folder") not in {"desktop", "documents", "downloads", "pictures", "music", "videos"}:
+                raise HTTPException(status_code=422, detail="Explorer folder must be one of the fixed Windows user folders.")
         if target_platform == "desktop" and capability == "device.app.wait_foreground":
             allowed_apps = {"calculator", "notepad", "file-explorer"}
             if not isinstance(arguments, dict) or arguments.get("app") not in allowed_apps or type(arguments.get("timeout_seconds")) is not int or not (1 <= arguments["timeout_seconds"] <= 15):
