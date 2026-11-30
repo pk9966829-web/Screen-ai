@@ -6,6 +6,10 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
 import java.security.KeyStore
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -20,6 +24,7 @@ object DeviceCredentialStore {
     private const val PREFS = "vosi_device_secure_state"
     private const val CIPHERTEXT = "credential_ciphertext"
     private const val IV = "credential_iv"
+    private const val SIGNING_ALIAS = "cherry_device_receipt_p256_v1"
 
     fun save(context: Context, credentialJson: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -49,6 +54,61 @@ object DeviceCredentialStore {
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+
+    fun signingPublicKeyPem(): String {
+        val body = Base64.encodeToString(getOrCreateSigningKeyPair().public.encoded, Base64.NO_WRAP)
+        return "-----BEGIN PUBLIC KEY-----\\n$body\\n-----END PUBLIC KEY-----\\n"
+    }
+
+    fun signReceipt(payload: JSONObject): String {
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(getOrCreateSigningKeyPair().private)
+        signer.update(canonicalJson(payload).toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
+    }
+
+    fun argumentsSha256(arguments: JSONObject): String = sha256(canonicalJson(arguments))
+
+    private fun canonicalJson(value: JSONObject): String {
+        val keys = value.keys().asSequence().toList().sorted()
+        return keys.joinToString(prefix = "{", postfix = "}", separator = ",") { key ->
+            JSONObject.quote(key) + ":" + canonicalValue(value.get(key))
+        }
+    }
+
+    private fun canonicalValue(value: Any?): String = when (value) {
+        null, JSONObject.NULL -> "null"
+        is JSONObject -> canonicalJson(value)
+        is JSONArray -> (0 until value.length()).joinToString(prefix = "[", postfix = "]", separator = ",") {
+            canonicalValue(value.get(it))
+        }
+        is String -> JSONObject.quote(value)
+        is Number, is Boolean -> value.toString()
+        else -> JSONObject.quote(value.toString())
+    }
+
+    private fun sha256(value: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun getOrCreateSigningKeyPair(): KeyPair {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val privateKey = keyStore.getKey(SIGNING_ALIAS, null) as? java.security.PrivateKey
+        val certificate = keyStore.getCertificate(SIGNING_ALIAS)
+        if (privateKey != null && certificate != null) return KeyPair(certificate.publicKey, privateKey)
+        val generator = KeyPairGenerator.getInstance("EC", "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            SIGNING_ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        )
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .build()
+        generator.initialize(spec)
+        return generator.generateKeyPair()
     }
 
     private fun getOrCreateKey(): SecretKey {

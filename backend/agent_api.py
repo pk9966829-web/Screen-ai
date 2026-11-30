@@ -490,8 +490,6 @@ def claim_agent_task_step(
         device["platform"],
         set(device["capabilities"]),
     )
-    if step:
-        step["receipt_context"] = {"account_id": task.get("owner_user_id") or ""}
     return {"success": True, "step": step}
 
 
