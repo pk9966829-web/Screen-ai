@@ -728,9 +728,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         executor = DesktopExecutor(base_url=args.base_url)
-        if not executor.device_token or not executor.device_id:
+        if not executor.device_token or not executor.device_id or not executor.signing_private_key_pem:
             if not args.pair:
-                parser.error("No stored device credentials. Run py -3.12 -m desktop.executor --pair first.")
+                parser.error("This device needs secure pairing or signing-key enrollment. Run py -3.12 -m desktop.executor --pair.")
             admin_token = os.getenv("VOSI_AGENT_TOKEN") or getpass.getpass(
                 "Admin token (used only to request a one-time pairing code): "
             )
