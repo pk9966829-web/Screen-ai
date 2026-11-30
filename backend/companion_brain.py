@@ -27,7 +27,7 @@ MAX_MEMORIES = 50
 IMPLEMENTED_EXECUTORS = {
     "android": {"device.alarm.create", "device.volume.set"},
     "desktop": {
-        "device.alarm.create", "device.volume.action", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text", "device.keyboard.shortcut",
+        "device.alarm.create", "device.volume.action", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
     },
@@ -258,6 +258,10 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         return arguments.get("action") in {"up", "down", "mute", "unmute"}
     if capability == "device.app.launch":
         return arguments.get("app") in {"calculator", "notepad", "file-explorer", "task-manager", "paint", "edge", "chrome", "word", "excel", "powerpoint", "outlook-app"}
+    if capability == "device.mouse.click":
+        return integer("x", 0, 20000) and integer("y", 0, 20000)
+    if capability == "device.mouse.scroll":
+        return arguments.get("direction") in {"up", "down"} and integer("notches", 1, 3)
     if capability == "device.keyboard.shortcut":
         return arguments.get("shortcut") in {"CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X", "CTRL+Z", "CTRL+Y", "CTRL+S", "CTRL+F", "CTRL+L", "CTRL+W", "CTRL+SHIFT+T", "ESC", "TAB", "BACKSPACE"}
     if capability == "device.keyboard.type_text":
