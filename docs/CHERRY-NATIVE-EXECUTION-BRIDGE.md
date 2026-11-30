@@ -61,6 +61,7 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Bounded plain-text task capability wired through planner, task API, paired Windows executor, and Tauri native bridge.
 - [x] Fixed keyboard shortcuts wired through the task stack with an allow-list (Ctrl+A/C/V/X/Z/Y/S/F/L/W, Ctrl+Shift+T, Esc, Tab, Backspace) and native local confirmation.
 - [x] Bounded mouse click and scroll tasks wired through the planner, API, paired desktop worker, and native Tauri adapter.
+- [x] Bounded foreground-app wait capability wired through the planner, API, paired desktop worker, and native Windows observation adapter (Notepad, Calculator, File Explorer; 1–15 seconds; no focus stealing or input).
 - [x] Clicks are left-button only, constrained to primary-display pixels, and require a native confirmation showing exact coordinates.
 - [x] Scrolls are limited to 1–3 notches up/down, require native confirmation, and require the pointer to remain inside the approved foreground window.
 - [x] Keyboard and mouse receipts no longer claim target-app outcome verification; they report Windows input acceptance only.
@@ -80,7 +81,7 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Fixed allow-list keyboard shortcut adapter implemented with local OS confirmation (Windows build/manual behavior tests pending).
 - [x] Mouse click/scroll adapter with bounded coordinates, hit-testing against the approved foreground window, and local confirmation (Windows build/manual tests pending).
 - [x] Text, shortcut, click, and scroll adapters capture/recheck the foreground target; click coordinates and scroll pointer are hit-tested against that target.
-- [ ] Support basic app workflows (Notepad typing, Calculator entry, Explorer navigation) using explicit, testable step primitives.
+- [ ] Complete repeatable app workflows: Notepad launch → foreground confirmation → approved typing; Calculator entry; Explorer folder navigation. The foreground confirmation primitive is implemented; Calculator input and safe folder navigation remain unimplemented.
 - [ ] Separate “action accepted” receipts from outcome verification; use UI state/screenshot or app-specific checks for stronger verification.
 - [x] Text input, keyboard shortcuts, and mouse actions require native local OS confirmation before sending input.
 - [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
