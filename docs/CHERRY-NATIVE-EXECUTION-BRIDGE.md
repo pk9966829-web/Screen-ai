@@ -81,7 +81,8 @@ The standalone execution-agent package is not present in this repository tree. I
 - [x] Fixed allow-list keyboard shortcut adapter implemented with local OS confirmation (Windows build/manual behavior tests pending).
 - [x] Mouse click/scroll adapter with bounded coordinates, hit-testing against the approved foreground window, and local confirmation (Windows build/manual tests pending).
 - [x] Text, shortcut, click, and scroll adapters capture/recheck the foreground target; click coordinates and scroll pointer are hit-tested against that target.
-- [ ] Complete repeatable app workflows: Notepad launch → foreground confirmation → approved typing; Calculator entry; Explorer folder navigation. The foreground confirmation primitive is implemented; Calculator input and safe folder navigation remain unimplemented.
+- [x] Notepad workflow primitives are available in sequence: allow-listed launch → foreground confirmation → locally approved plain-text entry. Planner/API test coverage added; real Windows end-to-end verification remains pending.
+- [ ] Add bounded Calculator key-entry and safe Explorer folder-navigation primitives; neither is implemented yet.
 - [ ] Separate “action accepted” receipts from outcome verification; use UI state/screenshot or app-specific checks for stronger verification.
 - [x] Text input, keyboard shortcuts, and mouse actions require native local OS confirmation before sending input.
 - [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
