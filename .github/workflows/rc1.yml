@@ -80,7 +80,7 @@ jobs:
           path: "screen ai/dist/"
 
   android:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     needs: backend
     steps:
       - uses: actions/checkout@v4
