@@ -100,7 +100,7 @@ Task completion updates are fetched from the backend using the phone's own devic
 
 When a Flipkart search completes, the Companion can optionally speak a short top-three product summary. Enable **Speak browser recommendations** in the Companion screen. Speech is off by default and runs only while the Companion is open; it uses Android's built-in text-to-speech engine. Ranking is a transparent heuristic based on visible ratings, review counts, and then price—not an AI quality guarantee. The completion notification remains available even when speech is disabled.
 
-If the Windows PC was paired before these desktop capabilities were added, disconnect and pair the PC again. The Android phone can keep its existing pairing because its task-request capability is unchanged. Foreground polling remains active while the Companion is open. WorkManager now provides best-effort background polling for low-risk Android phone tasks; see BACKGROUND_EXECUTION.md for supported actions and platform limits.
+If either device was paired before device-signed execution receipts were added, disconnect and pair that device again once. Re-pairing registers its ECDSA P-256 public key with the backend; without it, the backend will reject verified task completions from that older pairing. The Windows private key is stored in Windows Credential Manager, and the Android private key remains in Android Keystore. Foreground polling remains active while the Companion is open. WorkManager now provides best-effort background polling for low-risk Android phone tasks; see BACKGROUND_EXECUTION.md for supported actions and platform limits.
 
 
 ## Windows settings and power requests from the phone
@@ -148,3 +148,10 @@ The native Compose **Chat** tab now uses the authenticated companion API with th
 - Passes the currently active workflow state into the companion brain so a chat turn can retain the active task context.
 
 Pair the phone with VOSI and keep the backend running before using Chat. The Android build and companion API tests are checked in GitHub Actions. The current SQLite interaction and memory stores are still single-backend-instance stores; do not expose this shared chat backend to unrelated accounts until conversation and memory records are scoped to linked VOSI account IDs.
+
+
+## Device-signed execution receipts
+
+New pairings register a device-generated ECDSA P-256 public key. The Windows executor keeps its private signing key in Windows Credential Manager; the Android companion generates and retains its private key in Android Keystore. When a device completes a task, it signs a short-lived receipt bound to the account, device, task, step, capability and canonical arguments hash. The backend verifies that signature against the public key registered for the authenticated device and rejects reused receipt IDs.
+
+A device paired before this feature must be disconnected and paired again before it can submit verified completions. This receipt mechanism verifies the device's signed execution report; it does not independently prove that every external website or third-party service completed an action. Browser navigation remains unverified unless the browser executor supplies page-level evidence.

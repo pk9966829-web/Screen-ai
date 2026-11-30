@@ -2,7 +2,7 @@ name: RC1 – Release Candidate
 
 on:
   push:
-    branches: [feature/desktop-executor-v1]
+    branches: [feature/desktop-executor-v1, feature/cherry-device-receipts]
   pull_request:
     branches: [feature/desktop-executor-v1]
   workflow_dispatch:
@@ -47,8 +47,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install PyInstaller
-        run: pip install pyinstaller
+      - name: Install desktop executor dependencies
+        run: |
+          pip install -r backend/requirements.txt
+          pip install -r desktop/requirements.txt
+          pip install pyinstaller pytest
+      - name: Run desktop executor tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m pytest desktop/tests
       - name: Package Windows executor
         run: pyinstaller desktop/executor.py --onefile --name desktop_executor.exe
       - name: Upload executor artifact
@@ -89,14 +96,16 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "17"
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
       - name: Build Android debug APK
         working-directory: android
-        run: |
-          ./gradlew assembleDebug
-      - name: Build Android release AAB (debug signed)
+        run: gradle assembleDebug
+      - name: Build Android release AAB (unsigned CI artifact)
         working-directory: android
-        run: |
-          ./gradlew bundleRelease
+        run: gradle bundleRelease
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -105,7 +114,7 @@ jobs:
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
-          name: android_release_aab
+          name: android_release_aab_unsigned
           path: android/app/build/outputs/bundle/release/*.aab
 
   docker:

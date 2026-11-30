@@ -373,6 +373,7 @@ class MainActivity : Activity() {
                 val payload = JSONObject()
                     .put("pairing_code", code)
                     .put("capabilities", capabilities)
+                    .put("public_key_pem", DeviceCredentialStore.signingPublicKeyPem())
                 val (responseCode, responseText) = requestDeviceApi(
                     baseUrl, "/agent/devices/pair", "POST", body = payload
                 )

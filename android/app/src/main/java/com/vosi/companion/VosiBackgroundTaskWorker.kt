@@ -24,6 +24,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -81,9 +82,26 @@ class VosiBackgroundTaskWorker(
                     "device.alarm.create" -> schedulePhoneAlarm(taskId, args)
                     else -> throw IllegalArgumentException("This Android capability is not supported in background.")
                 }
-                JSONObject().put("success", true).put("verified", true)
-                    .put("receipt", JSONObject().put("capability", step.optString("capability"))
-                        .put("confirmation", confirmation))
+                val issuedAt = System.currentTimeMillis() / 1000L
+                val arguments = step.optJSONObject("arguments") ?: JSONObject()
+                val storedCredential = DeviceCredentialStore.load(applicationContext)
+                    ?: throw IllegalStateException("Android device credential is unavailable.")
+                val receipt = JSONObject()
+                    .put("version", 1)
+                    .put("receipt_id", UUID.randomUUID().toString())
+                    .put("account_id", step.optJSONObject("receipt_context")?.optString("account_id", "") ?: "")
+                    .put("device_id", storedCredential.optString("device_id"))
+                    .put("task_id", taskId)
+                    .put("step_id", stepId)
+                    .put("capability", step.optString("capability"))
+                    .put("args_sha256", DeviceCredentialStore.argumentsSha256(arguments))
+                    .put("success", true)
+                    .put("verified", true)
+                    .put("issued_at", issuedAt)
+                    .put("expires_at", issuedAt + 120L)
+                    .put("evidence", JSONObject().put("confirmation", confirmation))
+                receipt.put("signature", DeviceCredentialStore.signReceipt(receipt))
+                JSONObject().put("success", true).put("verified", true).put("receipt", receipt)
             } catch (error: Exception) {
                 JSONObject().put("success", false).put("verified", false).put("receipt", JSONObject())
                     .put("error", (error.message ?: "Android background task failed").take(1500))
