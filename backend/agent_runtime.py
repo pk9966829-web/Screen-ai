@@ -108,6 +108,16 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": False, "reversible": True,
         "description": "Launch one application from the Windows desktop executor allow-list.",
     },
+    "device.mouse.click": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": False,
+        "description": "Perform one locally approved left-click within primary-display bounds in the foreground Windows app.",
+    },
+    "device.mouse.scroll": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Scroll the foreground Windows app by one to three notches after local approval.",
+    },
     "device.keyboard.shortcut": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
