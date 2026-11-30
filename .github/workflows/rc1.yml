@@ -103,7 +103,7 @@ jobs:
       - name: Build Android debug APK
         working-directory: android
         run: gradle assembleDebug
-      - name: Build Android release AAB
+      - name: Build Android release AAB (unsigned CI artifact)
         working-directory: android
         run: gradle bundleRelease
       - name: Upload APK
@@ -114,7 +114,7 @@ jobs:
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
-          name: android_release_aab
+          name: android_release_aab_unsigned
           path: android/app/build/outputs/bundle/release/*.aab
 
   docker:
