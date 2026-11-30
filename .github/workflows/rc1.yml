@@ -23,9 +23,12 @@ jobs:
       - name: Run backend tests
         env:
           VOSI_HMAC_SECRET: testing-secret
+          PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
         run: |
           python -m pytest backend/tests
       - name: Lint / type check
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
         run: |
           pip install flake8 mypy
           flake8 backend
@@ -43,10 +46,7 @@ jobs:
       - name: Install PyInstaller
         run: pip install pyinstaller
       - name: Package Windows executor
-        run: |
-          pyinstaller desktop/executor.py \
-            --onefile \
-            --name desktop_executor.exe
+        run: pyinstaller desktop/executor.py --onefile --name desktop_executor.exe
       - name: Upload executor artifact
         uses: actions/upload-artifact@v4
         with:
