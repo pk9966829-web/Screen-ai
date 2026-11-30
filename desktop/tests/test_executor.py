@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from desktop.executor import (
     AuthenticationError,
@@ -17,6 +19,13 @@ class MemoryCredentials:
     def __init__(self) -> None:
         self.token = None
         self.device_id = None
+        self.signing_key = None
+
+    def load_signing_key(self):
+        return self.signing_key
+
+    def save_signing_key(self, private_key_pem: str) -> None:
+        self.signing_key = private_key_pem
 
     def load(self):
         return self.token, self.device_id
@@ -28,6 +37,7 @@ class MemoryCredentials:
     def clear(self) -> None:
         self.token = None
         self.device_id = None
+        self.signing_key = None
 
 
 class FakeResponse:
@@ -60,6 +70,11 @@ class FakeSession:
 def make_executor(responses=None):
     credentials = MemoryCredentials()
     credentials.save("device-secret", "device-123")
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    credentials.save_signing_key(private_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("ascii"))
     session = FakeSession(responses or [])
     executor = DesktopExecutor(
         base_url="http://127.0.0.1:8000",
@@ -110,6 +125,7 @@ def test_available_claim_and_result_use_actual_backend_routes(monkeypatch):
             "capability": "device.app.launch",
             "arguments": {"app": "notepad"},
             "target_platform": "desktop",
+            "receipt_context": {"account_id": "account-1"},
         }}),
         FakeResponse(200, {"success": True, "task": {"state": "completed"}}),
     ])
@@ -133,7 +149,10 @@ def test_available_claim_and_result_use_actual_backend_routes(monkeypatch):
     result_payload = session.calls[2]["json"]
     assert result_payload["success"] is True
     assert result_payload["verified"] is True
-    assert result_payload["receipt"]["verification"]["verified"] is True
+    assert result_payload["receipt"]["version"] == 1
+    assert result_payload["receipt"]["account_id"] == "account-1"
+    assert result_payload["receipt"]["device_id"] == "device-123"
+    assert result_payload["receipt"]["signature"]
 
 
 def test_claim_endpoint_does_not_include_step_id_in_path():
