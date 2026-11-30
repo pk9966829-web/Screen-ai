@@ -69,9 +69,7 @@ jobs:
       - name: Install frontend dependencies
         working-directory: "screen ai"
         run: npm ci
-      - name: Run frontend tests
-        working-directory: "screen ai"
-        run: npm test
+      # This frontend package has no test script or test suite yet; the production build performs TypeScript checking.
       - name: Build production bundle
         working-directory: "screen ai"
         run: npm run build
