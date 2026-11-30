@@ -328,6 +328,121 @@ fn type_text_into_foreground(text: String) -> Result<String, String> {
     }
 }
 
+
+/// Perform one tightly bounded mouse action in the current foreground Windows application.
+#[tauri::command]
+fn perform_mouse_action(action: String, x: i32, y: i32, direction: String, notches: i32) -> Result<String, String> {
+    if action != "click" && action != "scroll" {
+        return Err("Mouse action must be click or scroll.".into());
+    }
+    if action == "click" && (x < 0 || y < 0) {
+        return Err("Click coordinates must be non-negative screen pixels.".into());
+    }
+    if action == "scroll" && (!matches!(direction.as_str(), "up" | "down") || !(1..=3).contains(&notches)) {
+        return Err("Scroll direction must be up/down and amount must be 1–3 notches.".into());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::mem::size_of;
+        type Hwnd = *mut std::ffi::c_void;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct MouseInput { dx: i32, dy: i32, mouse_data: u32, dw_flags: u32, time: u32, dw_extra_info: usize }
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct KeybdInput { w_vk: u16, w_scan: u16, dw_flags: u32, time: u32, dw_extra_info: usize }
+        #[repr(C)]
+        union InputUnion {
+            mi: MouseInput,
+            ki: KeybdInput,
+            #[cfg(target_pointer_width = "64")] padding: [usize; 4],
+            #[cfg(target_pointer_width = "32")] padding: [usize; 6],
+        }
+        #[repr(C)]
+        struct Input { input_type: u32, data: InputUnion }
+        const INPUT_MOUSE: u32 = 0;
+        const MOUSEEVENTF_MOVE: u32 = 0x0001;
+        const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+        const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+        const MOUSEEVENTF_ABSOLUTE: u32 = 0x8000;
+        const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+        const SM_CXSCREEN: i32 = 0;
+        const SM_CYSCREEN: i32 = 1;
+        const MB_YESNO: u32 = 0x00000004;
+        const MB_ICONWARNING: u32 = 0x00000030;
+        const MB_TOPMOST: u32 = 0x00040000;
+        const IDYES: i32 = 6;
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetForegroundWindow() -> Hwnd;
+            fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max_count: i32) -> i32;
+            fn GetSystemMetrics(index: i32) -> i32;
+            fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
+            fn SetForegroundWindow(hwnd: Hwnd) -> i32;
+            fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, flags: u32) -> i32;
+        }
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.is_null() { return Err("No foreground application is available.".into()); }
+        let mut title_buffer = [0u16; 512];
+        let title_len = unsafe { GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32) };
+        let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
+        let lowered = title.to_ascii_lowercase();
+        if title.trim().is_empty() || lowered.contains("cherry ai") || lowered.contains("vosi") {
+            return Err("Refusing mouse input on CHERRY AI or an unidentified window.".into());
+        }
+        let prompt = if action == "click" {
+            let width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+            let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+            if width <= 0 || height <= 0 || x >= width || y >= height {
+                return Err(format!("Click must be within the primary display ({}×{} pixels).", width, height));
+            }
+            format!("CHERRY AI requests one LEFT click at screen position ({}, {}) in foreground app \"{}\". This may activate controls or change content. Continue?", x, y, title)
+        } else {
+            format!("CHERRY AI requests scrolling {} by {} notch(es) in foreground app \"{}\". Continue?", direction, notches, title)
+        };
+        let prompt_w: Vec<u16> = prompt.encode_utf16().chain(std::iter::once(0)).collect();
+        let caption_w: Vec<u16> = "Approve CHERRY AI mouse action".encode_utf16().chain(std::iter::once(0)).collect();
+        if unsafe { MessageBoxW(hwnd, prompt_w.as_ptr(), caption_w.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_TOPMOST) } != IDYES {
+            return Err("User declined the mouse action.".into());
+        }
+        if unsafe { SetForegroundWindow(hwnd) } == 0 || unsafe { GetForegroundWindow() } != hwnd {
+            return Err("Could not restore the target app after approval; mouse action not sent.".into());
+        }
+        let mut inputs: Vec<Input> = Vec::new();
+        if action == "click" {
+            let width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+            let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+            if width <= 0 || height <= 0 || x >= width || y >= height {
+                return Err("Display geometry changed after approval; click cancelled.".into());
+            }
+            let dx = ((x as i64 * 65535) / (width as i64 - 1).max(1)) as i32;
+            let dy = ((y as i64 * 65535) / (height as i64 - 1).max(1)) as i32;
+            for flags in [MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+                inputs.push(Input { input_type: INPUT_MOUSE, data: InputUnion { mi: MouseInput { dx, dy, mouse_data: 0, dw_flags: flags, time: 0, dw_extra_info: 0 } } });
+            }
+        } else {
+            let delta = if direction == "up" { 120i32 } else { -120i32 } * notches;
+            inputs.push(Input { input_type: INPUT_MOUSE, data: InputUnion { mi: MouseInput { dx: 0, dy: 0, mouse_data: delta as u32, dw_flags: MOUSEEVENTF_WHEEL, time: 0, dw_extra_info: 0 } } });
+        }
+        if unsafe { GetForegroundWindow() } != hwnd { return Err("Foreground app changed after approval; mouse action cancelled.".into()); }
+        let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<Input>() as i32) };
+        if sent != inputs.len() as u32 {
+            return Err(format!("Windows accepted only {sent} of {} mouse events. Action may be incomplete.", inputs.len()));
+        }
+        return Ok(if action == "click" {
+            format!("Windows accepted one left-click at ({}, {}) for foreground app \"{}\". Application response is not verified.", x, y, title)
+        } else {
+            format!("Windows accepted a {}-notch {} scroll for foreground app \"{}\". Application response is not verified.", notches, direction, title)
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (action, x, y, direction, notches);
+        Err("Mouse control is available only in the Windows desktop app.".into())
+    }
+}
+
 /// Adjust Windows master volume or toggle mute using the standard media keys.
 #[tauri::command]
 fn control_volume(action: String) -> Result<String,String> {
@@ -562,7 +677,7 @@ async fn hide_voice_companion(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
+        .invoke_handler(tauri::generate_handler![greet, open_device_target, open_approved_url, search_device_web, play_youtube_video, launch_device_app, control_volume, set_alarm, set_timer, lock_pc, shutdown_pc, restart_pc, show_companion, hide_companion, show_guide, hide_guide, show_voice_companion, hide_voice_companion, send_approved_shortcut, type_text_into_foreground, perform_mouse_action, save_agent_device_credential, load_agent_device_credential, clear_agent_device_credential])
         .setup(|app| {
             #[cfg(desktop)]
             {
