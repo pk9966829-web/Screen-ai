@@ -180,13 +180,19 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
         if capability not in supported_targets.get(target_platform, set()):
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
+        if target_platform == "desktop" and capability == "device.mouse.click":
+            if not isinstance(arguments, dict) or type(arguments.get("x")) is not int or type(arguments.get("y")) is not int or not (0 <= arguments["x"] <= 20000 and 0 <= arguments["y"] <= 20000):
+                raise HTTPException(status_code=422, detail="Mouse click coordinates must be integer pixels between 0 and 20000.")
+        if target_platform == "desktop" and capability == "device.mouse.scroll":
+            if not isinstance(arguments, dict) or arguments.get("direction") not in {"up", "down"} or type(arguments.get("notches")) is not int or not (1 <= arguments["notches"] <= 3):
+                raise HTTPException(status_code=422, detail="Mouse scroll requires direction up/down and 1–3 notches.")
         if target_platform == "desktop" and capability == "device.keyboard.shortcut":
             shortcut_value = arguments.get("shortcut") if isinstance(arguments, dict) else None
             allowed_shortcuts = {"CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X", "CTRL+Z", "CTRL+Y", "CTRL+S", "CTRL+F", "CTRL+L", "CTRL+W", "CTRL+SHIFT+T", "ESC", "TAB", "BACKSPACE"}
