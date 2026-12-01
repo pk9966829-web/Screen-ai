@@ -75,3 +75,26 @@ def test_browser_action_requires_api_token(monkeypatch):
         assert getattr(exc,"status_code",None)==401
     else:
         raise AssertionError("Browser action endpoint should require API token")
+
+def test_research_synthesis_endpoint(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
+    monkeypatch.setattr(api,"research_public_web",lambda q,n:{"query":q,"sources":[{"title":"S","url":"https://example.org","evidence":"text"}]})
+    monkeypatch.setattr(api,"synthesize_research",lambda evidence:{"query":evidence["query"],"synthesis_status":"evidence_only"})
+    result=api.browser_research_synthesize(api.ResearchSynthesisRequest(query="research"),"api-token")
+    assert result["data"]["synthesis_status"]=="evidence_only"
+
+def test_action_session_start_uses_approval_token(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
+    monkeypatch.setattr(api,"start_session",lambda url,token:{"session_id":"sid","approved_token":token})
+    result=api.browser_action_start(api.ReadRequest(url="https://example.org"),"api-token","approval")
+    assert result["data"]["approved_token"]=="approval"
+
+def test_action_requires_approval_token(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
+    monkeypatch.setattr(api,"act",lambda *args:{"executed":True})
+    try:
+        api.browser_action(api.BrowserActionRequest(action="close",session_id="sid",approval_token=""),"api-token",None)
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==403
+    else:
+        raise AssertionError("Action approval token should be required")
