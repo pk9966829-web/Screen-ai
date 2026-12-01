@@ -6,12 +6,12 @@ This increment adds a token-protected browser API and isolated Playwright sessio
 - `POST /browser-agent/search` with `{"query":"..." }`
 - `POST /browser-agent/read` with `{"url":"https://public-site.example"}`
 - Both require `X-Cherry-Browser-Token`; configure `CHERRY_BROWSER_AGENT_TOKEN`. If unset, endpoints remain disabled (503).
-- Search uses a fixed DuckDuckGo HTML route and returns a small list of search result links.
+- Search uses a fixed DuckDuckGo HTML route and returns up to 10 parsed search results.
 - Read returns title, bounded visible text, and a capped list of public links.
 
 ## Safeguards
 - HTTPS only; reject URL credentials and local/private/non-global destinations (DNS resolution checked).
-- Request interception validates each navigated/requested URL.
+- Request interception validates every request; destinations resolving to non-public IPs are blocked.
 - New ephemeral context per operation; no saved cookies or storage.
 - Fixed timeouts and bounded query, URL, text, and link sizes.
 - Page text and links are untrusted data. No action instructions are executed.
