@@ -67,11 +67,17 @@ def act(session_id, action, approval_token, target=None, text=None):
     elif action=="fill_field":
         if not isinstance(target,str) or not 1<=len(target.strip())<=120: raise BrowserAgentError("Field label required (1-120 chars).")
         if not isinstance(text,str) or not 1<=len(text)<=500 or any(ord(c)<32 and c not in "\t" for c in text): raise BrowserAgentError("Text must be 1-500 printable characters.")
-        field=page.get_by_label(target.strip(),exact=True).first
-        if field.count()!=1: raise BrowserAgentError("Field label was not uniquely located.")
+        field_locator=page.get_by_label(target.strip(),exact=True)
+        if field_locator.count()!=1: raise BrowserAgentError("Field label was not uniquely located.")
+        field=field_locator.first
         typ=(field.get_attribute("type") or "text").lower()
         if typ in {"password","hidden","file","submit","button","image","reset"}: raise BrowserAgentError("This field type is blocked.")
         field.fill(text,timeout=8000)
+    elif action=="inspect":
+        return {"session_id":session_id,"url":page.url,"title":page.title()[:300],
+                "headings":[{"level":h.evaluate("(el)=>el.tagName.toLowerCase()"),"text":h.inner_text(timeout=1000)[:250]} for h in page.locator("h1,h2,h3").all()[:20]],
+                "links":[{"label":a.inner_text(timeout=1000)[:150],"url":a.get_attribute("href")} for a in page.locator("a[href]").all()[:20]],
+                "visible_text":page.locator("body").inner_text(timeout=5000)[:4000]}
     elif action=="close":
         s["context"].close(); s["browser"].close(); s["manager"].stop(); _SESSIONS.pop(session_id,None)
         return {"closed":True,"session_id":session_id}
