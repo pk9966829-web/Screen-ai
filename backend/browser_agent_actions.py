@@ -71,12 +71,17 @@ def act(session_id, action, approval_token, target=None, text=None):
         if field_locator.count()!=1: raise BrowserAgentError("Field label was not uniquely located.")
         field=field_locator.first
         typ=(field.get_attribute("type") or "text").lower()
-        if typ in {"password","hidden","file","submit","button","image","reset"}: raise BrowserAgentError("This field type is blocked.")
+        if typ not in {"text","search"}: raise BrowserAgentError("Only ordinary text and search fields may be filled.")
         field.fill(text,timeout=8000)
+    elif action=="verify_text":
+        if not isinstance(target,str) or not 1<=len(target.strip())<=200: raise BrowserAgentError("Expected visible text is required.")
+        locator=page.get_by_text(target.strip(),exact=True)
+        if locator.count()<1: raise BrowserAgentError("Expected text was not found; outcome is not verified.")
+        return {"session_id":session_id,"url":page.url,"title":page.title()[:300],"verified":True,"verified_text":target.strip()[:200],"verification":"exact visible text present"}
     elif action=="inspect":
         return {"session_id":session_id,"url":page.url,"title":page.title()[:300],
                 "headings":[{"level":h.evaluate("(el)=>el.tagName.toLowerCase()"),"text":h.inner_text(timeout=1000)[:250]} for h in page.locator("h1,h2,h3").all()[:20]],
-                "links":[{"label":a.inner_text(timeout=1000)[:150],"url":a.get_attribute("href")} for a in page.locator("a[href]").all()[:20]],
+                "links":[{"label":a.inner_text(timeout=1000)[:150],"url":a.get_attribute("href")} for a in page.locator("a[href]").all()[:20] if a.get_attribute("href") and a.get_attribute("href").startswith("https://")],
                 "visible_text":page.locator("body").inner_text(timeout=5000)[:4000]}
     elif action=="close":
         s["context"].close(); s["browser"].close(); s["manager"].stop(); _SESSIONS.pop(session_id,None)
