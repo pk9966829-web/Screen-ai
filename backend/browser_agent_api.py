@@ -86,7 +86,7 @@ class BrowserActionRequest(BaseModel):
     session_id: str | None = Field(default=None, max_length=100)
     target: str | None = Field(default=None, max_length=2048)
     text: str | None = Field(default=None, max_length=500)
-    approval_token: str = Field(min_length=1, max_length=200)
+    approval_token: str = Field(default="", max_length=200)
 
 
 @router.post("/actions/start")
