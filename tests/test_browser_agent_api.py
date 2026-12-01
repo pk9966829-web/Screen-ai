@@ -57,3 +57,21 @@ def test_browser_research_rejects_bad_token(monkeypatch):
         assert getattr(exc, "status_code", None) == 401
     else:
         raise AssertionError("Invalid token accepted")
+
+def test_browser_action_start_requires_api_token(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
+    try:
+        api.browser_action_start(api.ReadRequest(url="https://example.com"), "wrong", "approval")
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==401
+    else:
+        raise AssertionError("Browser action start should require API token")
+
+def test_browser_action_requires_api_token(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
+    try:
+        api.browser_action(api.BrowserActionRequest(action="close",session_id="x",approval_token="approval"),"wrong","approval")
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==401
+    else:
+        raise AssertionError("Browser action endpoint should require API token")
