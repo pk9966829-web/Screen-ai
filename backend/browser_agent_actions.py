@@ -16,7 +16,7 @@ def _cleanup():
     now=time.monotonic()
     for sid, s in list(_SESSIONS.items()):
         if now-s["created"]>SESSION_TTL:
-            try: s["context"].close(); s["browser"].close()
+            try: s["context"].close(); s["browser"].close(); s["manager"].stop()
             except Exception: pass
             _SESSIONS.pop(sid,None)
 def _get(sid):
@@ -30,22 +30,23 @@ def start_session(url, approval_token):
     safe=validate_public_https_url(url)
     _cleanup()
     if len(_SESSIONS)>=MAX_SESSIONS: raise BrowserAgentError("Browser session limit reached; close an existing session.")
-    with _browser() as p:
-        browser=p.chromium.launch(headless=True)
-        context=browser.new_context(locale="en-US",java_script_enabled=True)
-        page=context.new_page()
-        page.set_default_timeout(8000)
-        page.route("**/*",_blocked_route)
-        try:
-            response=page.goto(safe,wait_until="domcontentloaded",timeout=15000)
-            validate_public_https_url(page.url)
-            if response and response.status>=400: raise BrowserAgentError(f"Page returned HTTP {response.status}.")
-        except Exception:
-            context.close(); browser.close()
-            raise BrowserAgentError("Navigation failed or was blocked.")
-        sid=secrets.token_urlsafe(24)
-        _SESSIONS[sid]={"browser":browser,"context":context,"page":page,"created":time.monotonic()}
-        return {"session_id":sid,"url":page.url,"title":page.title()[:300],"visible_text":page.locator("body").inner_text(timeout=5000)[:4000]}
+    manager=_browser()
+    p=manager.start()
+    browser=p.chromium.launch(headless=True)
+    context=browser.new_context(locale="en-US",java_script_enabled=True)
+    page=context.new_page()
+    page.set_default_timeout(8000)
+    page.route("**/*",_blocked_route)
+    try:
+        response=page.goto(safe,wait_until="domcontentloaded",timeout=15000)
+        validate_public_https_url(page.url)
+        if response and response.status>=400: raise BrowserAgentError(f"Page returned HTTP {response.status}.")
+    except Exception:
+        context.close(); browser.close(); manager.stop()
+        raise BrowserAgentError("Navigation failed or was blocked.")
+    sid=secrets.token_urlsafe(24)
+    _SESSIONS[sid]={"manager":manager,"browser":browser,"context":context,"page":page,"created":time.monotonic()}
+    return {"session_id":sid,"url":page.url,"title":page.title()[:300],"visible_text":page.locator("body").inner_text(timeout=5000)[:4000]
 def act(session_id, action, approval_token, target=None, text=None):
     _approval(approval_token); s=_get(session_id); page=s["page"]
     if action=="navigate":
@@ -55,8 +56,12 @@ def act(session_id, action, approval_token, target=None, text=None):
         if response and response.status>=400: raise BrowserAgentError("Navigation response was unsuccessful.")
     elif action=="click_text":
         if not isinstance(target,str) or not 1<=len(target.strip())<=160: raise BrowserAgentError("Exact visible target text required (1-160 chars).")
-        locator=page.get_by_text(target.strip(),exact=True).first
-        if locator.count()!=1: raise BrowserAgentError("Target text was not uniquely located.")
+        locator=page.get_by_role("link",name=target.strip(),exact=True)
+        if locator.count()!=1: raise BrowserAgentError("Exact link target was not uniquely located.")
+        href=locator.get_attribute("href")
+        if not href: raise BrowserAgentError("Link has no destination.")
+        from urllib.parse import urljoin
+        validate_public_https_url(urljoin(page.url,href))
         locator.click(timeout=8000)
         validate_public_https_url(page.url)
     elif action=="fill_field":
@@ -68,7 +73,7 @@ def act(session_id, action, approval_token, target=None, text=None):
         if typ in {"password","hidden","file","submit","button","image","reset"}: raise BrowserAgentError("This field type is blocked.")
         field.fill(text,timeout=8000)
     elif action=="close":
-        s["context"].close(); s["browser"].close(); _SESSIONS.pop(session_id,None)
+        s["context"].close(); s["browser"].close(); s["manager"].stop(); _SESSIONS.pop(session_id,None)
         return {"closed":True,"session_id":session_id}
     else: raise BrowserAgentError("Unsupported browser action.")
     return {"session_id":session_id,"url":page.url,"title":page.title()[:300],"visible_text":page.locator("body").inner_text(timeout=5000)[:4000],"action":action,"executed":True,"note":"No forms are submitted; sensitive actions must remain separately approved."}
