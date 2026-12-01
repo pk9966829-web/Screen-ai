@@ -526,9 +526,16 @@ class AgentRuntime:
                 raise AgentRuntimeError("Task not found.")
             if task_row["state"] == "cancelled":
                 raise AgentRuntimeError("Cancelled tasks cannot accept execution results.")
-            completed = bool(success and verified and receipt)
+            # Executor success and outcome verification are separate facts. Native
+            # Windows adapters can confirm that an input/action was accepted without
+            # proving the app/system's final state; those successful steps must not
+            # be marked failed merely because independent outcome verification is absent.
+            receipt_data = dict(receipt or {})
+            receipt_data["execution_success"] = bool(success)
+            receipt_data["outcome_verified"] = bool(verified)
+            completed = bool(success and receipt_data)
             should_retry = bool(
-                not completed
+                not success
                 and retryable
                 and step["capability"] in RETRYABLE_CAPABILITIES
                 and step["attempt_count"] < step["max_attempts"]
@@ -540,8 +547,8 @@ class AgentRuntime:
                 (
                     state,
                     None if should_retry else _now(),
-                    json.dumps(receipt or {}, ensure_ascii=False),
-                    None if completed else (error or "Execution was not verified."),
+                    json.dumps(receipt_data, ensure_ascii=False),
+                    None if completed else (error or "Execution failed."),
                     task_id,
                     step_id,
                 ),
