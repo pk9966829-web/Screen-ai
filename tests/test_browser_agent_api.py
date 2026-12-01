@@ -38,3 +38,22 @@ def test_browser_inspect_auth_and_response(monkeypatch):
     result = api.browser_inspect(api.ReadRequest(url="https://example.com"), "test-token")
     assert result["success"]
     assert result["data"]["title"] == "Example"
+
+def test_browser_research_token_and_response(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN", "test-token")
+    monkeypatch.setattr(api, "research_public_web", lambda query, max_sources: {
+        "query": query, "source_count": 1, "sources": [{"title": "Example"}]
+    })
+    result = api.browser_research(api.ResearchRequest(query="topic", max_sources=2), "test-token")
+    assert result["success"]
+    assert result["data"]["source_count"] == 1
+
+
+def test_browser_research_rejects_bad_token(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN", "test-token")
+    try:
+        api.browser_research(api.ResearchRequest(query="topic"), "nope")
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 401
+    else:
+        raise AssertionError("Invalid token accepted")
