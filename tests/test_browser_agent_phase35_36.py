@@ -46,3 +46,23 @@ def test_policy_denies_unsafe_and_private_navigation():
 def test_policy_cross_host_navigation_approval():
     result=policy.preview("navigate","https://example.net","", "https://example.com/")
     assert result["approval_required"] and result["risk"]=="medium"
+
+def test_policy_preview_api_auth_and_no_execution(monkeypatch):
+    import browser_agent_api as api
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","secret")
+    req=api.BrowserPolicyPreviewRequest(action="fill_field",target="Search",text="cats")
+    response=api.browser_action_preview(req,"secret")
+    assert response["data"]["approval_required"] is True
+    try: api.browser_action_preview(req,"bad")
+    except Exception as exc: assert getattr(exc,"status_code",None)==401
+    else: raise AssertionError("Invalid token accepted")
+
+def test_task_api_is_token_authenticated_and_owner_partitioned(monkeypatch,tmp_path):
+    import browser_agent_api as api
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","auth")
+    monkeypatch.setattr(store,"DB_PATH",tmp_path/"api-tasks.sqlite")
+    created=api.browser_task_create(api.BrowserTaskCreate(goal="Search for public info"),"auth")["data"]
+    assert api.browser_task_get(created["task_id"],"auth")["data"]["goal"]=="Search for public info"
+    try: api.browser_task_get(created["task_id"],"wrong")
+    except Exception as exc: assert getattr(exc,"status_code",None)==401
+    else: raise AssertionError("Invalid token accepted")
