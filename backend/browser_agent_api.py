@@ -8,7 +8,7 @@ import os
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from browser_agent_core import BrowserAgentError, read_public_page, search_public_web
+from browser_agent_core import BrowserAgentError, inspect_public_page, read_public_page, search_public_web
 
 router = APIRouter(prefix="/browser-agent", tags=["CHERRY Browser Agent"])
 
@@ -46,3 +46,8 @@ def browser_search(request: SearchRequest, x_cherry_browser_token: str | None = 
 def browser_read(request: ReadRequest, x_cherry_browser_token: str | None = Header(default=None)):
     _authorize(x_cherry_browser_token)
     return _run(read_public_page, request.url)
+
+@router.post("/inspect")
+def browser_inspect(request: ReadRequest, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    return _run(inspect_public_page, request.url)
