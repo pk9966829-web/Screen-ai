@@ -3,19 +3,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from fastapi.testclient import TestClient
 import browser_agent_api as api
 
 
 def test_browser_api_disabled_without_config(monkeypatch):
     monkeypatch.delenv("CHERRY_BROWSER_AGENT_TOKEN", raising=False)
-    client = TestClient(api.router)
-    response = client.post("/browser-agent/search", json={"query": "hello"})
-    # Router-only TestClient lacks app context for prefix mounting; invoke route function directly.
     try:
         api.browser_search(api.SearchRequest(query="hello"), None)
     except Exception as exc:
         assert getattr(exc, "status_code", None) == 503
+    else:
+        raise AssertionError("API should be disabled without configured token")
 
 
 def test_browser_api_requires_correct_token(monkeypatch):
