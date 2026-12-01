@@ -65,17 +65,21 @@ def test_unknown_capability_and_wrong_platform_are_rejected(tmp_path):
         agent.create_task("Search", [step("browser.search_products", "android")])
 
 
-def test_step_is_not_completed_without_verified_receipt(tmp_path):
+def test_successful_executor_action_completes_even_when_outcome_unverified(tmp_path):
     agent = runtime(tmp_path)
-    task = agent.create_task("Search", [step()])
-    agent.claim_next_step(task["task_id"], "chrome-1", "browser", {"browser.search_products"})
+    task = agent.create_task("Native action", [step("device.volume.action", "desktop")])
+    agent.claim_next_step(task["task_id"], "desktop-1", "desktop", {"device.volume.action"})
 
     result = agent.record_step_result(
-        task["task_id"], "search", "chrome-1",
-        success=True, verified=False, receipt={"status": "queued"},
+        task["task_id"], "search", "desktop-1",
+        success=True, verified=False,
+        receipt={"confirmation": "Windows accepted the volume command", "verification_scope": "Adapter acceptance only"},
     )
-    assert result["state"] == "failed"
-    assert result["steps"][0]["state"] == "failed"
+    assert result["state"] == "completed"
+    assert result["steps"][0]["state"] == "completed"
+    assert result["steps"][0]["receipt"]["execution_success"] is True
+    assert result["steps"][0]["receipt"]["outcome_verified"] is False
+    assert result["steps"][0]["receipt"]["verification_scope"] == "Adapter acceptance only"
 
 
 def test_only_claiming_device_can_submit_execution_receipt(tmp_path):
