@@ -8,7 +8,7 @@ import browser_agent_core as core
 
 def test_query_validation_bounds_and_controls():
     assert core.validate_query("  test search  ") == "test search"
-    for bad in ("", "x" * 301, "hi\\nthere", None):
+    for bad in ("", "x" * 301, "hi\nthere", None):
         try:
             core.validate_query(bad)
         except core.BrowserAgentError:
