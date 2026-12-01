@@ -1,5 +1,9 @@
 name: CHERRY Phase 3 Browser Foundation
 on:
+  push:
+    branches:
+      - feature/cherry-phase3-browser-foundation
+      - feature/cherry-execution-agent-native-bridge
   pull_request:
     branches:
       - feature/cherry-execution-agent-native-bridge
@@ -13,5 +17,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install fastapi pydantic pytest playwright
+      - run: pip install fastapi pydantic pytest playwright openai
       - run: pytest -q tests/test_browser_agent_core.py tests/test_browser_agent_api.py
