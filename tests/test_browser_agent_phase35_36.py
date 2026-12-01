@@ -66,3 +66,19 @@ def test_task_api_is_token_authenticated_and_owner_partitioned(monkeypatch,tmp_p
     try: api.browser_task_get(created["task_id"],"wrong")
     except Exception as exc: assert getattr(exc,"status_code",None)==401
     else: raise AssertionError("Invalid token accepted")
+
+def test_companion_web_research_intent_and_query_normalization():
+    import companion_brain as brain
+    assert brain._companion_research_query("Research the best AI laptops in 2026") == "the best AI laptops in 2026"
+    assert brain._companion_research_query("What is a laptop?") is None
+    assert brain._companion_research_query("Please look up climate news") == "climate news"
+
+def test_companion_research_collection_calls_bounded_pipeline(monkeypatch):
+    import companion_brain as brain
+    calls=[]
+    monkeypatch.setattr("browser_agent_core.research_public_web",lambda query,max_sources: calls.append((query,max_sources)) or {"query":query,"sources":[]})
+    monkeypatch.setattr("browser_agent_core.synthesize_research",lambda raw: {"query":raw["query"],"synthesis_status":"evidence_only","sources":[]})
+    result=brain._collect_companion_research("Search the web for public information about Mars")
+    assert calls==[("public information about Mars",4)]
+    assert result["synthesis_status"]=="evidence_only"
+    assert brain._collect_companion_research("Tell me a joke") is None
