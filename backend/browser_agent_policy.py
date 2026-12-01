@@ -17,7 +17,7 @@ def preview(action: str, target: str|None=None, text: str|None=None, current_url
         host=urlsplit(safe).hostname
         cross_host=bool(current_url and urlsplit(current_url).hostname!=host)
         return {"allowed":True,"risk":"medium" if cross_host else "low","approval_required":cross_host,
-                "reason":"Navigation changes the active page; cross-host navigation requires contextual approval.",
+                "reason":"Navigation changes the active page; all navigation requires contextual approval.",
                 "target":safe,"host":host}
     if action=="click_text":
         label=(target or "").strip()
