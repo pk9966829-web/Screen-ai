@@ -7,7 +7,7 @@ import secrets
 import time
 from typing import Any
 
-_TICKETS: dict[str, dict[str, Any]] = {}
+_TICKETS: dict[str, dict[str, Any]] = {}\n_LOCK = threading.Lock()
 TTL_SECONDS = 90
 
 
