@@ -82,3 +82,24 @@ def test_companion_research_collection_calls_bounded_pipeline(monkeypatch):
     assert calls==[("public information about Mars",4)]
     assert result["synthesis_status"]=="evidence_only"
     assert brain._collect_companion_research("Tell me a joke") is None
+
+def test_companion_chat_passes_research_context_to_ai_provider(monkeypatch,tmp_path):
+    import json
+    import companion_brain as brain
+    monkeypatch.setattr(brain,"MEMORY_DB",tmp_path/"companion.sqlite")
+    monkeypatch.setattr(brain,"_provider_candidates",lambda:[{"name":"test","api_key":"key","base_url":"http://mock","model":"test-model"}])
+    research={"query":"test topic","summary":"Grounded summary","summary_source_ids":["S1"],"sources":[{"id":"S1","title":"Source","url":"https://example.com"}],"synthesis_status":"ai_synthesized"}
+    monkeypatch.setattr(brain,"_collect_companion_research",lambda message: research)
+    captured={}
+    class FakeOpenAI:
+        def __init__(self,**kwargs): self.chat=self; self.completions=self
+        def create(self,**kwargs):
+            captured["payload"]=json.loads(kwargs["messages"][1]["content"])
+            class Choice:
+                message=type("Message",(),{"content":json.dumps({"answer":"Summary [S1] https://example.com","memory_candidates":[],"task_plan":None})})()
+            return type("Response",(),{"choices":[Choice()]})()
+    monkeypatch.setattr(brain,"OpenAI",FakeOpenAI)
+    result=brain.answer_companion("Research test topic",user_id="test-account")
+    assert result["success"]
+    assert captured["payload"]["web_research_context"]==research
+    assert "web_research_context" in captured["payload"]
