@@ -89,8 +89,9 @@ class BrowserActionRequest(BaseModel):
 
 
 @router.post("/actions/start")
-def browser_action_start(request: ReadRequest, approval_token: str = Header(default="", alias="X-Cherry-Browser-Approval")):
-    _authorize(None) if False else None
+def browser_action_start(request: ReadRequest, x_cherry_browser_token: str | None = Header(default=None),
+                         approval_token: str = Header(default="", alias="X-Cherry-Browser-Approval")):
+    _authorize(x_cherry_browser_token)
     try:
         return {"success": True, "data": start_session(request.url, approval_token)}
     except BrowserAgentError as exc:
