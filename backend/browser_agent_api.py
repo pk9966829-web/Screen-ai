@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from browser_agent_core import BrowserAgentError, inspect_public_page, read_public_page, research_public_web, search_public_web, synthesize_research
 from browser_agent_actions import start_session, act
+from browser_agent_approval import approve as mint_contextual_approval
 
 router = APIRouter(prefix="/browser-agent", tags=["CHERRY Browser Agent"])
 
@@ -111,7 +112,34 @@ def browser_action(request: BrowserActionRequest, x_cherry_browser_token: str | 
     except BrowserAgentError as exc:
         raise HTTPException(status_code=403 if "approval" in str(exc).lower() else 422, detail=str(exc)) from exc
 
-# Phase 3.6 durable task state. Owner is derived from the authenticated API token;
+
+class BrowserContextApprovalRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=30)
+    session_id: str = Field(min_length=1, max_length=100)
+    target: str | None = Field(default=None, max_length=2048)
+    text: str | None = Field(default=None, max_length=500)
+
+@router.post("/actions/approve")
+def browser_context_approve(request: BrowserContextApprovalRequest,
+    x_cherry_browser_token: str | None = Header(default=None),
+    x_cherry_context_approval: str | None = Header(default=None, alias="X-Cherry-Context-Approval")):
+    _authorize(x_cherry_browser_token)
+    expected = os.getenv("CHERRY_BROWSER_CONTEXT_APPROVAL_TOKEN", "").strip()
+    if not expected or not x_cherry_context_approval or not hmac.compare_digest(expected, x_cherry_context_approval):
+        raise HTTPException(status_code=401, detail="Context approval authorization is invalid or not configured.")
+    preview = browser_policy_preview(request.action, request.target, request.text)
+    if not preview.get("allowed") or not preview.get("approval_required"):
+        raise HTTPException(status_code=422, detail="This action is not eligible for contextual approval.")
+    try:
+        ticket = mint_contextual_approval(request.action, request.session_id, request.target, request.text)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Approval ticket could not be issued.") from exc
+    return {"success": True, "data": {"approval_ticket": ticket, "expires_in_seconds": 90,
+            "bound_action": request.action, "bound_session_id": request.session_id,
+            "bound_target": request.target, "text_preview": (request.text or "")[:100],
+            "single_use": True}}
+
+\n# Phase 3.6 durable task state. Owner is derived from the authenticated API token;
 # until account-auth integration exists, this is intentionally single-token/single-owner.
 from browser_agent_task_store import create_task, get_task, list_tasks, update_task, recoverable_tasks
 
