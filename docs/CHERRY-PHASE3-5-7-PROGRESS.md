@@ -23,4 +23,4 @@
 
 ## CI
 - Phase 3 browser workflow runs core, API, task/policy/research integration, and contextual approval-ticket tests.
-- Latest run status is checked separately in GitHub Actions.
+- Latest GitHub Actions run for branch head `edfd595` completed successfully: **38 tests passed** (browser core/API, Phase 3.5–3.6 policy/task/recovery, Phase 3.7 research integration and contextual approval ticket tests).
