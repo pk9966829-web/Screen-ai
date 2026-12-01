@@ -1,0 +1,48 @@
+"""Token-protected, read-only public browsing endpoints for CHERRY Phase 3."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from browser_agent_core import BrowserAgentError, read_public_page, search_public_web
+
+router = APIRouter(prefix="/browser-agent", tags=["CHERRY Browser Agent"])
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+
+
+class ReadRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+def _authorize(token: str | None):
+    expected = os.getenv("CHERRY_BROWSER_AGENT_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Browser agent API is disabled until CHERRY_BROWSER_AGENT_TOKEN is configured.")
+    if not token or not hmac.compare_digest(hashlib.sha256(token.encode()).digest(), hashlib.sha256(expected.encode()).digest()):
+        raise HTTPException(status_code=401, detail="Browser agent token is invalid.")
+
+
+def _run(operation, value):
+    try:
+        return {"success": True, "data": operation(value)}
+    except BrowserAgentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/search")
+def browser_search(request: SearchRequest, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    return _run(search_public_web, request.query)
+
+
+@router.post("/read")
+def browser_read(request: ReadRequest, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    return _run(read_public_page, request.url)
