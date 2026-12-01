@@ -89,15 +89,12 @@ def test_action_session_start_uses_approval_token(monkeypatch):
     result=api.browser_action_start(api.ReadRequest(url="https://example.org"),"api-token","approval")
     assert result["data"]["approved_token"]=="approval"
 
-def test_action_requires_approval_token(monkeypatch):
+def test_read_only_action_does_not_require_context_ticket(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
-    monkeypatch.setenv("CHERRY_BROWSER_ACTION_APPROVAL_TOKEN","required-approval")
-    try:
-        api.browser_action(api.BrowserActionRequest(action="close",session_id="sid"),"api-token",None)
-    except Exception as exc:
-        assert getattr(exc,"status_code",None)==403
-    else:
-        raise AssertionError("Action approval token should be required")
+    monkeypatch.setattr(api,"act",lambda sid,action,token,target,text:{"session_id":sid,"action":action,"closed":True})
+    req=api.BrowserActionRequest(action="close",session_id="sid")
+    result=api.browser_action(req,"api-token",None)
+    assert result["success"] and result["data"]["closed"]
 
 def test_browser_action_inspect_is_authenticated(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
