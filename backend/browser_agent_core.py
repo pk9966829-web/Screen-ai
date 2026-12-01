@@ -74,7 +74,7 @@ def _safe_links(page):
     for item in page.locator("a[href]").all()[:250]:
         try:
             href = item.get_attribute("href")
-            label = re.sub(r"\\s+", " ", item.inner_text(timeout=800)).strip()
+            label = re.sub(r"\s+", " ", item.inner_text(timeout=800)).strip()
             if not href or not label:
                 continue
             target = urljoin(page.url, href)
@@ -105,7 +105,7 @@ def read_public_page(url: object) -> dict:
                 raise BrowserAgentError(f"Page returned HTTP {response.status}.")
             title = page.title()[:300]
             body = page.locator("body").inner_text(timeout=5000)
-            text = re.sub(r"\\s+", " ", body).strip()[:MAX_PAGE_TEXT]
+            text = re.sub(r"\s+", " ", body).strip()[:MAX_PAGE_TEXT]
             return {"url": final_url, "title": title, "text": text, "links": _safe_links(page)}
         except BrowserAgentError:
             raise
@@ -135,7 +135,7 @@ def search_public_web(query: object) -> dict:
             for anchor in page.locator("a.result__a").all()[:30]:
                 try:
                     href = anchor.get_attribute("href") or ""
-                    label = re.sub(r"\\s+", " ", anchor.inner_text(timeout=800)).strip()
+                    label = re.sub(r"\s+", " ", anchor.inner_text(timeout=800)).strip()
                     parsed = urlsplit(href)
                     if parsed.hostname and "duckduckgo.com" in parsed.hostname:
                         destination = parse_qs(parsed.query).get("uddg", [None])[0]
