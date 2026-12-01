@@ -122,6 +122,8 @@ def test_verified_receipt_completes_task(tmp_path):
     )
     assert result["state"] == "completed"
     assert result["steps"][0]["receipt"]["status"] == "completed"
+    assert result["steps"][0]["receipt"]["execution_success"] is True
+    assert result["steps"][0]["receipt"]["outcome_verified"] is True
 
 
 def test_stale_execution_claim_can_be_recovered_after_worker_crash(tmp_path):
