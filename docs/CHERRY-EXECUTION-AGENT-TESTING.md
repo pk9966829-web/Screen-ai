@@ -62,7 +62,7 @@ Volume down one step:
 
     {"goal":"Turn Windows volume down one step","steps":[{"step_id":"volume-down","capability":"device.volume.action","target_platform":"desktop","title":"Turn volume down","arguments":{"action":"down"}}]}
 
-Expected: the visible Windows action occurs and the task step becomes completed with a non-empty verified receipt.
+Expected: the visible Windows action occurs and the task step becomes completed. The receipt must distinguish `execution_success=true` from `outcome_verified`; adapter acceptance is not independent outcome verification.
 
 ## 6. Verify and disconnect
 
