@@ -86,7 +86,6 @@ class BrowserActionRequest(BaseModel):
     session_id: str | None = Field(default=None, max_length=100)
     target: str | None = Field(default=None, max_length=2048)
     text: str | None = Field(default=None, max_length=500)
-    approval_token: str = Field(default="", max_length=200)
 
 
 @router.post("/actions/start")
@@ -104,7 +103,7 @@ def browser_action(request: BrowserActionRequest, x_cherry_browser_token: str | 
                    x_cherry_browser_approval: str | None = Header(default=None)):
     _authorize(x_cherry_browser_token)
     try:
-        token = x_cherry_browser_approval or request.approval_token
+        token = x_cherry_browser_approval or ""
         if request.action != "start" and not request.session_id:
             raise BrowserAgentError("A browser session ID is required for this action.")
         result = act(request.session_id or "", request.action, token, request.target, request.text)
