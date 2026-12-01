@@ -303,7 +303,7 @@ def synthesize_research(evidence: dict) -> dict:
     fallback = {
         "query": str(evidence.get("query",""))[:MAX_QUERY_LENGTH],
         "summary": "Collected source evidence is available below. AI synthesis was unavailable, so no cross-source conclusions were generated.",
-        "key_findings": [{"claim": "Evidence was collected from this source; review it directly before drawing conclusions.", "source_ids": [s["id"]]} for s in bounded],
+        "summary_source_ids": [], "key_findings": [{"claim": "Evidence was collected from this source; review it directly before drawing conclusions.", "source_ids": [s["id"]]} for s in bounded],
         "conflicts": [], "limitations": ["AI synthesis unavailable; evidence is presented without independent conclusion."],
         "sources": [{"id":s["id"],"title":s["title"],"url":s["url"]} for s in bounded],
         "synthesis_status": "evidence_only"
