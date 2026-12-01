@@ -159,3 +159,63 @@ def search_public_web(query: object) -> dict:
         finally:
             context.close()
             browser.close()
+
+def inspect_public_page(url: object) -> dict:
+    """Return bounded DOM landmarks and field metadata; never interact with controls."""
+    safe_url = validate_public_https_url(url)
+    with _browser() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(locale="en-US", java_script_enabled=True)
+        page = context.new_page()
+        page.set_default_timeout(TIMEOUT_MS)
+        page.route("**/*", _blocked_route)
+        try:
+            response = page.goto(safe_url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            final_url = validate_public_https_url(page.url)
+            if response and response.status >= 400:
+                raise BrowserAgentError(f"Page returned HTTP {response.status}.")
+            headings = []
+            for h in page.locator("h1, h2, h3").all()[:40]:
+                try:
+                    label = re.sub(r"\\s+", " ", h.inner_text(timeout=800)).strip()
+                    if label:
+                        headings.append({"level": h.evaluate("(el) => el.tagName.toLowerCase()"), "text": label[:250]})
+                except Exception:
+                    continue
+            buttons = []
+            for b in page.locator("button, [role=button]").all()[:40]:
+                try:
+                    label = re.sub(r"\\s+", " ", b.inner_text(timeout=800)).strip() or b.get_attribute("aria-label") or ""
+                    if label:
+                        buttons.append(label[:150])
+                except Exception:
+                    continue
+            fields = []
+            for field in page.locator("input, textarea, select").all()[:40]:
+                try:
+                    fields.append({
+                        "tag": field.evaluate("(el) => el.tagName.toLowerCase()"),
+                        "type": field.get_attribute("type") or "text",
+                        "name": (field.get_attribute("name") or "")[:120],
+                        "label": (field.get_attribute("aria-label") or field.get_attribute("placeholder") or "")[:160],
+                    })
+                except Exception:
+                    continue
+            forms = []
+            for form in page.locator("form").all()[:10]:
+                try:
+                    forms.append({
+                        "method": (form.get_attribute("method") or "get").lower()[:10],
+                        "action": urljoin(final_url, form.get_attribute("action") or final_url)[:MAX_URL_LENGTH],
+                        "field_count": min(form.locator("input, textarea, select").count(), 40),
+                    })
+                except Exception:
+                    continue
+            return {"url": final_url, "title": page.title()[:300], "headings": headings, "buttons": buttons, "fields": fields, "forms": forms}
+        except BrowserAgentError:
+            raise
+        except Exception as exc:
+            raise BrowserAgentError("Page structure could not be inspected safely or timed out.") from exc
+        finally:
+            context.close()
+            browser.close()
