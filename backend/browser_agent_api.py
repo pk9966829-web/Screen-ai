@@ -139,7 +139,8 @@ def browser_context_approve(request: BrowserContextApprovalRequest,
             "bound_target": request.target, "text_preview": (request.text or "")[:100],
             "single_use": True}}
 
-\n# Phase 3.6 durable task state. Owner is derived from the authenticated API token;
+
+# Phase 3.6 durable task state. Owner is derived from the authenticated API token;
 # until account-auth integration exists, this is intentionally single-token/single-owner.
 from browser_agent_task_store import create_task, get_task, list_tasks, update_task, recoverable_tasks
 
