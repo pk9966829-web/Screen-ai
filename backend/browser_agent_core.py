@@ -118,15 +118,44 @@ def read_public_page(url: object) -> dict:
 
 def search_public_web(query: object) -> dict:
     clean = validate_query(query)
-    # Search engine URL is fixed; the user query is URL-encoded by Playwright's URL builder.
-    from urllib.parse import quote_plus
-    url = "https://html.duckduckgo.com/html/?q=" + quote_plus(clean)
-    page_data = read_public_page(url)
+    from urllib.parse import parse_qs, quote_plus
+    search_url = "https://html.duckduckgo.com/html/?q=" + quote_plus(clean)
     results = []
-    for link in page_data["links"]:
-        if "duckduckgo.com" in (urlsplit(link["url"]).hostname or ""):
-            continue
-        results.append(link)
-        if len(results) >= 10:
-            break
-    return {"query": clean, "results": results, "source": "DuckDuckGo HTML"}
+    with _browser() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(locale="en-US", java_script_enabled=True)
+        page = context.new_page()
+        page.set_default_timeout(TIMEOUT_MS)
+        page.route("**/*", _blocked_route)
+        try:
+            response = page.goto(search_url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            validate_public_https_url(page.url)
+            if response and response.status >= 400:
+                raise BrowserAgentError(f"Search provider returned HTTP {response.status}.")
+            for anchor in page.locator("a.result__a").all()[:30]:
+                try:
+                    href = anchor.get_attribute("href") or ""
+                    label = re.sub(r"\\s+", " ", anchor.inner_text(timeout=800)).strip()
+                    parsed = urlsplit(href)
+                    if parsed.hostname and "duckduckgo.com" in parsed.hostname:
+                        destination = parse_qs(parsed.query).get("uddg", [None])[0]
+                    else:
+                        destination = href
+                    if not destination or not label:
+                        continue
+                    destination = validate_public_https_url(destination)
+                    results.append({"title": label[:180], "url": destination})
+                    if len(results) >= 10:
+                        break
+                except BrowserAgentError:
+                    continue
+                except Exception:
+                    continue
+            return {"query": clean, "results": results, "source": "DuckDuckGo"}
+        except BrowserAgentError:
+            raise
+        except Exception as exc:
+            raise BrowserAgentError("Search could not complete safely or timed out.") from exc
+        finally:
+            context.close()
+            browser.close()
