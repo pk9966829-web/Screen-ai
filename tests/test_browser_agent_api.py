@@ -98,3 +98,10 @@ def test_action_requires_approval_token(monkeypatch):
         assert getattr(exc,"status_code",None)==403
     else:
         raise AssertionError("Action approval token should be required")
+
+def test_browser_action_inspect_is_authenticated(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
+    monkeypatch.setattr(api,"act",lambda sid,action,token,target,text:{"session_id":sid,"action":action,"headings":[]})
+    req=api.BrowserActionRequest(action="inspect",session_id="sid")
+    result=api.browser_action(req,"api-token","approval")
+    assert result["data"]["action"]=="inspect"
