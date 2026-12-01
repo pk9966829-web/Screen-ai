@@ -177,7 +177,7 @@ def inspect_public_page(url: object) -> dict:
             headings = []
             for h in page.locator("h1, h2, h3").all()[:40]:
                 try:
-                    label = re.sub(r"\\s+", " ", h.inner_text(timeout=800)).strip()
+                    label = re.sub(r"\s+", " ", h.inner_text(timeout=800)).strip()
                     if label:
                         headings.append({"level": h.evaluate("(el) => el.tagName.toLowerCase()"), "text": label[:250]})
                 except Exception:
@@ -185,7 +185,7 @@ def inspect_public_page(url: object) -> dict:
             buttons = []
             for b in page.locator("button, [role=button]").all()[:40]:
                 try:
-                    label = re.sub(r"\\s+", " ", b.inner_text(timeout=800)).strip() or b.get_attribute("aria-label") or ""
+                    label = re.sub(r"\s+", " ", b.inner_text(timeout=800)).strip() or b.get_attribute("aria-label") or ""
                     if label:
                         buttons.append(label[:150])
                 except Exception:
