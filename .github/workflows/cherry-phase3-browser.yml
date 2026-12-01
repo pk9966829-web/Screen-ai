@@ -18,4 +18,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install fastapi pydantic pytest playwright openai
-      - run: pytest -q tests/test_browser_agent_core.py tests/test_browser_agent_api.py tests/test_browser_agent_phase35_36.py tests/test_browser_agent_approval.py
+      - name: Run browser, AgentRuntime, chat, and voice integration tests
+        run: pytest -q tests/test_browser_agent_core.py tests/test_browser_agent_api.py tests/test_browser_agent_phase35_36.py tests/test_browser_agent_approval.py tests/test_agent_runtime.py tests/test_agent_api.py tests/test_companion_brain.py tests/test_companion_voice.py
