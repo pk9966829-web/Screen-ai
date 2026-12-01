@@ -82,3 +82,26 @@ def test_synthesis_empty_evidence_has_no_claims():
     result=core.synthesize_research({"query":"topic","sources":[]})
     assert result["synthesis_status"]=="no_sources"
     assert result["key_findings"]==[]
+
+def test_synthesis_success_requires_source_citations(monkeypatch):
+    import companion_brain
+    class FakeCompletion:
+        def create(self, **kwargs):
+            return type("R",(),{"choices":[type("C",(),{"message":type("M",(),{"content":"mock"})()})()]})()
+    class FakeClient:
+        def __init__(self,**kwargs): self.chat=type("Chat",(),{"completions":FakeCompletion()})()
+    monkeypatch.setattr(companion_brain,"_provider_candidates",lambda:[{"api_key":"x","base_url":"https://api.example","model":"m"}])
+    monkeypatch.setattr(companion_brain,"_decode_model_json",lambda raw:{"summary":"grounded summary","summary_source_ids":["S1","S9"],"key_findings":[{"claim":"grounded claim","source_ids":["S1","S9"]}],"conflicts":[],"limitations":[]})
+    import openai
+    monkeypatch.setattr(openai,"OpenAI",FakeClient)
+    monkeypatch.setattr(core,"validate_public_https_url",lambda u:u)
+    result=core.synthesize_research({"query":"q","sources":[{"title":"Source","url":"https://source.example","evidence":"data"}]})
+    assert result["synthesis_status"]=="ai_synthesized"
+    assert result["summary_source_ids"]==["S1"]
+    assert result["key_findings"][0]["source_ids"]==["S1"]
+
+def test_synthesis_rejects_invalid_source_urls(monkeypatch):
+    monkeypatch.setattr(core,"validate_public_https_url",lambda u: (_ for _ in ()).throw(core.BrowserAgentError("bad URL")))
+    result=core.synthesize_research({"query":"q","sources":[{"title":"Bad","url":"javascript:alert(1)","evidence":"x"}]})
+    assert result["synthesis_status"]=="no_sources"
+    assert result["sources"]==[]
