@@ -1,10 +1,11 @@
 # CHERRY Phase 3.5–3.7 Progress
 
-## Phase 3.5 policy preview
-- Authenticated `POST /browser-agent/actions/preview` classifies read-only, navigation, link-click and text-fill actions by risk.
-- Cross-host navigation and link clicks/text fill preview as approval-required.
-- Unknown and high-impact actions are blocked by policy.
-- **This is a preview endpoint, not approval UX or an execution grant.** Browser executor still uses the previous approval-token mechanism; replacement with contextual, one-action approval bound to the action payload remains outstanding.
+## Phase 3.5 contextual approval backend
+- Authenticated `POST /browser-agent/actions/preview` classifies actions; unknown and high-impact actions are blocked.
+- Navigation, link clicks and text/search field fills require contextual approval.
+- `POST /browser-agent/actions/approve` requires the browser API token **and a separate** `CHERRY_BROWSER_CONTEXT_APPROVAL_TOKEN`; it issues a 90-second single-use ticket bound to action, session, target, and text payload.
+- Tickets cannot be reused, expire, or be moved to another action/session/payload. Read-only inspect, verify and close actions need no contextual ticket.
+- **Still missing:** a trusted user-facing approval UI. The separate approval secret is a backend control/test mechanism, not a substitute for an on-device confirmation screen. The UI must show exact action and target before requesting approval. Browser session start retains its existing approval secret.
 
 ## Phase 3.6 durable state
 - SQLite task-state APIs create/list/get/update durable browser tasks, stable step IDs, version conflict detection, bounded retention, owner partitioning and terminal state protections.
@@ -21,5 +22,5 @@
 - This is not yet full browser-action dispatch through chat, voice, or PC executor. No browser form submit, purchases, message sending or credential entry.
 
 ## CI
-- Phase 3 browser workflow runs existing browser tests plus `tests/test_browser_agent_phase35_36.py`, including explicit research-intent and bounded research pipeline checks.
+- Phase 3 browser workflow runs core, API, task/policy/research integration, and contextual approval-ticket tests.
 - Latest run status is checked separately in GitHub Actions.
