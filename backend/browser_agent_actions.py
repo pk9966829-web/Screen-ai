@@ -1,6 +1,7 @@
 """Phase 3.4 controlled browser actions: explicit per-action approval, no form submission."""
 from __future__ import annotations
 import os, secrets, time, re
+from browser_agent_approval import consume as consume_approval_ticket
 from urllib.parse import urlsplit
 from browser_agent_core import BrowserAgentError, validate_public_https_url, _browser, _blocked_route
 
@@ -48,7 +49,10 @@ def start_session(url, approval_token):
     _SESSIONS[sid]={"manager":manager,"browser":browser,"context":context,"page":page,"created":time.monotonic()}
     return {"session_id":sid,"url":page.url,"title":page.title()[:300],"visible_text":page.locator("body").inner_text(timeout=5000)[:4000]}
 def act(session_id, action, approval_token, target=None, text=None):
-    _approval(approval_token); s=_get(session_id); page=s["page"]
+    if action in {"navigate", "click_text", "fill_field"}:
+        if not consume_approval_ticket(approval_token, action, session_id, target, text):
+            raise BrowserAgentError("Missing, expired, mismatched, or already-used contextual approval ticket.")
+    s=_get(session_id); page=s["page"]
     if action=="navigate":
         safe=validate_public_https_url(target)
         response=page.goto(safe,wait_until="domcontentloaded",timeout=15000)
