@@ -1,0 +1,48 @@
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"backend"))
+
+import browser_agent_task_store as store
+import browser_agent_policy as policy
+
+def test_task_store_create_update_and_idempotent_step(monkeypatch,tmp_path):
+    monkeypatch.setattr(store,"DB_PATH",tmp_path/"tasks.sqlite")
+    task=store.create_task("owner1","Research a topic")
+    assert task["status"]=="queued"
+    task=store.update_task("owner1",task["task_id"],status="running",step={"step_id":"s1","action":"inspect","status":"done"})
+    assert task["version"]==1 and len(task["steps"])==1
+    task=store.update_task("owner1",task["task_id"],step={"step_id":"s1","action":"inspect","status":"verified"})
+    assert len(task["steps"])==1 and task["steps"][0]["status"]=="verified"
+
+def test_task_owner_isolation_and_recovery(monkeypatch,tmp_path):
+    monkeypatch.setattr(store,"DB_PATH",tmp_path/"tasks.sqlite")
+    a=store.create_task("userA","Task A")
+    assert store.get_task("userB",a["task_id"]) is None
+    store.update_task("userA",a["task_id"],status="running")
+    recover=store.recoverable_tasks("userA")
+    assert recover[0]["status"]=="queued"
+    assert recover[0]["result"]["recovery"].startswith("interrupted")
+
+def test_task_terminal_state_and_version_conflict(monkeypatch,tmp_path):
+    monkeypatch.setattr(store,"DB_PATH",tmp_path/"tasks.sqlite")
+    task=store.create_task("owner","Goal")
+    done=store.update_task("owner",task["task_id"],status="completed",expected_version=0)
+    assert done["status"]=="completed"
+    try: store.update_task("owner",task["task_id"],status="running")
+    except ValueError: pass
+    else: raise AssertionError("Terminal state reopened")
+    try: store.update_task("owner",task["task_id"],expected_version=0)
+    except ValueError: pass
+    else: raise AssertionError("Stale version accepted")
+
+def test_policy_preview_requires_approval_for_click_and_fill():
+    assert policy.preview("click_text","Read article")["approval_required"]
+    assert policy.preview("fill_field","Search","term")["approval_required"]
+
+def test_policy_denies_unsafe_and_private_navigation():
+    assert not policy.preview("purchase","Buy now")["allowed"]
+    assert not policy.preview("navigate","http://127.0.0.1")["allowed"]
+
+def test_policy_cross_host_navigation_approval():
+    result=policy.preview("navigate","https://example.net","", "https://example.com/")
+    assert result["approval_required"] and result["risk"]=="medium"
