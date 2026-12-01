@@ -178,15 +178,37 @@ def request_agent_task(
         supported_targets = {
             "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page", "commerce.order.place"},
             "desktop": {
-                "device.alarm.create", "device.volume.action", "device.timer.create",
+                "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.app.wait_foreground", "device.explorer.open_known_folder", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
         if capability not in supported_targets.get(target_platform, set()):
             raise HTTPException(status_code=403, detail="This phone command is not supported by an installed executor on that target device.")
         arguments = step.get("arguments") if isinstance(step, dict) else None
+        if target_platform == "desktop" and capability == "device.explorer.open_known_folder":
+            if not isinstance(arguments, dict) or arguments.get("folder") not in {"desktop", "documents", "downloads", "pictures", "music", "videos"}:
+                raise HTTPException(status_code=422, detail="Explorer folder must be one of the fixed Windows user folders.")
+        if target_platform == "desktop" and capability == "device.app.wait_foreground":
+            allowed_apps = {"calculator", "notepad", "file-explorer"}
+            if not isinstance(arguments, dict) or arguments.get("app") not in allowed_apps or type(arguments.get("timeout_seconds")) is not int or not (1 <= arguments["timeout_seconds"] <= 15):
+                raise HTTPException(status_code=422, detail="Foreground wait requires an allow-listed app and a timeout of 1–15 seconds.")
+        if target_platform == "desktop" and capability == "device.mouse.click":
+            if not isinstance(arguments, dict) or type(arguments.get("x")) is not int or type(arguments.get("y")) is not int or not (0 <= arguments["x"] <= 20000 and 0 <= arguments["y"] <= 20000):
+                raise HTTPException(status_code=422, detail="Mouse click coordinates must be integer pixels between 0 and 20000.")
+        if target_platform == "desktop" and capability == "device.mouse.scroll":
+            if not isinstance(arguments, dict) or arguments.get("direction") not in {"up", "down"} or type(arguments.get("notches")) is not int or not (1 <= arguments["notches"] <= 3):
+                raise HTTPException(status_code=422, detail="Mouse scroll requires direction up/down and 1–3 notches.")
+        if target_platform == "desktop" and capability == "device.keyboard.shortcut":
+            shortcut_value = arguments.get("shortcut") if isinstance(arguments, dict) else None
+            allowed_shortcuts = {"CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X", "CTRL+Z", "CTRL+Y", "CTRL+S", "CTRL+F", "CTRL+L", "CTRL+W", "CTRL+SHIFT+T", "ESC", "TAB", "BACKSPACE"}
+            if shortcut_value not in allowed_shortcuts:
+                raise HTTPException(status_code=422, detail="Shortcut is not in the fixed desktop allow-list.")
+        if target_platform == "desktop" and capability == "device.keyboard.type_text":
+            text_value = arguments.get("text") if isinstance(arguments, dict) else None
+            if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in text_value):
+                raise HTTPException(status_code=422, detail="Text input must be 1–500 plain-text characters with no control characters.")
         if target_platform == "browser" and capability == "browser.open_tab":
             raw_url = arguments.get("url") if isinstance(arguments, dict) else None
             parsed_url = urlsplit(raw_url.strip()) if isinstance(raw_url, str) else None
@@ -204,6 +226,9 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Order submission requires a complete checkout summary and explicit approval.")
             if not isinstance(checkout.get("items"), list) or not checkout["items"] or not isinstance(checkout.get("total"), (int, float)) or checkout["total"] < 0:
                 raise HTTPException(status_code=422, detail="Checkout items and a non-negative total are required.")
+        elif capability in {"device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll"}:
+            if not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="Desktop input actions must remain medium-risk and approval-gated.")
         elif not details or details["risk"] != "low" or details["requires_approval"]:
             raise HTTPException(status_code=403, detail="Phone requests are limited to supported low-risk actions or explicitly approval-gated actions.")
     task = _runtime_call(

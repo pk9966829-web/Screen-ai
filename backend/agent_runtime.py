@@ -103,6 +103,46 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "reversible": True,
         "description": "Set device volume within the platform's supported limits.",
     },
+    "device.app.launch": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Launch one application from the Windows desktop executor allow-list.",
+    },
+    "device.app.wait_foreground": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Wait briefly until the requested allow-listed Windows app is the foreground window.",
+    },
+    "device.explorer.open_known_folder": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Open one fixed Windows user folder through a built-in Explorer shell location.",
+    },
+    "device.mouse.click": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": False,
+        "description": "Perform one locally approved left-click within primary-display bounds in the foreground Windows app.",
+    },
+    "device.mouse.scroll": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Scroll the foreground Windows app by one to three notches after local approval.",
+    },
+    "device.keyboard.shortcut": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Send a fixed allow-listed keyboard shortcut to a foreground Windows app after local approval.",
+    },
+    "device.keyboard.type_text": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Type bounded plain text into the foreground Windows application after local OS approval.",
+    },
+    "device.browser.open_url": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Open a validated HTTPS page in the user's default browser.",
+    },
     "device.volume.action": {
         "platforms": ["desktop"],
         "risk": "low",
@@ -486,9 +526,16 @@ class AgentRuntime:
                 raise AgentRuntimeError("Task not found.")
             if task_row["state"] == "cancelled":
                 raise AgentRuntimeError("Cancelled tasks cannot accept execution results.")
-            completed = bool(success and verified and receipt)
+            # Executor success and outcome verification are separate facts. Native
+            # Windows adapters can confirm that an input/action was accepted without
+            # proving the app/system's final state; those successful steps must not
+            # be marked failed merely because independent outcome verification is absent.
+            receipt_data = dict(receipt or {})
+            receipt_data["execution_success"] = bool(success)
+            receipt_data["outcome_verified"] = bool(verified)
+            completed = bool(success and receipt_data)
             should_retry = bool(
-                not completed
+                not success
                 and retryable
                 and step["capability"] in RETRYABLE_CAPABILITIES
                 and step["attempt_count"] < step["max_attempts"]
@@ -500,8 +547,8 @@ class AgentRuntime:
                 (
                     state,
                     None if should_retry else _now(),
-                    json.dumps(receipt or {}, ensure_ascii=False),
-                    None if completed else (error or "Execution was not verified."),
+                    json.dumps(receipt_data, ensure_ascii=False),
+                    None if completed else (error or "Execution failed."),
                     task_id,
                     step_id,
                 ),

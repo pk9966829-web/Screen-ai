@@ -120,3 +120,17 @@ def test_failed_step_error_is_visible_and_does_not_suggest_later_steps(tmp_path)
     assert failed["state"] == "failed"
     assert failed["error"] == "Android denied the volume change."
     assert failed["next_step"] is None
+
+
+def test_desktop_app_launch_plan_is_allowlisted():
+    assert _validate_plan_arguments("device.app.launch", {"app": "calculator"})
+    assert _validate_plan_arguments("device.app.launch", {"app": "chrome"})
+    assert not _validate_plan_arguments("device.app.launch", {"app": "powershell"})
+    assert not _validate_plan_arguments("device.app.launch", {"app": "C:/Windows/System32/cmd.exe"})
+
+
+def test_desktop_browser_url_requires_safe_https():
+    assert _validate_plan_arguments("device.browser.open_url", {"url": "https://example.com/path"})
+    assert not _validate_plan_arguments("device.browser.open_url", {"url": "http://example.com"})
+    assert not _validate_plan_arguments("device.browser.open_url", {"url": "https://user:pass@example.com"})
+    assert not _validate_plan_arguments("device.browser.open_url", {"url": "javascript:alert(1)"})

@@ -598,3 +598,247 @@ def test_device_result_api_accepts_bounded_retry_hint(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert response.json()["task"]["state"] == "ready"
     assert response.json()["task"]["steps"][0]["attempt_count"] == 1
+
+def test_desktop_text_entry_task_is_bounded_and_local_approval_gated(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-text-entry.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.keyboard.type_text"])
+    phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
+    response = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Type a short note into the active app",
+        "steps": [{
+            "step_id": "type-note",
+            "capability": "device.keyboard.type_text",
+            "target_platform": "desktop",
+            "title": "Type the approved note",
+            "arguments": {"text": "Hello from CHERRY AI"},
+        }],
+    })
+    assert response.status_code == 200
+    task = response.json()["task"]
+    assert task["steps"][0]["capability"] == "device.keyboard.type_text"
+    assert task["state"] == "awaiting_approval"
+
+    invalid = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Type invalid text",
+        "steps": [{
+            "step_id": "invalid-text",
+            "capability": "device.keyboard.type_text",
+            "target_platform": "desktop",
+            "title": "Invalid text",
+            "arguments": {"text": "bad" + chr(10) + "input"},
+        }],
+    })
+    assert invalid.status_code == 422
+
+def test_desktop_shortcut_tasks_are_allow_listed_and_local_approval_gated(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-shortcut.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.keyboard.shortcut"])
+    phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
+    accepted = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Save the current document",
+        "steps": [{
+            "step_id": "save",
+            "capability": "device.keyboard.shortcut",
+            "target_platform": "desktop",
+            "title": "Save using shortcut",
+            "arguments": {"shortcut": "CTRL+S"},
+        }],
+    })
+    assert accepted.status_code == 200
+    assert accepted.json()["task"]["state"] == "awaiting_approval"
+
+    rejected = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Try an unsupported shortcut",
+        "steps": [{
+            "step_id": "unsafe",
+            "capability": "device.keyboard.shortcut",
+            "target_platform": "desktop",
+            "title": "Unsupported shortcut",
+            "arguments": {"shortcut": "CTRL+ALT+DELETE"},
+        }],
+    })
+    assert rejected.status_code == 422
+
+def test_desktop_foreground_wait_is_allowlisted_and_bounded(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-focus.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.app.wait_foreground"])
+    headers = {"Authorization": "Bearer " + phone["device_token"]}
+
+    accepted = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Wait for Notepad",
+        "steps": [{
+            "step_id": "wait-notepad", "capability": "device.app.wait_foreground",
+            "target_platform": "desktop", "title": "Confirm Notepad is focused",
+            "arguments": {"app": "notepad", "timeout_seconds": 10},
+        }],
+    })
+    assert accepted.status_code == 200
+    assert accepted.json()["task"]["steps"][0]["arguments"] == {"app": "notepad", "timeout_seconds": 10}
+
+    invalid = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Wait for arbitrary app",
+        "steps": [{
+            "step_id": "wait-chrome", "capability": "device.app.wait_foreground",
+            "target_platform": "desktop", "title": "Wait for unsupported app",
+            "arguments": {"app": "chrome", "timeout_seconds": 10},
+        }],
+    })
+    assert invalid.status_code == 422
+
+
+def test_explorer_folder_request_rejects_arbitrary_paths(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "explorer-folders.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.explorer.open_known_folder"])
+    headers = {"Authorization": "Bearer " + phone["device_token"]}
+
+    accepted = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Open Downloads",
+        "steps": [{
+            "step_id": "downloads", "capability": "device.explorer.open_known_folder",
+            "target_platform": "desktop", "title": "Open Downloads folder",
+            "arguments": {"folder": "downloads"},
+        }],
+    })
+    assert accepted.status_code == 200
+
+    rejected = client.post("/agent/tasks/request", headers=headers, json={
+        "goal": "Open arbitrary path",
+        "steps": [{
+            "step_id": "arbitrary", "capability": "device.explorer.open_known_folder",
+            "target_platform": "desktop", "title": "Open arbitrary path",
+            "arguments": {"folder": "C:\\Users\\Public"},
+        }],
+    })
+    assert rejected.status_code == 422
+
+
+def test_desktop_mouse_tasks_are_bounded_and_approval_gated(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOSI_AGENT_TOKEN", "admin-secret")
+    db_path = tmp_path / "desktop-mouse.sqlite3"
+    agent_api.devices = DeviceRegistry(db_path)
+    agent_api.runtime = AgentRuntime(db_path)
+    client = make_client()
+    admin = {"Authorization": "Bearer admin-secret"}
+
+    def pair(platform, label, capabilities):
+        pairing = client.post("/agent/devices/pairing", headers=admin, json={
+            "platform": platform, "label": label,
+        }).json()["pairing"]
+        return client.post("/agent/devices/pair", json={
+            "pairing_code": pairing["pairing_code"], "capabilities": capabilities,
+        }).json()["device"]
+
+    phone = pair("android", "Phone", ["agent.task.request"])
+    pair("desktop", "PC", ["device.mouse.click", "device.mouse.scroll"])
+    phone_headers = {"Authorization": f"Bearer {phone['device_token']}"}
+
+    click = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Click a UI control",
+        "steps": [{
+            "step_id": "click-one",
+            "capability": "device.mouse.click",
+            "target_platform": "desktop",
+            "title": "Click the requested screen point",
+            "arguments": {"x": 640, "y": 360},
+        }],
+    })
+    assert click.status_code == 200
+    assert click.json()["task"]["state"] == "awaiting_approval"
+
+    scroll = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Scroll the current app",
+        "steps": [{
+            "step_id": "scroll-down",
+            "capability": "device.mouse.scroll",
+            "target_platform": "desktop",
+            "title": "Scroll down",
+            "arguments": {"direction": "down", "notches": 2},
+        }],
+    })
+    assert scroll.status_code == 200
+    assert scroll.json()["task"]["state"] == "awaiting_approval"
+
+    invalid_click = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Click outside bounds",
+        "steps": [{
+            "step_id": "click-outside",
+            "capability": "device.mouse.click",
+            "target_platform": "desktop",
+            "title": "Invalid click",
+            "arguments": {"x": -1, "y": 999999},
+        }],
+    })
+    assert invalid_click.status_code == 422
+
+    invalid_scroll = client.post("/agent/tasks/request", headers=phone_headers, json={
+        "goal": "Scroll too far",
+        "steps": [{
+            "step_id": "scroll-too-far",
+            "capability": "device.mouse.scroll",
+            "target_platform": "desktop",
+            "title": "Invalid scroll",
+            "arguments": {"direction": "down", "notches": 9},
+        }],
+    })
+    assert invalid_scroll.status_code == 422
+
