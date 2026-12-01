@@ -39,3 +39,34 @@ def test_public_host_validation_rejects_local_and_private(monkeypatch):
             pass
         else:
             raise AssertionError(f"accepted private destination: {bad}")
+
+def test_research_collects_bounded_unique_domains(monkeypatch):
+    monkeypatch.setattr(core, "search_public_web", lambda query: {
+        "results": [
+            {"title": "A", "url": "https://a.example/page"},
+            {"title": "A duplicate domain", "url": "https://a.example/other"},
+            {"title": "B", "url": "https://b.example/page"},
+            {"title": "C", "url": "https://c.example/page"},
+            {"title": "D", "url": "https://d.example/page"},
+            {"title": "E", "url": "https://e.example/page"},
+        ]
+    })
+    monkeypatch.setattr(core, "validate_public_https_url", lambda url: url)
+    monkeypatch.setattr(core, "read_public_page", lambda url: {
+        "title": "Page " + url, "url": url, "text": "Evidence " + url
+    })
+    data = core.research_public_web("test topic", max_sources=3)
+    assert data["source_count"] == 3
+    assert [s["host"] for s in data["sources"]] == ["a.example", "b.example", "c.example"]
+    assert data["research_status"] == "evidence_gathered"
+
+
+def test_research_source_limit_clamped_and_invalid(monkeypatch):
+    monkeypatch.setattr(core, "search_public_web", lambda query: {"results": []})
+    assert core.research_public_web("test", max_sources=50)["source_count"] == 0
+    try:
+        core.research_public_web("test", max_sources=True)
+    except core.BrowserAgentError:
+        pass
+    else:
+        raise AssertionError("Boolean source limit must not be accepted")
