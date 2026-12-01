@@ -31,3 +31,10 @@ def test_browser_search_requires_auth_then_calls_core(monkeypatch):
     monkeypatch.setattr(api, "search_public_web", lambda q: {"query": q, "results": []})
     result = api.browser_search(api.SearchRequest(query="hello"), "test-token")
     assert result == {"success": True, "data": {"query": "hello", "results": []}}
+
+def test_browser_inspect_auth_and_response(monkeypatch):
+    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN", "test-token")
+    monkeypatch.setattr(api, "inspect_public_page", lambda url: {"title": "Example", "headings": []})
+    result = api.browser_inspect(api.ReadRequest(url="https://example.com"), "test-token")
+    assert result["success"]
+    assert result["data"]["title"] == "Example"
