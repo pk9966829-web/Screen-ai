@@ -16,7 +16,7 @@ def preview(action: str, target: str|None=None, text: str|None=None, current_url
         except BrowserAgentError as exc: return {"allowed":False,"risk":"blocked","approval_required":False,"reason":str(exc)}
         host=urlsplit(safe).hostname
         cross_host=bool(current_url and urlsplit(current_url).hostname!=host)
-        return {"allowed":True,"risk":"medium","approval_required":cross_host,
+        return {"allowed":True,"risk":"medium","approval_required":True,
                 "reason":"Navigation changes the active page; all navigation requires contextual approval.",
                 "target":safe,"host":host}
     if action=="click_text":
