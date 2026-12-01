@@ -4,7 +4,7 @@ on:
   pull_request:
     branches:
       - phase1/codebase-stabilization-current
-    - feature/cherry-execution-agent-native-bridge
+      - feature/cherry-execution-agent-native-bridge
   push:
     branches:
       - feature/cherry-execution-agent-native-bridge
