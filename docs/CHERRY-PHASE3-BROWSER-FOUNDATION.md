@@ -37,7 +37,8 @@ Phase 3.3 evidence gathering is underway. Next increments will add structured sy
 ## Phase 3.4 — Controlled browser actions (early increment)
 
 - `POST /browser-agent/actions/start` opens an isolated public HTTPS session and returns a session ID, title and bounded visible text.
-- `POST /browser-agent/actions` currently supports `navigate`, exact-link `click_text`, labeled `fill_field`, read-only `inspect`, and `close`.
+- `POST /browser-agent/actions` supports `navigate`, exact-link `click_text`, labeled `fill_field` (ordinary text/search fields only), read-only `inspect`, `verify_text`, and `close`.
+- Action approvals are sent only through the `X-Cherry-Browser-Approval` header; no approval secret is accepted in the JSON body.
 - Both the API token and a separate per-action approval token are required. Configure `CHERRY_BROWSER_ACTION_APPROVAL_TOKEN` separately from `CHERRY_BROWSER_AGENT_TOKEN`.
 - Action approval is required for each action call. Sessions expire after 10 minutes and are capped at 5. No personal cookies/profile are loaded.
 - Password/hidden/file/submit/button fields are blocked from fill. Form submission, checkout, messaging, uploads, downloads, account changes and secret entry are not supported. Navigation remains public HTTPS-only and request interception blocks unsafe destinations.
