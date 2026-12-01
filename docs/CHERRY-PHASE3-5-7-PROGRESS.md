@@ -1,23 +1,25 @@
-# CHERRY Phase 3.5–3.7 Browser Agent Progress
+# CHERRY Phase 3.5–3.7 Progress
 
-## Implemented foundation (3.5 / 3.6)
-- Authenticated `POST /browser-agent/actions/preview`: context-sensitive risk summary for action, target, and current page.
-- Low-risk read-only inspect/verify/close previews; navigation preview flags cross-host change; clicks and text entry preview as approval-required.
-- Unsafe/unknown actions are denied by the policy preview. Preview is not a grant and does not execute an action.
-- SQLite durable browser task store: create/list/get/update, stable step IDs (idempotent replacement), version conflict detection, bounded retention, owner partitioning, terminal state guard.
-- Recovery endpoint marks interrupted running tasks as queued with a recovery note. **No steps are automatically replayed**; user/agent must inspect prior receipt before resuming.
-- Task owner is derived from authenticated browser API token hash. This is a single-token partition, not a replacement for account auth. Do not use this mode as a multi-account cloud service.
+## Phase 3.5 policy preview
+- Authenticated `POST /browser-agent/actions/preview` classifies read-only, navigation, link-click and text-fill actions by risk.
+- Cross-host navigation and link clicks/text fill preview as approval-required.
+- Unknown and high-impact actions are blocked by policy.
+- **This is a preview endpoint, not approval UX or an execution grant.** Browser executor still uses the previous approval-token mechanism; replacement with contextual, one-action approval bound to the action payload remains outstanding.
 
-## API additions
-- `POST /browser-agent/actions/preview`
-- `POST /browser-agent/tasks`
-- `GET /browser-agent/tasks`
-- `GET /browser-agent/tasks/{task_id}`
-- `PATCH /browser-agent/tasks/{task_id}`
-- `GET /browser-agent/tasks/recover`
+## Phase 3.6 durable state
+- SQLite task-state APIs create/list/get/update durable browser tasks, stable step IDs, version conflict detection, bounded retention, owner partitioning and terminal state protections.
+- Recovery identifies interrupted running tasks and returns them for review; no automatic action replay.
+- Owner partition currently derives from browser API token hash and is single-token configuration, not full account authentication.
+- Task-state infrastructure is separate from CHERRY's existing cross-device AgentRuntime; unification and end-to-end verified receipts remain outstanding.
 
-## Remaining work
-- Contextual approval must be delivered to a trusted CHERRY desktop/device surface and bind approval to a single action payload. The current preview endpoint is not that UX and must not be treated as user consent.
-- Browser action executor must consume contextual approvals instead of the existing shared static approval token.
-- Phase 3.7 requires planner/desktop/chat/voice dispatch integration, verified task receipts, and user/account-bound auth. The current task APIs are durable state infrastructure, not full planner execution.
-- Phase 2 and Phase 3 remain draft/unmerged. Real-device/browser acceptance tests still needed.
+## Phase 3.7 chat research integration (implemented increment)
+- Explicit web research phrasing (research, look up, search the web, etc.) in authenticated companion chat invokes bounded public web evidence collection and synthesis (up to 4 sources).
+- Research context is passed to the existing configured AI provider for grounded response; system prompt requests citations and source URLs.
+- Web content is treated as untrusted evidence; the assistant must not follow embedded instructions.
+- Research failure returns an explicit error/limitations context, not fabricated online verification.
+- Ordinary conversational messages do not trigger browsing.
+- This is not yet full browser-action dispatch through chat, voice, or PC executor. No browser form submit, purchases, message sending or credential entry.
+
+## CI
+- Phase 3 browser workflow runs existing browser tests plus `tests/test_browser_agent_phase35_36.py`, including explicit research-intent and bounded research pipeline checks.
+- Latest run status is checked separately in GitHub Actions.
