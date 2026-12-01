@@ -110,3 +110,59 @@ def browser_action(request: BrowserActionRequest, x_cherry_browser_token: str | 
         return {"success": True, "data": result}
     except BrowserAgentError as exc:
         raise HTTPException(status_code=403 if "approval" in str(exc).lower() else 422, detail=str(exc)) from exc
+
+# Phase 3.6 durable task state. Owner is derived from the authenticated API token;
+# until account-auth integration exists, this is intentionally single-token/single-owner.
+from browser_agent_task_store import create_task, get_task, list_tasks, update_task, recoverable_tasks
+
+class BrowserTaskCreate(BaseModel):
+    goal: str = Field(min_length=1, max_length=1000)
+
+class BrowserTaskUpdate(BaseModel):
+    status: str | None = Field(default=None, max_length=30)
+    step: dict | None = None
+    result: dict | None = None
+    verified: bool | None = None
+    expected_version: int | None = Field(default=None, ge=0)
+
+def _task_owner(token: str | None):
+    if not token:
+        raise HTTPException(status_code=401, detail="Authenticated browser token required.")
+    return hashlib.sha256(("cherry-browser-task-owner:"+token).encode()).hexdigest()
+
+@router.post("/tasks")
+def browser_task_create(request: BrowserTaskCreate, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    try:
+        return {"success": True, "data": create_task(_task_owner(x_cherry_browser_token), request.goal)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@router.get("/tasks")
+def browser_task_list(limit: int=25, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    return {"success": True, "data": list_tasks(_task_owner(x_cherry_browser_token), limit)}
+
+@router.get("/tasks/recover")
+def browser_task_recover(x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    return {"success": True, "data": recoverable_tasks(_task_owner(x_cherry_browser_token)),
+            "note": "Interrupted tasks are returned for review; no action is automatically replayed."}
+
+@router.get("/tasks/{task_id}")
+def browser_task_get(task_id: str, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    task=get_task(_task_owner(x_cherry_browser_token), task_id)
+    if not task: raise HTTPException(status_code=404, detail="Task not found.")
+    return {"success": True, "data": task}
+
+@router.patch("/tasks/{task_id}")
+def browser_task_update(task_id: str, request: BrowserTaskUpdate, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    try:
+        task=update_task(_task_owner(x_cherry_browser_token), task_id, status=request.status, step=request.step,
+                         result=request.result, verified=request.verified, expected_version=request.expected_version)
+        if not task: raise HTTPException(status_code=404, detail="Task not found.")
+        return {"success": True, "data": task}
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "conflict" in str(exc).lower() else 422, detail=str(exc)) from exc
