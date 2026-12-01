@@ -46,7 +46,7 @@ def start_session(url, approval_token):
         raise BrowserAgentError("Navigation failed or was blocked.")
     sid=secrets.token_urlsafe(24)
     _SESSIONS[sid]={"manager":manager,"browser":browser,"context":context,"page":page,"created":time.monotonic()}
-    return {"session_id":sid,"url":page.url,"title":page.title()[:300],"visible_text":page.locator("body").inner_text(timeout=5000)[:4000]
+    return {"session_id":sid,"url":page.url,"title":page.title()[:300],"visible_text":page.locator("body").inner_text(timeout=5000)[:4000]}
 def act(session_id, action, approval_token, target=None, text=None):
     _approval(approval_token); s=_get(session_id); page=s["page"]
     if action=="navigate":
