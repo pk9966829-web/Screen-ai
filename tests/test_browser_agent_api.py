@@ -91,7 +91,7 @@ def test_action_session_start_uses_approval_token(monkeypatch):
 
 def test_action_requires_approval_token(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
-    monkeypatch.setattr(api,"act",lambda *args:{"executed":True})
+    monkeypatch.setenv("CHERRY_BROWSER_ACTION_APPROVAL_TOKEN","required-approval")
     try:
         api.browser_action(api.BrowserActionRequest(action="close",session_id="sid",approval_token=""),"api-token",None)
     except Exception as exc:
