@@ -70,7 +70,7 @@ def test_browser_action_start_requires_api_token(monkeypatch):
 def test_browser_action_requires_api_token(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
     try:
-        api.browser_action(api.BrowserActionRequest(action="close",session_id="x",approval_token="approval"),"wrong","approval")
+        api.browser_action(api.BrowserActionRequest(action="close",session_id="x"),"wrong","approval")
     except Exception as exc:
         assert getattr(exc,"status_code",None)==401
     else:
@@ -93,7 +93,7 @@ def test_action_requires_approval_token(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
     monkeypatch.setenv("CHERRY_BROWSER_ACTION_APPROVAL_TOKEN","required-approval")
     try:
-        api.browser_action(api.BrowserActionRequest(action="close",session_id="sid",approval_token=""),"api-token",None)
+        api.browser_action(api.BrowserActionRequest(action="close",session_id="sid"),"api-token",None)
     except Exception as exc:
         assert getattr(exc,"status_code",None)==403
     else:
