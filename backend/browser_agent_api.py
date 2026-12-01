@@ -166,3 +166,17 @@ def browser_task_update(task_id: str, request: BrowserTaskUpdate, x_cherry_brows
         return {"success": True, "data": task}
     except ValueError as exc:
         raise HTTPException(status_code=409 if "conflict" in str(exc).lower() else 422, detail=str(exc)) from exc
+
+# Phase 3.5 contextual risk preview (preview only; no approval or execution grant).
+from browser_agent_policy import preview as browser_policy_preview
+class BrowserPolicyPreviewRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=30)
+    target: str | None = Field(default=None, max_length=2048)
+    text: str | None = Field(default=None, max_length=500)
+    current_url: str | None = Field(default=None, max_length=2048)
+
+@router.post("/actions/preview")
+def browser_action_preview(request: BrowserPolicyPreviewRequest, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    return {"success": True, "data": browser_policy_preview(request.action, request.target, request.text, request.current_url),
+            "note": "Preview is not approval. High-impact actions remain unavailable and no action is executed."}
