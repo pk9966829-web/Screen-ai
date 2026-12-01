@@ -8,7 +8,7 @@ import os
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from browser_agent_core import BrowserAgentError, inspect_public_page, read_public_page, search_public_web
+from browser_agent_core import BrowserAgentError, inspect_public_page, read_public_page, research_public_web, search_public_web
 
 router = APIRouter(prefix="/browser-agent", tags=["CHERRY Browser Agent"])
 
@@ -51,3 +51,16 @@ def browser_read(request: ReadRequest, x_cherry_browser_token: str | None = Head
 def browser_inspect(request: ReadRequest, x_cherry_browser_token: str | None = Header(default=None)):
     _authorize(x_cherry_browser_token)
     return _run(inspect_public_page, request.url)
+
+class ResearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+    max_sources: int = Field(default=4, ge=1, le=4)
+
+
+@router.post("/research")
+def browser_research(request: ResearchRequest, x_cherry_browser_token: str | None = Header(default=None)):
+    _authorize(x_cherry_browser_token)
+    try:
+        return {"success": True, "data": research_public_web(request.query, request.max_sources)}
+    except BrowserAgentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
