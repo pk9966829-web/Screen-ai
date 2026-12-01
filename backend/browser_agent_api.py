@@ -8,7 +8,8 @@ import os
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from browser_agent_core import BrowserAgentError, inspect_public_page, read_public_page, research_public_web, search_public_web, synthesize_research\nfrom browser_agent_actions import start_session, act
+from browser_agent_core import BrowserAgentError, inspect_public_page, read_public_page, research_public_web, search_public_web, synthesize_research
+from browser_agent_actions import start_session, act
 
 router = APIRouter(prefix="/browser-agent", tags=["CHERRY Browser Agent"])
 
