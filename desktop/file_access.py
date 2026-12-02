@@ -32,10 +32,13 @@ def resolve_known_folder(root: str, relative_path: str = ".") -> Path:
     if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or any(part in {"..", ""} for part in candidate.parts):
         if relative_path not in {"", "."}:
             raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
-    base = (Path.home() / KNOWN_FOLDERS[root]).resolve(strict=True)
-    if not base.is_dir():
-        raise FileAccessError("The selected known folder is not a directory.")
-    target = (base if relative_path in {"", "."} else base.joinpath(candidate)).resolve(strict=True)
+    try:
+        base = (Path.home() / KNOWN_FOLDERS[root]).resolve(strict=True)
+        if not base.is_dir():
+            raise FileAccessError("The selected known folder is not a directory.")
+        target = (base if relative_path in {"", "."} else base.joinpath(candidate)).resolve(strict=True)
+    except OSError as exc:
+        raise FileAccessError("The selected known folder or subfolder does not exist or cannot be accessed.") from exc
     try:
         target.relative_to(base)
     except ValueError as exc:
