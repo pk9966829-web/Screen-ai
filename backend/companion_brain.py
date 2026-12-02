@@ -31,7 +31,7 @@ IMPLEMENTED_EXECUTORS = {
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
         "device.mouse.click", "device.mouse.scroll", "device.files.list",
-        "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr",
+        "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element",
     },
     "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page"},
 }
@@ -279,6 +279,16 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         return not arguments
     if capability == "screen.capture_ocr":
         return not arguments
+    if capability == "screen.inspect_elements":
+        return not arguments
+    if capability == "device.ui.click_element":
+        element_id = arguments.get("element_id")
+        return (
+            set(arguments) == {"element_id"}
+            and isinstance(element_id, str)
+            and len(element_id) == 20
+            and all(char in "0123456789abcdef" for char in element_id)
+        )
     if capability == "device.mouse.click":
         return (
             set(arguments).issubset({"x", "y", "button"})
