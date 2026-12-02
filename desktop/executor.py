@@ -299,6 +299,21 @@ class DesktopExecutor:
             raise ExecutorError("This computer is not paired. Run with --pair first.")
         return self.device_token, self.device_id
 
+    def sync_capabilities_once(self) -> dict[str, Any]:
+        """Refresh backend capability registration without requiring a destructive re-pair."""
+        token, device_id = self._require_device_credentials()
+        data = self._request(
+            "PUT",
+            f"/agent/devices/{device_id}/capabilities",
+            token=token,
+            payload={"capabilities": list(SUPPORTED_CAPABILITIES)},
+        )
+        device = data.get("device") or {}
+        if device.get("device_id") != device_id or set(device.get("capabilities", [])) != set(SUPPORTED_CAPABILITIES):
+            raise ApiError("Backend did not confirm the desktop capability refresh.")
+        LOGGER.info("Paired desktop capabilities synchronized.")
+        return device
+
     def heartbeat_once(self) -> dict[str, Any]:
         token, device_id = self._require_device_credentials()
         data = self._request(
@@ -1328,6 +1343,7 @@ class DesktopExecutor:
         del token
         last_heartbeat = 0.0
         LOGGER.info("CHERRY AI desktop executor started.")
+        self.sync_capabilities_once()
         while not self.stop_event.is_set():
             now = time.monotonic()
             try:
@@ -1375,6 +1391,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.pop("VOSI_AGENT_TOKEN", None)
             del admin_token
         if args.once:
+            executor.sync_capabilities_once()
             executor.heartbeat_once()
             count = executor.poll_once()
             LOGGER.info("Single poll finished; processed %d task step(s).", count)
