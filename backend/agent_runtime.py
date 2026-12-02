@@ -44,7 +44,7 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "risk": "high",
         "requires_permission": True,
         "requires_approval": True,
-        "reversible": True,
+        "reversible": False,
         "description": "Click one freshly identified accessible UI element after paired-device approval, local confirmation and live element re-identification.",
     },
     "browser.read_visible_page": {
