@@ -212,6 +212,36 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == mouse_task["task_id"] for item in mouse_available.json()["tasks"])
 
+            # The originating phone can also reject a pending mouse action;
+            # rejection must prevent it from becoming available to desktop.
+            rejected_mouse_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Reject an untrusted click request",
+                    "steps": [{
+                        "step_id": "step-reject-click",
+                        "title": "Potentially unsafe click",
+                        "capability": "device.mouse.click",
+                        "target_platform": "desktop",
+                        "arguments": {"x": 640, "y": 480, "button": "right"},
+                    }],
+                },
+            )
+            assert rejected_mouse_response.status_code == 200
+            rejected_mouse_task = rejected_mouse_response.json()["task"]
+            rejected_mouse = client.post(
+                f"/agent/tasks/{rejected_mouse_task['task_id']}/steps/step-reject-click/reject-origin",
+                headers=phone_headers,
+            )
+            assert rejected_mouse.status_code == 200
+            assert rejected_mouse.json()["task"]["steps"][0]["state"] == "rejected"
+            rejected_mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert not any(
+                item["task_id"] == rejected_mouse_task["task_id"]
+                for item in rejected_mouse_available.json()["tasks"]
+            )
+
     finally:
         agent_api.runtime = original_runtime
         agent_api.devices = original_devices
