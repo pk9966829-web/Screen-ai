@@ -70,6 +70,10 @@ class DevicePairCompleteRequest(BaseModel):
     capabilities: list[str] = Field(default_factory=list, max_length=50)
 
 
+class DeviceCapabilitiesUpdateRequest(BaseModel):
+    capabilities: list[str] = Field(default_factory=list, max_length=50)
+
+
 class DeviceStepResultRequest(BaseModel):
     success: bool
     verified: bool
@@ -580,6 +584,18 @@ def device_heartbeat(device_id: str, authorization: str | None = Header(default=
     device = _authorize_device(authorization)
     result = _runtime_call(devices.heartbeat, device_id, _bearer(authorization) or "")
     return {"success": True, "device": {**result, "platform": device["platform"], "label": device["label"]}}
+
+
+@router.put("/devices/{device_id}/capabilities")
+def update_device_capabilities(
+    device_id: str,
+    request: DeviceCapabilitiesUpdateRequest,
+    authorization: str | None = Header(default=None),
+):
+    token = _bearer(authorization) or ""
+    device = _authorize_device(authorization)
+    result = _runtime_call(devices.update_capabilities, device_id, token, request.capabilities)
+    return {"success": True, "device": {**result, "label": device["label"]}}
 
 
 @router.post("/tasks/{task_id}/claim")
