@@ -123,6 +123,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": True, "reversible": True,
         "description": "Perform one explicitly approved click inside the current foreground window.",
     },
+    "device.files.create_text": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": False,
+        "description": "Create a new TXT or Markdown file in an existing known user folder after exact-target approval; overwriting is disabled.",
+    },
     "device.files.preview": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
