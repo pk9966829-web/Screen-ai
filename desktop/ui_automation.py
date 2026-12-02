@@ -52,7 +52,9 @@ def _control_snapshot(wrapper: Any, hwnd: int) -> dict[str, Any] | None:
         if control_type in BLOCKED_TYPES or control_type not in SAFE_CLICK_TYPES:
             return None
         name = str(info.name or "").strip()
-        if not name or len(name) > 160 or not is_safe_click_label(name):
+        if (not name or len(name) > 160
+                or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in name)
+                or not is_safe_click_label(name)):
             return None
         rectangle = wrapper.rectangle()
         bounds = {
