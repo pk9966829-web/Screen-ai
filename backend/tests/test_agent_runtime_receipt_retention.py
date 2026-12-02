@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from agent_runtime import AgentRuntime
+
+
+def _complete_sensitive_step(runtime: AgentRuntime, capability: str):
+    task = runtime.create_task(
+        goal="Test sensitive receipt retention",
+        owner_user_id="user-1",
+        origin_device_id="phone-1",
+        steps=[{
+            "step_id": "step-1",
+            "title": "Approved sensitive observation",
+            "capability": capability,
+            "target_platform": "desktop",
+            "arguments": {},
+        }],
+    )
+    runtime.approve_step(task["task_id"], "step-1")
+    claimed = runtime.claim_next_step(
+        task["task_id"], "desktop-1", "desktop", {capability}
+    )
+    assert claimed is not None
+    runtime.record_step_result(
+        task["task_id"], "step-1", "desktop-1",
+        True, True,
+        {"evidence": "private screen or file data"},
+    )
+    return task["task_id"]
+
+
+def test_sensitive_screen_and_file_receipts_are_redacted_after_one_hour(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    for capability in ("screen.observe", "device.files.list", "device.files.preview"):
+        task_id = _complete_sensitive_step(runtime, capability)
+        with runtime._connect() as db:
+            db.execute(
+                "UPDATE agent_steps SET receipt_expires_at = ? WHERE task_id = ? AND step_id = ?",
+                ("2000-01-01T00:00:00+00:00", task_id, "step-1"),
+            )
+
+        task = runtime.get_task(task_id)
+        receipt = task["steps"][0]["receipt"]
+        assert receipt["evidence_redacted"] is True
+        assert "private screen or file data" not in repr(receipt)
+
+
+def test_non_sensitive_execution_receipts_do_not_receive_sensitive_ttl(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    task = runtime.create_task(
+        goal="Open Notepad",
+        owner_user_id="user-1",
+        origin_device_id="phone-1",
+        steps=[{
+            "step_id": "step-1",
+            "title": "Launch Notepad",
+            "capability": "device.app.launch",
+            "target_platform": "desktop",
+            "arguments": {"app": "notepad"},
+        }],
+    )
+    claimed = runtime.claim_next_step(
+        task["task_id"], "desktop-1", "desktop", {"device.app.launch"}
+    )
+    assert claimed is not None
+    runtime.record_step_result(
+        task["task_id"], "step-1", "desktop-1",
+        True, True, {"verification": {"method": "process_presence"}},
+    )
+    with runtime._connect() as db:
+        row = db.execute(
+            "SELECT receipt_expires_at FROM agent_steps WHERE task_id = ? AND step_id = ?",
+            (task["task_id"], "step-1"),
+        ).fetchone()
+    assert row["receipt_expires_at"] is None
