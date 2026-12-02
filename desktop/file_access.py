@@ -26,8 +26,10 @@ def resolve_known_folder(root: str, relative_path: str = ".") -> Path:
         raise FileAccessError("Choose Desktop, Documents, or Downloads as the folder root.")
     if not isinstance(relative_path, str) or len(relative_path) > 512:
         raise FileAccessError("Folder path must be a short relative path.")
+    from pathlib import PureWindowsPath
+    windows_candidate = PureWindowsPath(relative_path)
     candidate = Path(relative_path)
-    if candidate.is_absolute() or any(part in {"..", ""} for part in candidate.parts):
+    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or any(part in {"..", ""} for part in candidate.parts):
         if relative_path not in {"", "."}:
             raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
     base = (Path.home() / KNOWN_FOLDERS[root]).resolve(strict=True)
