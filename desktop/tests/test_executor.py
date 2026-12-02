@@ -491,6 +491,29 @@ def test_mouse_dispatch_rejects_non_windows_without_sending():
         executor._dispatch_approved_mouse("click", 10, 10, "left")
 
 
+def test_file_listing_requires_a_known_root_and_relative_path():
+    executor, _, _ = make_executor()
+    assert "device.files.list" in SUPPORTED_CAPABILITIES
+    _, spec = executor._build_command({
+        "capability": "device.files.list",
+        "arguments": {"root": "documents", "relative_path": "Projects"},
+    })
+    assert spec == {"kind": "files_list", "root": "documents", "relative_path": "Projects"}
+    for arguments in (
+        {"root": "system", "relative_path": "."},
+        {"root": "documents", "relative_path": "../Desktop"},
+        {"root": "documents", "relative_path": "C:\\\\Windows"},
+    ):
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({"capability": "device.files.list", "arguments": arguments})
+
+
+def test_file_listing_dispatch_requires_windows():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability, match="only on Windows"):
+        executor._dispatch_approved_file_list("documents", ".")
+
+
 def test_mouse_receipt_reports_delivery_only_not_application_outcome():
     executor, _, _ = make_executor()
     receipt = executor._verify({"kind": "mouse_click", "x": 10, "y": 10, "button": "left"})
