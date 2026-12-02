@@ -22,6 +22,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 
 ### 4.1 Windows execution engine
 - Use one AgentRuntime task ledger and one registered desktop adapter.
+- Existing paired desktops refresh their supported capability list over an authenticated device-token endpoint at executor startup; adding screen/UI features does not require deleting and re-pairing the device. The server validates every capability against the registered platform.
 - Validate device ownership, capability, arguments, expiry, task/step state, and approval at execution time.
 - Approval-required tasks receive a default 15-minute expiry (starting at the scheduled time for scheduled tasks); explicit longer retention is rejected. Expired tasks are atomically failed, unstarted steps invalidated, running steps marked failed, and late executor results discarded; approval/claim attempts are refused. This does not forcibly terminate an OS action already dispatched.
 - Enforce cancellation, bounded polling, heartbeat/revocation handling, timeouts, and idempotent result submission.
