@@ -47,6 +47,8 @@ SUPPORTED_CAPABILITIES = (
     "device.volume.action",
     "device.keyboard.shortcut",
     "device.keyboard.type_text",
+    "device.mouse.click",
+    "device.mouse.scroll",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -404,7 +406,79 @@ class DesktopExecutor:
                 )
             return commands[action], {"kind": "volume_action", "action": action}
 
+        if capability == "device.mouse.click":
+            x, y = arguments.get("x"), arguments.get("y")
+            button = arguments.get("button", "left")
+            if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int):
+                raise UnsupportedCapability("Mouse click requires integer screen coordinates.")
+            if not (0 <= x <= 32767 and 0 <= y <= 32767) or button not in {"left", "right"}:
+                raise UnsupportedCapability("Mouse click target or button is outside the supported bounds.")
+            return f"approved {button} click at ({x}, {y})", {"kind": "mouse_click", "x": x, "y": y, "button": button}
+
+        if capability == "device.mouse.scroll":
+            delta = arguments.get("delta")
+            x, y = arguments.get("x"), arguments.get("y")
+            if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > 1200 or delta % 120:
+                raise UnsupportedCapability("Scroll delta must be a non-zero multiple of 120 between -1200 and 1200.")
+            if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int) or not (0 <= x <= 32767 and 0 <= y <= 32767):
+                raise UnsupportedCapability("Mouse scroll requires bounded integer screen coordinates.")
+            return f"approved scroll {delta} at ({x}, {y})", {"kind": "mouse_scroll", "x": x, "y": y, "delta": delta}
+
         raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
+
+    @staticmethod
+    def _dispatch_approved_mouse(kind: str, x: int, y: int, value: int | str) -> dict[str, Any]:
+        """Dispatch one bounded mouse action after target-bound Windows consent."""
+        if os.name != "nt":
+            raise UnsupportedCapability("Approved mouse input is available only on Windows.")
+        if not (0 <= x <= 32767 and 0 <= y <= 32767):
+            raise UnsupportedCapability("Mouse coordinates are outside supported bounds.")
+        if kind == "click" and value not in {"left", "right"}:
+            raise UnsupportedCapability("Only left and right clicks are supported.")
+        if kind == "scroll" and (isinstance(value, bool) or not isinstance(value, int) or value == 0 or abs(value) > 1200 or value % 120):
+            raise UnsupportedCapability("Scroll must be a bounded multiple of 120.")
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+        user32.SetCursorPos.restype = wintypes.BOOL
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise UnsupportedCapability("No foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        length = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, length)]
+        if not title.strip() or "cherry ai" in title.lower() or "vosi" in title.lower():
+            raise UnsupportedCapability("Refusing mouse input to CHERRY AI or an unidentified window.")
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)) or not (rect.left <= x < rect.right and rect.top <= y < rect.bottom):
+            raise UnsupportedCapability("Mouse target must be inside the current foreground window.")
+        action = f"{value} click at ({x}, {y})" if kind == "click" else f"scroll {value} at ({x}, {y})"
+        caption = "Approve CHERRY AI mouse click" if kind == "click" else "Approve CHERRY AI mouse scroll"
+        prompt = f'CHERRY AI requests {action} in "{title}". Review the target and continue?'
+        if user32.MessageBoxW(hwnd, prompt, caption, 0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined mouse input.")
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed after approval; no mouse input was sent.")
+        if not user32.SetCursorPos(x, y) or user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Could not safely position the pointer in the approved target.")
+        if kind == "click":
+            down, up = (0x0002, 0x0004) if value == "left" else (0x0008, 0x0010)
+            user32.mouse_event(down, 0, 0, 0, 0)
+            user32.mouse_event(up, 0, 0, 0, 0)
+            events = 2
+        else:
+            user32.mouse_event(0x0800, 0, 0, int(value) & 0xFFFFFFFF, 0)
+            events = 1
+        return {"success": True, "accepted_events": events, "target_window": title,
+                "target": {"x": x, "y": y}, "method": "Windows_mouse_event_after_native_local_approval",
+                "application_outcome_verified": False}
 
     @staticmethod
     def _dispatch_approved_keyboard(kind: str, value: str) -> dict[str, Any]:
@@ -672,6 +746,10 @@ class DesktopExecutor:
                 local_result = self._dispatch_approved_keyboard("shortcut", specification["shortcut"])
             elif specification.get("kind") == "keyboard_text":
                 local_result = self._dispatch_approved_keyboard("text", specification["text"])
+            elif specification.get("kind") == "mouse_click":
+                local_result = self._dispatch_approved_mouse("click", specification["x"], specification["y"], specification["button"])
+            elif specification.get("kind") == "mouse_scroll":
+                local_result = self._dispatch_approved_mouse("scroll", specification["x"], specification["y"], specification["delta"])
             else:
                 local_result = route_local_command(command)
             if not isinstance(local_result, dict):
