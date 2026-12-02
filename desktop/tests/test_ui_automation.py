@@ -19,3 +19,14 @@ def test_element_identity_changes_when_window_or_target_changes():
     other_window = element_identity(124, "Button", "Save", "saveButton", (1, 2, 3), bounds)
     other_control = element_identity(123, "Hyperlink", "Save", "saveButton", (1, 2, 3), bounds)
     assert len({base, moved, other_window, other_control}) == 4
+
+
+def test_consequential_control_labels_are_excluded_from_generic_clicking():
+    from desktop.ui_automation import is_safe_click_label
+
+    assert is_safe_click_label("Settings")
+    assert is_safe_click_label("Open menu")
+    assert not is_safe_click_label("Delete account")
+    assert not is_safe_click_label("Submit")
+    assert not is_safe_click_label("Sign out")
+    assert not is_safe_click_label("Publish video")
