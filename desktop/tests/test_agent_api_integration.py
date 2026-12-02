@@ -146,6 +146,21 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 item for item in approvals_response.json()["approvals"]
                 if item["task_id"] == keyboard_task["task_id"]
             )
+            # Approval digests are scoped to this exact task/step, not
+            # merely reusable argument hashes.
+            assert approval["confirmation_digest"] == agent_api._approval_digest(
+                keyboard_task["task_id"], keyboard_task["steps"][0]
+            )
+            assert approval["confirmation_digest"] != agent_api._approval_digest(
+                "different-task", keyboard_task["steps"][0]
+            )
+            wrong_approval = client.post(
+                f"/agent/tasks/{keyboard_task['task_id']}/steps/step-save/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": "0" * 64},
+            )
+            assert wrong_approval.status_code == 409
+
             approved_response = client.post(
                 f"/agent/tasks/{keyboard_task['task_id']}/steps/step-save/approve-origin",
                 headers=phone_headers,
