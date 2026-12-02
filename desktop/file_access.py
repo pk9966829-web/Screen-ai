@@ -150,3 +150,78 @@ def list_known_folder(root: str, relative_path: str = ".") -> dict[str, Any]:
         "truncated": len(children) > MAX_ENTRIES,
         "entries": entries,
     }
+
+
+def create_known_text_file(root: str, relative_path: str, content: str) -> dict[str, Any]:
+    """Atomically create a new TXT/Markdown file; never overwrite an existing target."""
+    import hashlib
+    import os
+    import tempfile
+    from pathlib import PureWindowsPath
+
+    if not isinstance(root, str) or root not in KNOWN_FOLDERS:
+        raise FileAccessError("Choose Desktop, Documents, or Downloads as the destination root.")
+    if not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+        raise FileAccessError("Choose one new file using a short relative path.")
+    if not isinstance(content, str) or not 1 <= len(content) <= MAX_PREVIEW_CHARS:
+        raise FileAccessError("New text files must contain 1 to 4,000 characters.")
+    if chr(0) in content or any(ord(ch) < 32 and ch not in "\\n\\r\\t" for ch in content):
+        raise FileAccessError("File content contains unsupported control characters.")
+    windows_candidate = PureWindowsPath(relative_path)
+    candidate = Path(relative_path)
+    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or ".." in windows_candidate.parts or ".." in candidate.parts:
+        raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
+    if candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith("."):
+        raise FileAccessError("New files are limited to visible TXT and Markdown filenames.")
+    name = candidate.name.casefold()
+    if any(part in name for part in SENSITIVE_NAME_PARTS):
+        raise FileAccessError("This filename is blocked because it may be used for secrets.")
+    try:
+        base = (Path.home() / KNOWN_FOLDERS[root]).resolve(strict=True)
+        parent = base
+        for part in candidate.parts[:-1]:
+            parent = parent / part
+            if parent.is_symlink():
+                raise FileAccessError("Symbolic-link folders are not supported.")
+        parent = parent.resolve(strict=True)
+        parent.relative_to(base)
+    except FileAccessError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise FileAccessError("The destination folder does not exist inside the selected known folder.") from exc
+    if not parent.is_dir():
+        raise FileAccessError("The destination parent is not a folder.")
+    target = parent / candidate.name
+    if target.exists() or target.is_symlink():
+        raise FileAccessError("The destination already exists; overwriting is disabled.")
+    raw = content.encode("utf-8")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=str(parent), prefix=".cherry-ai-", suffix=".tmp", delete=False
+        ) as handle:
+            temporary_path = Path(handle.name)
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        # On Windows, os.rename fails if the destination already exists.
+        # The temporary file is on the same volume, so the final rename is atomic.
+        os.rename(str(temporary_path), str(target))
+        temporary_path = None
+    except FileExistsError as exc:
+        raise FileAccessError("The destination already exists; overwriting is disabled.") from exc
+    except OSError as exc:
+        raise FileAccessError("Windows could not safely create the new text file.") from exc
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return {
+        "root": root,
+        "relative_path": relative_path,
+        "created": True,
+        "size_bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+    }
