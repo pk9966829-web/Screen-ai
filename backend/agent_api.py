@@ -201,7 +201,7 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
@@ -236,6 +236,11 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Order submission requires a complete checkout summary and explicit approval.")
             if not isinstance(checkout.get("items"), list) or not checkout["items"] or not isinstance(checkout.get("total"), (int, float)) or checkout["total"] < 0:
                 raise HTTPException(status_code=422, detail="Checkout items and a non-negative total are required.")
+        elif capability == "screen.observe":
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="Screen observation must remain medium-risk, desktop-only, and approval-gated.")
+            if arguments not in (None, {}):
+                raise HTTPException(status_code=422, detail="Screen observation does not accept arguments.")
         elif capability == "device.files.list":
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="File listing must remain medium-risk, desktop-only, and approval-gated.")
@@ -378,7 +383,7 @@ def approve_origin_task_step(
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
     if not step or not step["approval_required"] or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This step is not awaiting approval.")
-    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll"}:
+    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe"}:
         raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
     if any(previous["state"] != "completed" for previous in task["steps"][:step["position"]]):
         raise HTTPException(status_code=409, detail="Complete the preceding task steps before approving this action.")
