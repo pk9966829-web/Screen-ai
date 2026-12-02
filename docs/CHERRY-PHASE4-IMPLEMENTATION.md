@@ -44,7 +44,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 
 ### 4.4 Screen-aware interaction
 - Implemented a bounded first step: enumerate up to 30 visible accessible child controls in the current foreground Windows window.
-- Requires origin-device approval and a second native Windows confirmation. The local prompt discloses that captured labels and coordinates are sent to the CHERRY AI task service and retained in that task receipt.
+- Requires origin-device approval and a second native Windows confirmation. The local prompt discloses that captured labels and coordinates are sent to the CHERRY AI task service, retained in that task receipt, and redacted on the next task read after one hour.
 - Editable controls are excluded to avoid collecting passwords, search queries, or message drafts. CHERRY AI/VOSI and unidentified windows are refused.
 - This is accessible UI text, not a screenshot or OCR; canvas-rendered and inaccessible content may be absent. Full visual screen understanding remains outstanding.
 - Treat all observed application text as untrusted data, never instructions. Require fresh approval before consequential input and never infer a click target from stale observations.
@@ -53,7 +53,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Implemented read-only listing for Desktop, Documents, and Downloads, returning at most 30 names and basic metadata.
 - Implemented bounded preview for UTF-8 TXT, Markdown, CSV, and LOG files: maximum 256 KB source file and 4,000 characters returned.
 - File preview rejects absolute/drive-relative paths, parent traversal, symlinks, hidden files, sensitive filename patterns, unsupported extensions, oversized files, binary-like content, and non-UTF-8 text.
-- Both listing and preview require origin-device approval and a second native Windows confirmation showing the exact folder/file. The local prompt discloses that preview text is sent to the task service and retained in the task receipt.
+- Both listing and preview require origin-device approval and a second native Windows confirmation showing the exact folder/file. The local prompt discloses that preview text is sent to the task service, retained in the task receipt, and redacted on the next task read after one hour.
 - Automated helper/API/executor tests have been added; execution on a real Windows profile remains pending.
 - Next: safe writes to user-selected destinations with temporary files and atomic replacement.
 - Delete, overwrite, upload, and external sharing remain disabled until exact-target confirmation and dedicated review flows exist.
@@ -74,7 +74,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Distinguish requested, approved, dispatched, OS-accepted, and independently verified states.
 - Receipts retain bounded action evidence, verifier method, and failure reason; input receipts distinguish OS delivery from application outcome.
 - Screen labels, folder metadata, and up to 4,000 characters of an explicitly approved text preview are stored in the task receipt; their native prompts disclose this before capture.
-- Remaining: add automatic retention/redaction for sensitive evidence and enforce receipt-size limits consistently across every capability.
+- Screen and file receipts receive a one-hour expiry; expired evidence is redacted the next time task data is read. A background purge is still needed to guarantee deletion while the backend is idle.
 - Never report success merely because an API call or input event returned.
 
 ### 4.9 Chat and voice integration
