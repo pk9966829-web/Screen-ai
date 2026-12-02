@@ -76,7 +76,7 @@ def test_preview_rejects_sensitive_hidden_binary_and_unsupported_files(tmp_path,
     (docs / ".notes.txt").write_text("hidden", encoding="utf-8")
     (docs / "api_token.txt").write_text("sensitive", encoding="utf-8")
     (docs / "image.png").write_bytes(b"not text")
-    (docs / "bad.txt").write_bytes(b"\\xff\\xfe")
+    (docs / "bad.txt").write_bytes(bytes([0xFF, 0xFE]))
 
     for name in (".notes.txt", "api_token.txt", "image.png", "bad.txt"):
         with pytest.raises(FileAccessError):
@@ -87,7 +87,7 @@ def test_preview_rejects_oversized_and_nul_containing_files(tmp_path, monkeypatc
     _make_roots(tmp_path, monkeypatch)
     docs = tmp_path / "Documents"
     (docs / "large.txt").write_bytes(b"x" * (256 * 1024 + 1))
-    (docs / "binary.txt").write_bytes(b"hello\\x00world")
+    (docs / "binary.txt").write_bytes(b"hello" + bytes([0]) + b"world")
 
     for name in ("large.txt", "binary.txt"):
         with pytest.raises(FileAccessError):
