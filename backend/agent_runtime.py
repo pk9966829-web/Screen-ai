@@ -41,7 +41,7 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
     },
     "device.ui.click_element": {
         "platforms": ["desktop"],
-        "risk": "medium",
+        "risk": "high",
         "requires_permission": True,
         "requires_approval": True,
         "reversible": True,
