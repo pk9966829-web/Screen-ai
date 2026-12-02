@@ -365,6 +365,16 @@ def approve_origin_task_step(
     task = _runtime_call(runtime.get_task, task_id)
     if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device["device_id"]:
         raise HTTPException(status_code=403, detail="Only the originating device in this account can approve the task.")
+    expires_at = task.get("expires_at")
+    if expires_at:
+        try:
+            deadline = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+            if deadline.tzinfo is None:
+                deadline = deadline.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="Task expiry is invalid; create a new task.") from exc
+        if deadline <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=409, detail="This task has expired. Create a new request before approving.")
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
     if not step or not step["approval_required"] or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This step is not awaiting approval.")
