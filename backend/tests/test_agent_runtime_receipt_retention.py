@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from agent_runtime import AgentRuntime
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from agent_runtime import AgentRuntime, AgentRuntimeError
 
 
 def _complete_sensitive_step(runtime: AgentRuntime, capability: str):
@@ -94,6 +98,8 @@ def test_sensitive_text_arguments_expire_and_are_redacted(tmp_path):
         }],
     )
     assert task["expires_at"] is not None
+    expiry = datetime.fromisoformat(task["expires_at"])
+    assert expiry <= datetime.now(timezone.utc) + timedelta(hours=1, seconds=2)
     assert task["steps"][0]["arguments"]["content"] == "Private draft text"
     with runtime._connect() as db:
         db.execute(
@@ -103,3 +109,25 @@ def test_sensitive_text_arguments_expire_and_are_redacted(tmp_path):
 
     expired = runtime.get_task(task["task_id"])
     assert expired["steps"][0]["arguments"] == {"evidence_redacted": True}
+
+
+def test_sensitive_task_arguments_cannot_be_retained_beyond_one_hour(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    with pytest.raises(AgentRuntimeError, match="expires_at"):
+        runtime.create_task(
+            goal="Create project notes",
+            owner_user_id="user-1",
+            origin_device_id="phone-1",
+            expires_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+            steps=[{
+                "step_id": "step-create",
+                "title": "Create Markdown file",
+                "capability": "device.files.create_text",
+                "target_platform": "desktop",
+                "arguments": {
+                    "root": "documents",
+                    "relative_path": "notes.md",
+                    "content": "Private draft text",
+                },
+            }],
+        )
