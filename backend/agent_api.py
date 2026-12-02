@@ -319,8 +319,16 @@ def get_origin_device_task_updates(authorization: str | None = Header(default=No
     return {"success": True, "updates": updates}
 
 
-def _approval_digest(arguments: dict[str, Any]) -> str:
-    canonical = json.dumps(arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def _approval_digest(task_id: str, step: dict[str, Any]) -> str:
+    """Bind a one-time human confirmation to the exact task step and payload."""
+    approval_scope = {
+        "task_id": task_id,
+        "step_id": step.get("step_id"),
+        "capability": step.get("capability"),
+        "target_platform": step.get("target_platform"),
+        "arguments": step.get("arguments") or {},
+    }
+    canonical = json.dumps(approval_scope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -343,7 +351,7 @@ def list_origin_task_approvals(authorization: str | None = Header(default=None))
                 "task_id": task["task_id"], "goal": task["goal"],
                 "step_id": step["step_id"], "title": step["title"],
                 "capability": step["capability"], "arguments": step["arguments"],
-                "confirmation_digest": _approval_digest(step["arguments"]),
+                "confirmation_digest": _approval_digest(task["task_id"], step),
             })
     return {"success": True, "approvals": approvals}
 
@@ -364,7 +372,7 @@ def approve_origin_task_step(
         raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
     if any(previous["state"] != "completed" for previous in task["steps"][:step["position"]]):
         raise HTTPException(status_code=409, detail="Complete the preceding task steps before approving this action.")
-    if not hmac.compare_digest(_approval_digest(step["arguments"]), request.confirmation_digest):
+    if not hmac.compare_digest(_approval_digest(task_id, step), request.confirmation_digest):
         raise HTTPException(status_code=409, detail="Action details changed. Review the updated request and approve again.")
     return {"success": True, "task": _runtime_call(runtime.approve_step, task_id, step_id)}
 
