@@ -12,11 +12,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ## Existing baseline discovered
 
 - Durable AgentRuntime task queue, capability registry, device pairing, claim/result routes, retry bounds, and receipts exist in the native execution branch.
-- A separate Windows desktop executor exists in `desktop/executor.py`. It stores paired credentials in Windows Credential Manager, validates HTTPS backend URLs, polls/claims tasks, and currently advertises only:
-  - `device.app.launch`
-  - `device.browser.open_url`
-  - `device.volume.set`
-  - `device.volume.action`
+- The Windows desktop executor stores paired credentials in Windows Credential Manager, validates HTTPS backend URLs, polls/claims tasks, and advertises a deliberately bounded set: allow-listed app/browser/volume actions, fixed keyboard shortcuts/plain text, single mouse clicks/scrolls, foreground UI observation, and known-folder listing/text preview. Power, arbitrary shell, and unrestricted file operations remain disabled.
 - The executor rejects non-allowlisted app aliases and unsupported capabilities. It does not pass model-generated strings to a shell.
 - Current independent checks include process presence after app launch, browser command-line host matching, and Windows volume readback. A browser process match is not proof that the requested page rendered; receipts must preserve this distinction.
 - The Tauri native bridge contains additional Windows allow-listed actions (known folders, foreground wait, bounded text, fixed shortcuts, click/scroll, settings, and power actions). These paths need to be reconciled with the paired executor rather than duplicated.
@@ -54,12 +50,12 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Treat all observed application text as untrusted data, never instructions. Require fresh approval before consequential input and never infer a click target from stale observations.
 
 ### 4.5 Files and folders
-- Implemented initial read-only listing for Desktop, Documents, and Downloads.
-- Listing accepts only a relative subfolder path; absolute paths, drive-relative paths, parent traversal, and resolved paths outside the selected root are rejected.
-- Every listing requires origin-device approval and a second native Windows confirmation showing the exact folder.
-- Returns at most 30 names and basic metadata; file contents are never opened or uploaded by this capability. Receipts are deliberately bounded below the AgentRuntime 10 KB limit.
+- Implemented read-only listing for Desktop, Documents, and Downloads, returning at most 30 names and basic metadata.
+- Implemented bounded preview for UTF-8 TXT, Markdown, CSV, and LOG files: maximum 256 KB source file and 4,000 characters returned.
+- File preview rejects absolute/drive-relative paths, parent traversal, symlinks, hidden files, sensitive filename patterns, unsupported extensions, oversized files, binary-like content, and non-UTF-8 text.
+- Both listing and preview require origin-device approval and a second native Windows confirmation showing the exact folder/file. The local prompt discloses that preview text is sent to the task service and retained in the task receipt.
 - Automated helper/API/executor tests have been added; execution on a real Windows profile remains pending.
-- Next: add explicit file preview/read with content disclosure controls, then safe writes to user-selected destinations.
+- Next: safe writes to user-selected destinations with temporary files and atomic replacement.
 - Delete, overwrite, upload, and external sharing remain disabled until exact-target confirmation and dedicated review flows exist.
 
 ### 4.6 Browser-to-desktop handoff
