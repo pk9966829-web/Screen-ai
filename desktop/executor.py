@@ -433,7 +433,8 @@ class DesktopExecutor:
                         ("dwExtraInfo", ctypes.c_void_p)]
 
         class INPUTUNION(ctypes.Union):
-            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_ulonglong * 4)]
+            pad_count = 4 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_void_p * pad_count)]
 
         class INPUT(ctypes.Structure):
             _anonymous_ = ("u",)
@@ -487,7 +488,7 @@ class DesktopExecutor:
         sent = user32.SendInput(len(events), array_type(*events), ctypes.sizeof(INPUT))
         if sent != len(events):
             raise ExecutorError(f"Windows accepted only {sent} of {len(events)} keyboard events; input may be incomplete.")
-        return {"accepted_events": int(sent), "target_window": title,
+        return {"success": True, "accepted_events": int(sent), "target_window": title,
                 "method": "SendInput_after_native_local_approval",
                 "application_outcome_verified": False}
 
