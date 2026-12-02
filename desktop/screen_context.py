@@ -35,12 +35,15 @@ def compose_screen_context(
 
     ocr_title = str(ocr_observation.get("window_title") or "") if ocr_observation else ""
     ui_title = str(ui_observation.get("window_title") or "") if ui_observation else ""
-    consistent = bool(ocr_title and ui_title and ocr_title == ui_title)
+    both_sources = bool(ocr_observation and ui_observation)
+    consistent: bool | None = (ocr_title == ui_title) if both_sources else None
+    may_compose = consistent is not False
+    available_title = ocr_title or ui_title
 
-    # Never merge text and controls when the two independent captures disagree.
-    text = str(ocr_observation.get("text") or "")[:4000] if consistent else ""
-    regions = ocr_observation.get("regions", []) if consistent else []
-    elements = ui_observation.get("elements", []) if consistent else []
+    # Preserve a single available source, but never merge disagreeing windows.
+    text = str(ocr_observation.get("text") or "")[:4000] if ocr_observation and may_compose else ""
+    regions = ocr_observation.get("regions", []) if ocr_observation and may_compose else []
+    elements = ui_observation.get("elements", []) if ui_observation and may_compose else []
     if not isinstance(regions, list):
         regions = []
     if not isinstance(elements, list):
@@ -50,9 +53,9 @@ def compose_screen_context(
         "success": bool(ocr_observation or ui_observation),
         "observation": {
             "schema_version": 1,
-            "window_title": ocr_title if consistent else None,
+            "window_title": available_title if may_compose else None,
             "window_consistent": consistent,
-            "consistency_rule": "exact_window_title_match_only",
+            "consistency_rule": "exact_window_title_match_only_when_both_sources_exist",
             "text": text,
             "text_regions": regions[:30],
             "interactive_elements": elements[:60],
