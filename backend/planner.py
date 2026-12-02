@@ -124,6 +124,7 @@ def plan_from_nl(
     runtime: Any,
     devices: List[dict[str, Any]],
     origin_device_id: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> PlannerResult:
     """Create a VOSI task from a natural‑language request.
     * ``runtime`` – an ``AgentRuntime`` instance (provides ``list_capabilities`` and ``create_task``).
@@ -147,7 +148,7 @@ def plan_from_nl(
         runtime,
         paired_devices=devices,
         origin_device_id=origin_device_id,
-        user_id=None,
+        user_id=user_id,
     )
     if not safe_task:
         return PlannerResult(error="Plan validation failed", model_response=model_output)
