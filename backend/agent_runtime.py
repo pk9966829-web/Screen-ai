@@ -17,11 +17,11 @@ from typing import Any
 CAPABILITIES: dict[str, dict[str, Any]] = {
     "screen.observe": {
         "platforms": ["desktop"],
-        "risk": "low",
+        "risk": "medium",
         "requires_permission": True,
-        "requires_approval": False,
+        "requires_approval": True,
         "reversible": True,
-        "description": "Read the screen currently shared with VOSI.",
+        "description": "Read bounded accessible UI text from the foreground window after explicit approval; editable text fields are excluded.",
     },
     "browser.read_visible_page": {
         "platforms": ["browser"],
