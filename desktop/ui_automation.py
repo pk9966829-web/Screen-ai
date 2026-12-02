@@ -184,6 +184,8 @@ def select_unique_named_control(
     """Resolve one exact, safe accessible label; never use fuzzy or positional matching."""
     if not isinstance(target_name, str) or not 1 <= len(target_name.strip()) <= 160:
         raise UIAutomationError("A visible control label between 1 and 160 characters is required.")
+    if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in target_name):
+        raise UIAutomationError("Control labels cannot contain control characters.")
     if not is_safe_click_label(target_name):
         raise UIAutomationError("That control label is blocked as a consequential action.")
     if control_type is not None and control_type not in SAFE_CLICK_TYPES:
@@ -191,7 +193,8 @@ def select_unique_named_control(
     normalized = re.sub(r"\s+", " ", target_name.strip()).casefold()
     matches = [
         (wrapper, item) for wrapper, item in controls
-        if re.sub(r"\s+", " ", str(item.get("name") or "").strip()).casefold() == normalized
+        if is_safe_click_label(str(item.get("name") or ""))
+        and re.sub(r"\s+", " ", str(item.get("name") or "").strip()).casefold() == normalized
         and (control_type is None or item.get("control_type") == control_type)
     ]
     if len(matches) != 1:
@@ -216,8 +219,9 @@ def click_foreground_element_by_name(
     user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
     user32.MessageBoxW.restype = ctypes.c_int
     bounds = target["bounds"]
+    display_name = json.dumps(target["name"], ensure_ascii=True)
     prompt = (
-        f'CHERRY AI requests to click the exact {target["control_type"]} named "{target["name"]}" '
+        f'CHERRY AI requests to click the exact {target["control_type"]} named {display_name} '
         f'in "{title}" at [{bounds["left"]}, {bounds["top"]}, {bounds["right"]}, {bounds["bottom"]}]. '
         "Only an exact, unique accessible-label match is allowed. The target will be re-identified before clicking. Continue?"
     )
