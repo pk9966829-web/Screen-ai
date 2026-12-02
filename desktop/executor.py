@@ -824,7 +824,7 @@ class DesktopExecutor:
         else:
             preview = text_value if len(text_value) <= 300 else text_value[:297] + "..."
             prompt = (f'CHERRY AI requests typing this plain text into "{title}":\n\n{preview}'
-                      "\n\nNo Enter, Tab, or shortcuts will be sent. Continue?")
+                      "\n\nNo Enter, Tab, or shortcuts will be sent. This text is retained in the task receipt and redacted when task data is next accessed after one hour. Continue?")
             caption = "Approve CHERRY AI text entry"
         decision = user32.MessageBoxW(hwnd, prompt, caption, 0x00000004 | 0x00000030 | 0x00040000)
         if decision != 6:
