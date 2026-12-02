@@ -310,24 +310,8 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
         return (
             not path.is_absolute() and not path.drive and ".." not in path.parts
-            and path.suffix.casefold() in {".txt", ".md"}
-            and not path.name.startswith(".")
-            and not any(part in path.name.casefold() for part in blocked)
-            and isinstance(content, str) and 1 <= len(content) <= 4000
-            and chr(0) not in content
-            and not any(ord(ch) < 32 and ord(ch) not in {9, 10, 13} for ch in content)
-        )
-    if capability == "device.files.create_text":
-        from pathlib import PureWindowsPath
-        root = arguments.get("root")
-        relative = arguments.get("relative_path")
-        content = arguments.get("content")
-        if set(arguments) != {"root", "relative_path", "content"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative, str) or not 1 <= len(relative) <= 512:
-            return False
-        path = PureWindowsPath(relative)
-        blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
-        return (
-            not path.is_absolute() and not path.drive and ".." not in path.parts
+            and not any(ch in relative for ch in '< >:"|?*'.replace(" ", ""))
+            and not any(ord(ch) < 32 for ch in relative)
             and path.suffix.casefold() in {".txt", ".md"}
             and not path.name.startswith(".")
             and not any(part in path.name.casefold() for part in blocked)
