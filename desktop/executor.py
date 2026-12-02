@@ -757,6 +757,27 @@ class DesktopExecutor:
                 "detail": "Windows accepted the mouse event after local approval. This confirms input delivery only, not the target application's response or resulting state.",
             }
 
+        if kind == "files_list":
+            try:
+                from desktop.file_access import FileAccessError, list_known_folder
+                observed = list_known_folder(
+                    specification["root"], specification["relative_path"]
+                )
+                return {
+                    "verified": True,
+                    "method": "known_folder_directory_enumeration",
+                    "root": observed["root"],
+                    "relative_path": observed["relative_path"],
+                    "entry_count": observed["entry_count"],
+                    "detail": "Directory names and metadata were enumerated after origin-device and local Windows approval; file contents were not read.",
+                }
+            except Exception as exc:
+                return {
+                    "verified": False,
+                    "method": "known_folder_directory_enumeration",
+                    "detail": f"Directory listing could not be independently repeated: {type(exc).__name__}.",
+                }
+
         if kind == "volume_set":
             observed = self._read_windows_volume_percent()
             expected = float(specification["percent"])
