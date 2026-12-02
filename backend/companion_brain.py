@@ -292,7 +292,7 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
                 or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})):
             return False
         blocked_label = re.search(
-            r"\\b(delete|remove|purchase|buy|pay|payment|checkout|place\\s+order|submit|send|transfer|publish|post|share|invite|grant|revoke|sign\\s*out|log\\s*out|shutdown|restart|format|reset|install|uninstall|close\\s+account|cancel\\s+subscription)\\b",
+            r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|share|invite|grant|revoke|sign\\s*out|log\\s*out|shutdown|restart|format|reset|install|uninstall|close\s+account|cancel\s+subscription)\\b",
             name, re.IGNORECASE,
         )
         return blocked_label is None
