@@ -4,11 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from typing import Any
 
 SAFE_CLICK_TYPES = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"}
 BLOCKED_TYPES = {"Edit", "Document", "Password", "Text", "Pane", "Window", "Custom"}
 MAX_ELEMENTS = 60
+BLOCKED_LABEL_PATTERN = re.compile(
+    r"\\b(delete|remove|purchase|buy|pay|checkout|submit|send|transfer|publish|post|"
+    r"share|invite|grant|revoke|sign\\s*out|log\\s*out|shutdown|restart|format|"
+    r"reset|uninstall|close\\s+account|cancel\\s+subscription)\\b",
+    re.IGNORECASE,
+)
+
+def is_safe_click_label(name: str) -> bool:
+    """Conservatively exclude labels that commonly trigger consequential actions."""
+    return bool(name and not BLOCKED_LABEL_PATTERN.search(name))
 
 
 class UIAutomationError(RuntimeError):
@@ -39,7 +50,7 @@ def _control_snapshot(wrapper: Any, hwnd: int) -> dict[str, Any] | None:
         if control_type in BLOCKED_TYPES or control_type not in SAFE_CLICK_TYPES:
             return None
         name = str(info.name or "").strip()
-        if not name or len(name) > 160:
+        if not name or len(name) > 160 or not is_safe_click_label(name):
             return None
         rectangle = wrapper.rectangle()
         bounds = {
@@ -57,6 +68,7 @@ def _control_snapshot(wrapper: Any, hwnd: int) -> dict[str, Any] | None:
             "control_type": control_type,
             "automation_id": automation_id,
             "bounds": bounds,
+            "coordinate_space": "absolute_screen_pixels",
             "enabled": True,
             "visible": True,
         }
