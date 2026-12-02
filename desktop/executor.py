@@ -862,6 +862,13 @@ class DesktopExecutor:
                 "detail": "Windows accepted the mouse event after local approval. This confirms input delivery only, not the target application's response or resulting state.",
             }
 
+        if kind == "screen_observe":
+            return {
+                "verified": True,
+                "method": "windows_visible_child_control_enumeration",
+                "detail": "Accessible UI labels were captured from the approved foreground window. This is not a screenshot or OCR and may omit canvas-rendered or inaccessible content.",
+            }
+
         if kind == "files_list":
             try:
                 from desktop.file_access import FileAccessError, list_known_folder
