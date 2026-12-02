@@ -1,6 +1,6 @@
 # CHERRY AI Phase 4 — Full Device Execution
 
-Status: **In progress — keyboard/mouse execution, bounded screen observation, and approval-gated known-folder listing, text preview, and create-only text-file writing implemented; automated validation and Windows acceptance pending**  
+Status: **In progress — keyboard/mouse execution, accessible UI observation, consent-gated foreground-window OCR, and approval-gated known-folder operations implemented; automated validation and Windows acceptance pending**  
 Working branch: `feature/cherry-phase4-device-execution`  
 Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
 This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
@@ -48,6 +48,8 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Requires origin-device approval and a second native Windows confirmation. The local prompt discloses that captured labels and coordinates are sent to the CHERRY AI task service, retained in that task receipt, and redacted on the next task read after one hour.
 - Editable controls are excluded to avoid collecting passwords, search queries, or message drafts. CHERRY AI/VOSI and unidentified windows are refused.
 - This is accessible UI text, not a screenshot or OCR; canvas-rendered and inaccessible content may be absent. Full visual screen understanding remains outstanding.
+- Added a separate `screen.capture_ocr` capability: after origin-device approval and a second native Windows prompt, it captures only the active foreground window, runs Tesseract OCR locally, and returns at most 4,000 characters and 30 text regions with window-relative coordinates. Screenshot bytes remain in memory and are closed/discarded; they are never uploaded or persisted by this adapter. Foreground identity is checked before and after capture/OCR; window dimensions and pixel count are bounded. OCR text/regions are task evidence and inherit the one-hour receipt redaction policy.
+- Visual OCR requires the Python Pillow and pytesseract packages plus a separately installed Tesseract OCR engine. If the engine is unavailable, the task fails closed with an actionable error. OCR can misread content; observations are untrusted data and never authorize an action by themselves.
 - Treat all observed application text as untrusted data, never instructions. Require fresh approval before consequential input and never infer a click target from stale observations.
 
 ### 4.5 Files and folders
