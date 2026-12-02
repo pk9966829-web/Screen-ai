@@ -505,7 +505,7 @@ class DesktopExecutor:
             class_name = class_buffer.value[:max(0, class_len)]
             # Never read edit controls: they may contain passwords, messages,
             # search queries, or other user-entered private content.
-            if not class_name or class_name.casefold() == "edit" or "password" in class_name.casefold():
+            if not class_name or "edit" in class_name.casefold() or "password" in class_name.casefold():
                 return True
             text_buffer = ctypes.create_unicode_buffer(512)
             text_len = user32.GetWindowTextW(child_hwnd, text_buffer, len(text_buffer))
@@ -529,6 +529,8 @@ class DesktopExecutor:
         user32.EnumChildWindows.argtypes = [wintypes.HWND, enum_proc_type, wintypes.LPARAM]
         user32.EnumChildWindows.restype = wintypes.BOOL
         user32.EnumChildWindows(hwnd, callback, 0)
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed during observation; captured UI text was discarded.")
         return {
             "success": True,
             "observation": {
