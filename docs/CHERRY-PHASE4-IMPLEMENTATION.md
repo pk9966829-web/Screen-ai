@@ -1,6 +1,6 @@
 # CHERRY AI Phase 4 — Full Device Execution
 
-Status: **In progress — keyboard/mouse execution, accessible UI observation, consent-gated foreground-window OCR, and approval-gated known-folder operations implemented; automated validation and Windows acceptance pending**  
+Status: **In progress — keyboard/mouse execution, accessible UI observation, consent-gated OCR, Windows UI Automation element discovery/clicking, and approval-gated known-folder operations implemented; automated validation and Windows acceptance pending**  
 Working branch: `feature/cherry-phase4-device-execution`  
 Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
 This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
