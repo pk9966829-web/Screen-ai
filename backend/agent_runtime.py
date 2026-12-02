@@ -385,8 +385,8 @@ class AgentRuntime:
                 if parsed_expiry.tzinfo is None:
                     raise ValueError("timezone required")
                 parsed_expiry = parsed_expiry.astimezone(timezone.utc)
-                if parsed_expiry <= datetime.now(timezone.utc):
-                    raise ValueError("expiry must be in the future")
+                if parsed_expiry <= datetime.now(timezone.utc) or (schedule_datetime and parsed_expiry <= expiry_base):
+                    raise ValueError("expiry must be in the future and after the scheduled start")
                 if default_ttl is not None and parsed_expiry > expiry_base + default_ttl:
                     raise ValueError("approval and sensitive task data may be retained for no more than their short expiry window")
                 expires_at = parsed_expiry.isoformat()
