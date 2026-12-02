@@ -53,7 +53,7 @@ def parse_ocr_data(
     return " ".join(words)[:max_chars], regions
 
 
-def capture_foreground_ocr() -> dict[str, Any]:
+def capture_foreground_ocr(app_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return bounded local OCR for the active window; never persist the screenshot."""
     if os.name != "nt":
         raise ScreenVisionError("Visual screen capture is available only on Windows.")
@@ -131,10 +131,20 @@ def capture_foreground_ocr() -> dict[str, Any]:
     if width < 80 or height < 60 or width > 7680 or height > 4320 or width * height > 20_000_000:
         raise ScreenVisionError("Foreground window dimensions exceed safe capture bounds.")
 
+    metadata_disclosure = ""
+    if isinstance(app_metadata, dict) and app_metadata.get("application_name"):
+        if str(app_metadata.get("window_title") or "") != title:
+            raise ScreenVisionError("Foreground application changed before OCR consent; capture cancelled.")
+        metadata_disclosure = (
+            f' The app executable name "{str(app_metadata["application_name"])[:128]}" and window bounds '
+            "are also included in the returned task context."
+        )
     prompt = (
         f'Capture "{title}" temporarily for local OCR? The screenshot is passed to the local OCR engine through stdin and is discarded. '
-        "The app executable name, window title and bounds, plus up to 4,000 OCR characters and 30 text regions, "
-        "are sent to CHERRY AI and retained in this task receipt for up to one hour. Do not continue if sensitive information is visible."
+        "Up to 4,000 OCR characters and 30 text regions are sent to CHERRY AI and retained "
+        "in this task receipt for up to one hour."
+        + metadata_disclosure
+        + " Do not continue if sensitive information is visible."
     )
     flags = 0x00000004 | 0x00000030 | 0x00040000
     if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI visual screen understanding", flags) != 6:
