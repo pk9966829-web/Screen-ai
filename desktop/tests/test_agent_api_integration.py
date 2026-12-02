@@ -357,6 +357,26 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             create_file_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == create_file_task["task_id"] for item in create_file_available.json()["tasks"])
 
+            invalid_create_file = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Try to overwrite a hidden environment file",
+                    "steps": [{
+                        "step_id": "step-create-hidden",
+                        "title": "Unsafe hidden file creation",
+                        "capability": "device.files.create_text",
+                        "target_platform": "desktop",
+                        "arguments": {
+                            "root": "documents",
+                            "relative_path": ".env",
+                            "content": "API_KEY=not-a-real-key",
+                        },
+                    }],
+                },
+            )
+            assert invalid_create_file.status_code == 422
+
             invalid_preview = client.post(
                 "/agent/tasks/request",
                 headers=phone_headers,
