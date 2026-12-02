@@ -378,3 +378,75 @@ def test_execute_step_never_dispatches_after_stop_request(monkeypatch):
     assert outcome["success"] is False
     assert outcome["verified"] is False
     assert "stop was requested" in outcome["error"]
+
+
+
+def test_keyboard_capabilities_are_advertised_only_with_bounded_contract():
+    assert "device.keyboard.shortcut" in SUPPORTED_CAPABILITIES
+    assert "device.keyboard.type_text" in SUPPORTED_CAPABILITIES
+    executor, _, _ = make_executor()
+    command, spec = executor._build_command({
+        "capability": "device.keyboard.shortcut",
+        "arguments": {"shortcut": "CTRL+SHIFT+T"},
+    })
+    assert command == "approved shortcut CTRL+SHIFT+T"
+    assert spec["kind"] == "keyboard_shortcut"
+
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.keyboard.shortcut",
+            "arguments": {"shortcut": "ALT+F4"},
+        })
+
+
+def test_keyboard_text_rejects_control_characters_and_oversized_input():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.keyboard.type_text",
+            "arguments": {"text": "hello\\nworld"},
+        })
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.keyboard.type_text",
+            "arguments": {"text": "x" * 501},
+        })
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.keyboard.type_text",
+            "arguments": {"text": "😀" * 501},
+        })
+
+
+def test_keyboard_execution_uses_local_approval_bridge_not_command_router(monkeypatch):
+    executor, _, _ = make_executor()
+    called = []
+    monkeypatch.setattr(
+        executor, "_dispatch_approved_keyboard",
+        lambda kind, value: called.append((kind, value)) or {
+            "accepted_events": 4,
+            "target_window": "Notepad",
+            "method": "test-native-approval",
+        },
+    )
+    monkeypatch.setattr(
+        "desktop.executor.route_local_command",
+        lambda _command: pytest.fail("Keyboard input must not pass through the command router."),
+    )
+
+    outcome = executor.execute_step({
+        "capability": "device.keyboard.shortcut",
+        "arguments": {"shortcut": "CTRL+S"},
+    })
+
+    assert called == [("shortcut", "CTRL+S")]
+    assert outcome["success"] is True
+    assert outcome["verified"] is True
+    assert outcome["receipt"]["verification"]["method"] == "windows_sendinput_delivery_acknowledgement"
+    assert "not the target application's processing or saving" in outcome["receipt"]["verification"]["detail"]
+
+
+def test_keyboard_native_dispatch_rejects_non_windows_without_sending():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability, match="only on Windows"):
+        executor._dispatch_approved_keyboard("shortcut", "CTRL+S")
