@@ -123,6 +123,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": True, "reversible": True,
         "description": "Perform one explicitly approved click inside the current foreground window.",
     },
+    "device.files.preview": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Preview up to 4,000 characters from an approved UTF-8 TXT, Markdown, CSV, or LOG file in a known user folder.",
+    },
     "device.files.list": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
