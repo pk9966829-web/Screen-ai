@@ -727,3 +727,19 @@ def test_mouse_receipt_reports_delivery_only_not_application_outcome():
     assert receipt["verified"] is True
     assert receipt["method"] == "windows_mouse_event_delivery_acknowledgement"
     assert "not the target application's response" in receipt["detail"]
+
+
+def test_visual_screen_capture_ocr_is_registered_and_has_no_model_supplied_arguments():
+    executor, _, _ = make_executor()
+    assert "screen.capture_ocr" in SUPPORTED_CAPABILITIES
+    command, specification = executor._build_command({
+        "capability": "screen.capture_ocr",
+        "arguments": {},
+    })
+    assert "local OCR" in command
+    assert specification == {"kind": "screen_capture_ocr"}
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "screen.capture_ocr",
+            "arguments": {"window_title": "another app"},
+        })
