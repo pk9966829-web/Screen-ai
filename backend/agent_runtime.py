@@ -564,6 +564,7 @@ class AgentRuntime:
     ) -> dict[str, Any]:
         if not isinstance(receipt or {}, dict) or len(json.dumps(receipt or {}, ensure_ascii=False)) > 10000:
             raise AgentRuntimeError("Execution receipt must be an object under 10 KB.")
+        self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             step = db.execute(
@@ -577,8 +578,8 @@ class AgentRuntime:
             task_row = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task_row:
                 raise AgentRuntimeError("Task not found.")
-            if task_row["state"] == "cancelled":
-                raise AgentRuntimeError("Cancelled tasks cannot accept execution results.")
+            if task_row["state"] in {"cancelled", "failed", "completed"}:
+                raise AgentRuntimeError("Terminal tasks cannot accept execution results.")
             completed = bool(success and verified and receipt)
             should_retry = bool(
                 not completed
@@ -695,6 +696,12 @@ class AgentRuntime:
                 """UPDATE agent_steps SET state = 'skipped', finished_at = ?,
                    error = 'Task expired before this step could start.'
                    WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')""",
+                (now, task_id),
+            )
+            db.execute(
+                """UPDATE agent_steps SET state = 'failed', finished_at = ?,
+                   error = 'Task expired while execution was in progress; the late result will be discarded.'
+                   WHERE task_id = ? AND state = 'running'""",
                 (now, task_id),
             )
             db.commit()
