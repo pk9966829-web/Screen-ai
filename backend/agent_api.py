@@ -119,15 +119,19 @@ def plan_nl_task(request_body: dict, authorization: str | None = Header(default=
     """Create a task from a natural‑language request.
     Expected JSON payload: {"request": "Open Chrome and then Notepad"}
     """
-    _authorize(authorization)
+    device = _authorize_device(authorization)
+    if "agent.task.request" not in device.get("capabilities", []):
+        raise HTTPException(status_code=403, detail="This paired device is not allowed to create executable tasks.")
     request = request_body.get("request")
     if not isinstance(request, str) or not request.strip():
         raise HTTPException(status_code=422, detail="Missing or empty 'request' field.")
-    # Authenticate the calling device and get its user ID.
-    device = devices.authenticate(_bearer(authorization))
     paired_devices = devices.list_devices(user_id=device.get("user_id"))
     from planner import plan_from_nl
-    result = plan_from_nl(request, runtime, paired_devices, origin_device_id=device.get("device_id"))
+    result = plan_from_nl(
+        request, runtime, paired_devices,
+        origin_device_id=device.get("device_id"),
+        user_id=device.get("user_id"),
+    )
     if result.error:
         raise HTTPException(status_code=422, detail=result.error)
     # ``result.task`` is the durable task dict expected by the client API
