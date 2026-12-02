@@ -377,6 +377,10 @@ class AgentRuntime:
                 parsed_expiry = parsed_expiry.astimezone(timezone.utc)
                 if parsed_expiry <= datetime.now(timezone.utc):
                     raise ValueError("expiry must be in the future")
+                if any(step["capability"] in SENSITIVE_ARGUMENT_CAPABILITIES for step in normalized):
+                    expiry_base = schedule_datetime or datetime.now(timezone.utc)
+                    if parsed_expiry > expiry_base + SENSITIVE_RECEIPT_TTL:
+                        raise ValueError("sensitive task content may be retained for no more than one hour")
                 expires_at = parsed_expiry.isoformat()
             except (TypeError, ValueError) as exc:
                 raise AgentRuntimeError("expires_at must be a future ISO-8601 timestamp with a timezone.") from exc
