@@ -148,7 +148,7 @@ def _window_controls(hwnd: int, max_elements: int = MAX_ELEMENTS) -> list[tuple[
     return found
 
 
-def inspect_foreground_elements() -> dict[str, Any]:
+def inspect_foreground_elements(app_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     """List actionable, enabled UIA controls in the approved foreground window."""
     import ctypes
     from ctypes import wintypes
@@ -157,11 +157,21 @@ def inspect_foreground_elements() -> dict[str, Any]:
     user32 = ctypes.windll.user32
     user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
     user32.MessageBoxW.restype = ctypes.c_int
+    metadata_disclosure = ""
+    if isinstance(app_metadata, dict) and app_metadata.get("application_name"):
+        if str(app_metadata.get("window_title") or "") != title:
+            raise UIAutomationError("Foreground application changed before UI inspection consent; inspection cancelled.")
+        metadata_disclosure = (
+            f' The app executable name "{str(app_metadata["application_name"])[:128]}" and window bounds '
+            "are also included in the returned task context."
+        )
     prompt = (
         f'CHERRY AI requests to inspect accessible button/menu/tab controls in "{title}". '
         "Text-entry fields, document contents, and screenshots are excluded. Up to 60 "
-        "The app executable name, window title and bounds, plus up to 60 control labels and positions, "
-        "will be sent to your task service and retained in task evidence for up to one hour. Continue?"
+        "control labels and positions will be sent to your task service and retained "
+        "in task evidence for up to one hour."
+        + metadata_disclosure
+        + " Continue?"
     )
     flags = 0x00000004 | 0x00000030 | 0x00040000
     if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI UI element inspection", flags) != 6:
