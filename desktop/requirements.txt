@@ -3,3 +3,4 @@ keyring>=25,<27
 psutil>=6,<8
 Pillow>=10,<13
 pytesseract>=0.3.13,<1
+pywinauto>=0.6.9,<1
