@@ -164,7 +164,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
-                    "capabilities": ["device.keyboard.shortcut"],
+                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll"],
                 },
             )
             assert desktop_complete.status_code == 200
@@ -179,6 +179,38 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 and item["step_id"] == "step-save"
                 for item in available_after_approval.json()["tasks"]
             )
+
+            mouse_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Click the requested control",
+                    "steps": [{
+                        "step_id": "step-click",
+                        "title": "Click at the reviewed screen point",
+                        "capability": "device.mouse.click",
+                        "target_platform": "desktop",
+                        "arguments": {"x": 640, "y": 480, "button": "left"},
+                    }],
+                },
+            )
+            assert mouse_task_response.status_code == 200
+            mouse_task = mouse_task_response.json()["task"]
+            assert mouse_task["steps"][0]["state"] == "awaiting_approval"
+            mouse_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            mouse_approval = next(
+                item for item in mouse_approvals.json()["approvals"]
+                if item["task_id"] == mouse_task["task_id"]
+            )
+            mouse_approved = client.post(
+                f"/agent/tasks/{mouse_task['task_id']}/steps/step-click/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": mouse_approval["confirmation_digest"]},
+            )
+            assert mouse_approved.status_code == 200
+            assert mouse_approved.json()["task"]["steps"][0]["state"] == "ready"
+            mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == mouse_task["task_id"] for item in mouse_available.json()["tasks"])
 
     finally:
         agent_api.runtime = original_runtime
