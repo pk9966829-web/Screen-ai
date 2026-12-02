@@ -57,6 +57,7 @@ SUPPORTED_CAPABILITIES = (
     "screen.inspect_elements",
     "screen.inspect_context",
     "device.ui.click_element",
+    "device.ui.click_named_element",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -448,6 +449,15 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("Unified screen context inspection does not accept arguments.")
             return "approved unified OCR and UI Automation screen context", {"kind": "screen_inspect_context"}
+
+        if capability == "device.ui.click_named_element":
+            name = arguments.get("name")
+            control_type = arguments.get("control_type")
+            if (set(arguments) not in ({"name"}, {"name", "control_type"})
+                    or not isinstance(name, str) or not 1 <= len(name.strip()) <= 160
+                    or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})):
+                raise UnsupportedCapability("Named UI click requires an exact visible label and an optional supported control type.")
+            return f"approved exact UI control click ({name.strip()})", {"kind": "ui_click_named_element", "name": name.strip(), "control_type": control_type}
 
         if capability == "device.ui.click_element":
             element_id = arguments.get("element_id")
@@ -1042,6 +1052,13 @@ class DesktopExecutor:
                 "detail": "The selected control was re-identified in the live UI tree and Windows accepted the click. The application's resulting state is not verified.",
             }
 
+        if kind == "ui_click_named_element":
+            return {
+                "verified": True,
+                "method": "windows_uia_exact_unique_label_click",
+                "detail": "Windows delivered a click to the exact, unique, freshly re-identified accessible control. The application's resulting state is not verified.",
+            }
+
         if kind == "files_create_text":
             try:
                 import hashlib
@@ -1199,6 +1216,14 @@ class DesktopExecutor:
                 from desktop.ui_automation import UIAutomationError, click_foreground_element
                 try:
                     local_result = click_foreground_element(specification["element_id"])
+                except UIAutomationError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "ui_click_named_element":
+                from desktop.ui_automation import UIAutomationError, click_foreground_element_by_name
+                try:
+                    local_result = click_foreground_element_by_name(
+                        specification["name"], specification["control_type"]
+                    )
                 except UIAutomationError as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "files_create_text":
