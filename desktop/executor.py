@@ -661,6 +661,12 @@ class DesktopExecutor:
             raise UnsupportedCapability("Local Windows user declined mouse input.")
         if user32.GetForegroundWindow() != hwnd:
             raise UnsupportedCapability("Foreground app changed after approval; no mouse input was sent.")
+        approved_rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(approved_rect)) or not (
+            approved_rect.left <= x < approved_rect.right
+            and approved_rect.top <= y < approved_rect.bottom
+        ):
+            raise UnsupportedCapability("The target window moved after approval; the click/scroll was cancelled.")
         if not user32.SetCursorPos(x, y) or user32.GetForegroundWindow() != hwnd:
             raise UnsupportedCapability("Could not safely position the pointer in the approved target.")
         class MOUSEINPUT(ctypes.Structure):
@@ -689,6 +695,12 @@ class DesktopExecutor:
                 0, 0, int(value) & 0xFFFFFFFF, 0x0800, 0, None
             )))]
         input_array = INPUT * len(events)
+        final_rect = wintypes.RECT()
+        if user32.GetForegroundWindow() != hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(final_rect)) or not (
+            final_rect.left <= x < final_rect.right
+            and final_rect.top <= y < final_rect.bottom
+        ):
+            raise UnsupportedCapability("Foreground focus or target bounds changed before mouse dispatch.")
         sent = int(user32.SendInput(len(events), input_array(*events), ctypes.sizeof(INPUT)))
         if sent != len(events):
             # If Windows accepted a button-down but not its matching release,
