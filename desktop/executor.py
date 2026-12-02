@@ -54,6 +54,8 @@ SUPPORTED_CAPABILITIES = (
     "device.files.create_text",
     "screen.observe",
     "screen.capture_ocr",
+    "screen.inspect_elements",
+    "device.ui.click_element",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -420,6 +422,17 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("Visual screen capture does not accept arguments.")
             return "approved active-window screenshot and local OCR", {"kind": "screen_capture_ocr"}
+
+        if capability == "screen.inspect_elements":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("UI element inspection does not accept arguments.")
+            return "approved Windows UI Automation element inspection", {"kind": "screen_inspect_elements"}
+
+        if capability == "device.ui.click_element":
+            element_id = arguments.get("element_id")
+            if set(arguments) != {"element_id"} or not isinstance(element_id, str) or len(element_id) != 20 or any(char not in "0123456789abcdef" for char in element_id):
+                raise UnsupportedCapability("A fresh 20-character UI element ID from screen inspection is required.")
+            return f"approved precise UI element click ({element_id})", {"kind": "ui_click_element", "element_id": element_id}
 
         if capability == "device.files.create_text":
             root = arguments.get("root")
@@ -987,6 +1000,20 @@ class DesktopExecutor:
                 "detail": "OCR text was extracted locally from the approved foreground window. The screenshot was discarded; OCR accuracy and application state are not independently verified.",
             }
 
+        if kind == "screen_inspect_elements":
+            return {
+                "verified": True,
+                "method": "windows_uia_control_enumeration",
+                "detail": "Enabled actionable controls were enumerated from the approved foreground window. Controls may be missing when the application does not expose Windows UI Automation metadata.",
+            }
+
+        if kind == "ui_click_element":
+            return {
+                "verified": True,
+                "method": "windows_uia_click_delivery",
+                "detail": "The selected control was re-identified in the live UI tree and Windows accepted the click. The application's resulting state is not verified.",
+            }
+
         if kind == "files_create_text":
             try:
                 import hashlib
@@ -1127,6 +1154,18 @@ class DesktopExecutor:
                 try:
                     local_result = capture_foreground_ocr()
                 except ScreenVisionError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_inspect_elements":
+                from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
+                try:
+                    local_result = inspect_foreground_elements()
+                except UIAutomationError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "ui_click_element":
+                from desktop.ui_automation import UIAutomationError, click_foreground_element
+                try:
+                    local_result = click_foreground_element(specification["element_id"])
+                except UIAutomationError as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "files_create_text":
                 local_result = self._dispatch_approved_file_create(
