@@ -152,4 +152,5 @@ def test_generic_ui_element_click_is_high_risk_and_approval_gated():
     assert details["risk"] == "high"
     assert details["requires_permission"] is True
     assert details["requires_approval"] is True
+    assert details["reversible"] is False
     assert details["platforms"] == ["desktop"]
