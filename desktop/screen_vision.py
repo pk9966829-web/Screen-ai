@@ -82,12 +82,18 @@ def capture_foreground_ocr() -> dict[str, Any]:
     user32.GetWindowTextW.restype = ctypes.c_int
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.GetWindowRect.restype = wintypes.BOOL
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
     user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
     user32.MessageBoxW.restype = ctypes.c_int
 
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         raise ScreenVisionError("No foreground application is available.")
+    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        raise ScreenVisionError("The foreground window is hidden or minimized; restore it before screen capture.")
     title_buffer = ctypes.create_unicode_buffer(512)
     title_length = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
     title = title_buffer.value[:max(0, title_length)].strip()
