@@ -247,7 +247,7 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Choose a supported known folder and a short relative path.")
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
-            if candidate.is_absolute() or ".." in candidate.parts:
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts:
                 raise HTTPException(status_code=422, detail="Absolute paths and parent-folder traversal are not allowed.")
         elif capability in {"device.mouse.click", "device.mouse.scroll", "device.files.list"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
