@@ -417,12 +417,13 @@ class DesktopExecutor:
         if capability == "device.files.preview":
             root = arguments.get("root")
             relative_path = arguments.get("relative_path")
-            if root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+            if set(arguments) != {"root", "relative_path"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
                 raise UnsupportedCapability("Choose a supported known folder and one short relative file path.")
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
-            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith("."):
-                raise UnsupportedCapability("Only relative TXT, Markdown, CSV, or LOG files can be previewed.")
+            blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+                raise UnsupportedCapability("Only non-sensitive relative TXT, Markdown, CSV, or LOG files can be previewed.")
             return f"approved preview of {root}/{relative_path}", {
                 "kind": "files_preview", "root": root, "relative_path": relative_path,
             }
