@@ -286,8 +286,11 @@ def test_remote_http_backend_url_is_rejected():
 def test_browser_and_power_capabilities_are_not_over_advertised():
     assert "device.app.launch" in SUPPORTED_CAPABILITIES
     assert "device.browser.open_url" in SUPPORTED_CAPABILITIES
+    assert "device.keyboard.shortcut" in SUPPORTED_CAPABILITIES
+    assert "device.keyboard.type_text" in SUPPORTED_CAPABILITIES
+    assert "device.mouse.click" in SUPPORTED_CAPABILITIES
+    assert "device.mouse.scroll" in SUPPORTED_CAPABILITIES
     assert "device.pc.shutdown" not in SUPPORTED_CAPABILITIES
-    assert "device.keyboard.type_text" not in SUPPORTED_CAPABILITIES
     assert "device.timer.create" not in SUPPORTED_CAPABILITIES
 
 
