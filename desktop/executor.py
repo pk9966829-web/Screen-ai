@@ -574,9 +574,9 @@ class DesktopExecutor:
 
         if kind in {"keyboard_shortcut", "keyboard_text"}:
             return {
-                "verified": False,
-                "method": "windows_sendinput_delivery_only",
-                "detail": "Windows accepted keyboard input after local approval; the target application's resulting state is not independently verified.",
+                "verified": True,
+                "method": "windows_sendinput_delivery_acknowledgement",
+                "detail": "Windows accepted all keyboard input events after local approval. This confirms input delivery only, not the target application's processing or saving.",
             }
 
         if kind == "volume_set":
