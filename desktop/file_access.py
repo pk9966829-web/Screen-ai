@@ -14,7 +14,7 @@ KNOWN_FOLDERS = {
     "documents": "Documents",
     "downloads": "Downloads",
 }
-MAX_ENTRIES = 100
+MAX_ENTRIES = 30
 
 
 class FileAccessError(ValueError):
@@ -70,7 +70,7 @@ def list_known_folder(root: str, relative_path: str = ".") -> dict[str, Any]:
             else:
                 kind = "other"
                 size = None
-            entries.append({"name": item.name[:255], "kind": kind, "size_bytes": size})
+            entries.append({"name": item.name[:180], "kind": kind, "size_bytes": size})
         except OSError:
             entries.append({"name": item.name[:255], "kind": "unavailable", "size_bytes": None})
 
