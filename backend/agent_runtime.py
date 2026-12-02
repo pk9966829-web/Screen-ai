@@ -123,6 +123,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": True, "reversible": True,
         "description": "Perform one explicitly approved click inside the current foreground window.",
     },
+    "device.files.list": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "List names and basic metadata in an explicitly approved Desktop, Documents, or Downloads folder.",
+    },
     "device.mouse.scroll": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
