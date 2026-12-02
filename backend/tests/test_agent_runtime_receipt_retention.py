@@ -131,3 +131,76 @@ def test_sensitive_task_arguments_cannot_be_retained_beyond_one_hour(tmp_path):
                 },
             }],
         )
+
+
+def _approval_task(runtime: AgentRuntime):
+    return runtime.create_task(
+        goal="Click the approved control",
+        owner_user_id="user-1",
+        origin_device_id="phone-1",
+        steps=[{
+            "step_id": "step-click",
+            "title": "Click the selected control",
+            "capability": "device.mouse.click",
+            "target_platform": "desktop",
+            "arguments": {"x": 100, "y": 100, "button": "left"},
+        }],
+    )
+
+
+def test_approval_tasks_receive_a_default_fifteen_minute_expiry(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    task = _approval_task(runtime)
+    expiry = datetime.fromisoformat(task["expires_at"])
+    remaining = expiry - datetime.now(timezone.utc)
+    assert timedelta(minutes=14, seconds=50) < remaining <= timedelta(minutes=15)
+
+
+def test_approval_task_expiry_cannot_be_extended(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    with pytest.raises(AgentRuntimeError, match="expires_at"):
+        runtime.create_task(
+            goal="Click the approved control",
+            owner_user_id="user-1",
+            origin_device_id="phone-1",
+            expires_at=(datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat(),
+            steps=[{
+                "step_id": "step-click",
+                "title": "Click the selected control",
+                "capability": "device.mouse.click",
+                "target_platform": "desktop",
+                "arguments": {"x": 100, "y": 100, "button": "left"},
+            }],
+        )
+
+
+def test_expired_approval_task_is_failed_and_pending_steps_invalidated(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    task = _approval_task(runtime)
+    with runtime._connect() as db:
+        db.execute(
+            "UPDATE agent_tasks SET expires_at = ? WHERE task_id = ?",
+            ("2000-01-01T00:00:00+00:00", task["task_id"]),
+        )
+
+    expired = runtime.get_task(task["task_id"])
+    assert expired["state"] == "failed"
+    assert expired["steps"][0]["state"] == "skipped"
+    assert expired["steps"][0]["error"] == "Task expired before this step could start."
+
+
+def test_expired_approval_cannot_be_approved_or_rejected(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    for action in ("approve", "reject"):
+        task = _approval_task(runtime)
+        with runtime._connect() as db:
+            db.execute(
+                "UPDATE agent_tasks SET expires_at = ? WHERE task_id = ?",
+                ("2000-01-01T00:00:00+00:00", task["task_id"]),
+            )
+        method = runtime.approve_step if action == "approve" else runtime.reject_step
+        with pytest.raises(AgentRuntimeError, match="expired"):
+            method(task["task_id"], "step-click")
+        current = runtime.get_task(task["task_id"])
+        assert current["state"] == "failed"
+        assert current["steps"][0]["state"] == "skipped"
