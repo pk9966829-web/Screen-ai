@@ -167,7 +167,6 @@ def inspect_foreground_elements() -> dict[str, Any]:
         "success": True,
         "observation": {
             "window_title": title[:200],
-            "window_handle": hwnd,
             "element_count": len(controls),
             "truncated": len(controls) >= MAX_ELEMENTS,
             "elements": [item[1] for item in controls],
