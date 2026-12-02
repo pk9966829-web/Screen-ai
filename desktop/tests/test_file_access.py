@@ -92,3 +92,33 @@ def test_preview_rejects_oversized_and_nul_containing_files(tmp_path, monkeypatc
     for name in ("large.txt", "binary.txt"):
         with pytest.raises(FileAccessError):
             preview_known_file("documents", name)
+
+from desktop.file_access import create_known_text_file
+
+
+def test_create_known_text_file_is_create_only_and_returns_hash_metadata(tmp_path, monkeypatch):
+    _make_roots(tmp_path, monkeypatch)
+    result = create_known_text_file("documents", "notes.md", "# Project notes\\nHello")
+    target = tmp_path / "Documents" / "notes.md"
+
+    assert target.read_text(encoding="utf-8") == "# Project notes\\nHello"
+    assert result["created"] is True
+    assert result["size_bytes"] == len("# Project notes\\nHello".encode("utf-8"))
+    assert len(result["sha256"]) == 64
+    with pytest.raises(FileAccessError, match="already exists"):
+        create_known_text_file("documents", "notes.md", "overwrite attempt")
+
+
+def test_create_known_text_file_rejects_unsafe_destinations_and_content(tmp_path, monkeypatch):
+    _make_roots(tmp_path, monkeypatch)
+    for path, content in (
+        ("../outside.md", "hello"),
+        ("C:outside.md", "hello"),
+        (".hidden.md", "hello"),
+        ("api_token.md", "hello"),
+        ("notes.pdf", "hello"),
+        ("new.md", "x" * 4001),
+        ("new.txt", "bad\\x00content"),
+    ):
+        with pytest.raises(FileAccessError):
+            create_known_text_file("documents", path, content)
