@@ -11,6 +11,7 @@ SAFE_CLICK_TYPES = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "R
 BLOCKED_TYPES = {"Edit", "Document", "Password", "Text", "Pane", "Window", "Custom"}
 MAX_ELEMENTS = 60
 MAX_UNIQUE_SCAN_ELEMENTS = 5000
+MAX_UIA_SCAN_NODES = 10000
 BLOCKED_LABEL_PATTERN = re.compile(
     r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|"
     r"share|invite|grant|revoke|sign\s*out|log\s*out|shutdown|restart|format|"
@@ -124,7 +125,11 @@ def _window_controls(hwnd: int, max_elements: int = MAX_ELEMENTS) -> list[tuple[
     except Exception as exc:
         raise UIAutomationError(f"Windows UI Automation could not inspect this app: {type(exc).__name__}.") from exc
     found: list[tuple[Any, dict[str, Any]]] = []
+    scanned = 0
     for wrapper in descendants:
+        scanned += 1
+        if scanned > MAX_UIA_SCAN_NODES:
+            raise UIAutomationError("The UI tree exceeds the safe scan-node limit; refusing to infer a target.")
         snapshot = _control_snapshot(wrapper, hwnd)
         if not snapshot:
             continue
