@@ -771,3 +771,30 @@ def test_ui_automation_capabilities_require_fresh_opaque_element_ids():
                 "capability": "device.ui.click_element",
                 "arguments": {"element_id": invalid},
             })
+
+
+def test_capability_sync_refreshes_existing_paired_device_without_repair():
+    executor, session, _ = make_executor([
+        FakeResponse(200, {"success": True, "device": {
+            "device_id": "device-123",
+            "platform": "desktop",
+            "capabilities": list(SUPPORTED_CAPABILITIES),
+        }}),
+    ])
+    result = executor.sync_capabilities_once()
+    assert result["device_id"] == "device-123"
+    assert set(result["capabilities"]) == set(SUPPORTED_CAPABILITIES)
+    assert session.calls[0]["method"] == "PUT"
+    assert session.calls[0]["url"].endswith("/agent/devices/device-123/capabilities")
+    assert session.calls[0]["json"] == {"capabilities": list(SUPPORTED_CAPABILITIES)}
+    assert session.calls[0]["headers"]["Authorization"] == "Bearer device-secret"
+
+
+def test_capability_sync_rejects_backend_mismatch():
+    executor, _, _ = make_executor([
+        FakeResponse(200, {"success": True, "device": {
+            "device_id": "device-123", "platform": "desktop", "capabilities": ["screen.observe"],
+        }}),
+    ])
+    with pytest.raises(Exception, match="did not confirm"):
+        executor.sync_capabilities_once()
