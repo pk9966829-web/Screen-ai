@@ -49,6 +49,7 @@ SUPPORTED_CAPABILITIES = (
     "device.keyboard.type_text",
     "device.mouse.click",
     "device.mouse.scroll",
+    "device.files.list",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -406,6 +407,19 @@ class DesktopExecutor:
                 )
             return commands[action], {"kind": "volume_action", "action": action}
 
+        if capability == "device.files.list":
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path", ".")
+            if root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or len(relative_path) > 512:
+                raise UnsupportedCapability("Choose a supported known folder and a short relative path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            if candidate.is_absolute() or ".." in candidate.parts:
+                raise UnsupportedCapability("Absolute paths and parent-folder traversal are not allowed.")
+            return f"approved list of {root}\\{relative_path}", {
+                "kind": "files_list", "root": root, "relative_path": relative_path,
+            }
+
         if capability == "device.mouse.click":
             x, y = arguments.get("x"), arguments.get("y")
             button = arguments.get("button", "left")
@@ -425,6 +439,36 @@ class DesktopExecutor:
             return f"approved scroll {delta} at ({x}, {y})", {"kind": "mouse_scroll", "x": x, "y": y, "delta": delta}
 
         raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
+
+    @staticmethod
+    def _dispatch_approved_file_list(root: str, relative_path: str) -> dict[str, Any]:
+        """List one approved known folder after a native Windows confirmation."""
+        if os.name != "nt":
+            raise UnsupportedCapability("Known-folder access is available only on Windows.")
+        from desktop.file_access import FileAccessError, list_known_folder, resolve_known_folder
+        try:
+            target = resolve_known_folder(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, ctypes.c_wchar_p, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        display_path = str(target)
+        prompt = (
+            f"CHERRY AI requests permission to list names and basic metadata in:\\n{display_path}"
+            "\\n\\nNo file contents will be opened or uploaded. Continue?"
+        )
+        if user32.MessageBoxW(None, prompt, "Approve CHERRY AI folder listing",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined folder listing.")
+        try:
+            listing = list_known_folder(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        listing["target_folder"] = display_path
+        listing["method"] = "known_folder_listing_after_native_local_approval"
+        return {"success": True, "listing": listing}
 
     @staticmethod
     def _dispatch_approved_mouse(kind: str, x: int, y: int, value: int | str) -> dict[str, Any]:
@@ -783,6 +827,10 @@ class DesktopExecutor:
                 local_result = self._dispatch_approved_keyboard("shortcut", specification["shortcut"])
             elif specification.get("kind") == "keyboard_text":
                 local_result = self._dispatch_approved_keyboard("text", specification["text"])
+            elif specification.get("kind") == "files_list":
+                local_result = self._dispatch_approved_file_list(
+                    specification["root"], specification["relative_path"]
+                )
             elif specification.get("kind") == "mouse_click":
                 local_result = self._dispatch_approved_mouse("click", specification["x"], specification["y"], specification["button"])
             elif specification.get("kind") == "mouse_scroll":
