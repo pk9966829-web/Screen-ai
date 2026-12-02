@@ -153,11 +153,15 @@ def _read_foreground_window_metadata() -> dict[str, Any]:
 
 
 def capture_screen_context() -> dict[str, Any]:
-    """Capture separately consented OCR and UIA observations for the active window."""
+    """Capture separately consented OCR and UIA observations for one stable foreground window."""
     from desktop.screen_vision import ScreenVisionError, capture_foreground_ocr
     from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
 
     initial_window = _read_foreground_window_metadata()
+    ocr_before = _read_foreground_window_metadata()
+    if ocr_before["window_identity"] != initial_window["window_identity"]:
+        raise ScreenContextError("Foreground application changed before OCR; screen inspection cancelled.")
+
     ocr_result: dict[str, Any] | None = None
     ui_result: dict[str, Any] | None = None
     ocr_error: str | None = None
@@ -173,16 +177,39 @@ def capture_screen_context() -> dict[str, Any]:
     except Exception as exc:
         ocr_error = f"Unexpected OCR adapter failure: {type(exc).__name__}"
 
-    try:
-        ui_result = inspect_foreground_elements()
-        ui_time = _utc_now()
-    except UIAutomationError as exc:
-        ui_error = str(exc)[:300]
-    except Exception as exc:
-        ui_error = f"Unexpected UI Automation adapter failure: {type(exc).__name__}"
+    ocr_after = _read_foreground_window_metadata()
+    identity_consistent = (
+        ocr_before["window_identity"] == ocr_after["window_identity"]
+        == initial_window["window_identity"]
+    )
+
+    if not identity_consistent:
+        ui_error = "Foreground application changed during OCR; UI Automation capture was skipped."
+    else:
+        ui_before = _read_foreground_window_metadata()
+        if ui_before["window_identity"] != initial_window["window_identity"]:
+            identity_consistent = False
+            ui_error = "Foreground application changed between screen sources; UI Automation capture was skipped."
+        else:
+            try:
+                ui_result = inspect_foreground_elements()
+                ui_time = _utc_now()
+            except UIAutomationError as exc:
+                ui_error = str(exc)[:300]
+            except Exception as exc:
+                ui_error = f"Unexpected UI Automation adapter failure: {type(exc).__name__}"
+            ui_after = _read_foreground_window_metadata()
+            identity_consistent = (
+                identity_consistent
+                and ui_before["window_identity"] == ui_after["window_identity"]
+                == initial_window["window_identity"]
+            )
 
     final_window = _read_foreground_window_metadata()
-    identity_consistent = initial_window["window_identity"] == final_window["window_identity"]
+    identity_consistent = (
+        identity_consistent
+        and final_window["window_identity"] == initial_window["window_identity"]
+    )
     if not ocr_result and not ui_result:
         raise ScreenContextError(
             "Screen context could not be collected. OCR: "
