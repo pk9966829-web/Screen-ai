@@ -441,6 +441,15 @@ class DesktopExecutor:
             _fields_ = [("type", wintypes.DWORD), ("u", INPUTUNION)]
 
         user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
         hwnd = user32.GetForegroundWindow()
         if not hwnd:
             raise UnsupportedCapability("No foreground application is available.")
@@ -455,8 +464,8 @@ class DesktopExecutor:
             caption = "Approve CHERRY AI keyboard shortcut"
         else:
             preview = text_value if len(text_value) <= 300 else text_value[:297] + "..."
-            prompt = (f'CHERRY AI requests typing this plain text into "{title}":\\n\\n{preview}'
-                      "\\n\\nNo Enter, Tab, or shortcuts will be sent. Continue?")
+            prompt = (f'CHERRY AI requests typing this plain text into "{title}":\n\n{preview}'
+                      "\n\nNo Enter, Tab, or shortcuts will be sent. Continue?")
             caption = "Approve CHERRY AI text entry"
         decision = user32.MessageBoxW(hwnd, prompt, caption, 0x00000004 | 0x00000030 | 0x00040000)
         if decision != 6:
@@ -487,7 +496,19 @@ class DesktopExecutor:
         array_type = INPUT * len(events)
         sent = user32.SendInput(len(events), array_type(*events), ctypes.sizeof(INPUT))
         if sent != len(events):
-            raise ExecutorError(f"Windows accepted only {sent} of {len(events)} keyboard events; input may be incomplete.")
+            # Release any keys that may have been accepted before SendInput failed.
+            cleanup = []
+            if kind == "shortcut":
+                for vk in reversed((list(keys[:-1]) + [keys[-1]])):
+                    cleanup.append(INPUT(type=1, u=INPUTUNION(ki=KEYBDINPUT(vk, 0, 0x0002, 0, None))))
+            else:
+                for index in range(0, len(encoded), 2):
+                    unit = int.from_bytes(encoded[index:index + 2], "little")
+                    cleanup.append(INPUT(type=1, u=INPUTUNION(ki=KEYBDINPUT(0, unit, 0x0004 | 0x0002, 0, None))))
+            if cleanup:
+                cleanup_type = INPUT * len(cleanup)
+                user32.SendInput(len(cleanup), cleanup_type(*cleanup), ctypes.sizeof(INPUT))
+            raise ExecutorError(f"Windows accepted only {sent} of {len(events)} keyboard events; input may be incomplete and key-release cleanup was attempted.")
         return {"success": True, "accepted_events": int(sent), "target_window": title,
                 "method": "SendInput_after_native_local_approval",
                 "application_outcome_verified": False}
