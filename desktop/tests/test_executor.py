@@ -354,3 +354,27 @@ def test_poll_does_not_start_action_if_stop_arrives_during_claim(monkeypatch):
     assert called is False
     # Only the available-task request is sent because claim_step is stubbed.
     assert len(session.calls) == 1
+
+
+
+def test_execute_step_never_dispatches_after_stop_request(monkeypatch):
+    executor, _, _ = make_executor()
+    executor.stop_event.set()
+    called = False
+
+    def forbidden(_command):
+        nonlocal called
+        called = True
+        return {"success": True}
+
+    monkeypatch.setattr("desktop.executor.route_local_command", forbidden)
+
+    outcome = executor.execute_step({
+        "capability": "device.app.launch",
+        "arguments": {"app": "notepad"},
+    })
+
+    assert called is False
+    assert outcome["success"] is False
+    assert outcome["verified"] is False
+    assert "stop was requested" in outcome["error"]
