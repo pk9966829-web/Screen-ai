@@ -10,6 +10,48 @@ class ScreenVisionError(RuntimeError):
     pass
 
 
+def parse_ocr_data(
+    data: dict[str, Any],
+    scale: float = 1.0,
+    max_chars: int = 4000,
+    max_regions: int = 30,
+    min_confidence: float = 35.0,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Normalize Tesseract word boxes, filter low-confidence noise and bound output."""
+    if scale <= 0 or max_chars < 1 or max_regions < 1:
+        raise ValueError("OCR output bounds and scale must be positive.")
+    regions: list[dict[str, Any]] = []
+    words: list[str] = []
+    total = 0
+    texts = data.get("text", [])
+    confidences = data.get("conf", [])
+    for index, raw in enumerate(texts):
+        word = str(raw).strip()[:64]
+        try:
+            confidence = float(confidences[index])
+            x, y, width, height = (
+                int(round(int(data[key][index]) / scale))
+                for key in ("left", "top", "width", "height")
+            )
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        if not word or confidence < min_confidence or total + len(word) > max_chars:
+            continue
+        if width <= 0 or height <= 0:
+            continue
+        regions.append({
+            "text": word,
+            "confidence": round(max(0.0, min(100.0, confidence)), 1),
+            "bounds": {"left": x, "top": y, "right": x + width, "bottom": y + height},
+            "coordinate_space": "window_relative_pixels",
+        })
+        words.append(word)
+        total += len(word) + 1
+        if len(regions) >= max_regions:
+            break
+    return " ".join(words)[:max_chars], regions
+
+
 def capture_foreground_ocr() -> dict[str, Any]:
     """Return bounded local OCR for the active window; never persist the screenshot."""
     if os.name != "nt":
@@ -77,30 +119,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         data = pytesseract.image_to_data(
             processed, output_type=Output.DICT, config="--oem 3 --psm 11"
         )
-        regions: list[dict[str, Any]] = []
-        words: list[str] = []
-        total = 0
-        for index, raw in enumerate(data.get("text", [])):
-            word = str(raw).strip()[:64]
-            try:
-                confidence = float(data["conf"][index])
-            except (KeyError, TypeError, ValueError, IndexError):
-                confidence = 0.0
-            if not word or confidence < 35 or total + len(word) > 4000:
-                continue
-            x, y, w, h = (int(round(int(data[key][index]) / scale)) for key in ("left", "top", "width", "height"))
-            if w <= 0 or h <= 0:
-                continue
-            regions.append({
-                "text": word,
-                "confidence": round(max(0.0, min(100.0, confidence)), 1),
-                "bounds": {"left": x, "top": y, "right": x + w, "bottom": y + h},
-                "coordinate_space": "window_relative_pixels",
-            })
-            words.append(word)
-            total += len(word) + 1
-            if len(regions) >= 30:
-                break
+        text, regions = parse_ocr_data(data, scale=scale, max_chars=4000, max_regions=30, min_confidence=35.0)
         if user32.GetForegroundWindow() != hwnd:
             raise ScreenVisionError("Foreground app changed during OCR; results discarded.")
         return {
@@ -109,7 +128,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
                 "window_title": title[:200],
                 "window_bounds": {"left": left, "top": top, "right": right, "bottom": bottom},
                 "coordinate_space": "window_relative_pixels",
-                "text": " ".join(words)[:4000],
+                "text": text,
                 "regions": regions,
                 "region_count": len(regions),
                 "method": "foreground_window_local_tesseract_ocr",
