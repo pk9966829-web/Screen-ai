@@ -249,7 +249,7 @@ def request_agent_task(
             candidate = PureWindowsPath(relative_path)
             if candidate.is_absolute() or candidate.drive or ".." in candidate.parts:
                 raise HTTPException(status_code=422, detail="Absolute paths and parent-folder traversal are not allowed.")
-        elif capability in {"device.mouse.click", "device.mouse.scroll", "device.files.list"}:
+        elif capability in {"device.mouse.click", "device.mouse.scroll"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="Mouse actions must remain medium-risk, desktop-only, and approval-gated.")
             if not isinstance(arguments, dict):
