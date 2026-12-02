@@ -145,7 +145,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         image_buffer = io.BytesIO()
         processed.save(image_buffer, format="PNG")
         completed = subprocess.run(
-            [tesseract_command, "stdin", "stdout", "tsv", "--oem", "3", "--psm", "11"],
+            [tesseract_command, "stdin", "stdout", "--oem", "3", "--psm", "11", "tsv"],
             input=image_buffer.getvalue(), capture_output=True, timeout=15, check=False,
         )
         image_buffer.close()
