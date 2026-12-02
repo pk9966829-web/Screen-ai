@@ -73,3 +73,33 @@ def test_non_sensitive_execution_receipts_do_not_receive_sensitive_ttl(tmp_path)
             (task["task_id"], "step-1"),
         ).fetchone()
     assert row["receipt_expires_at"] is None
+
+
+def test_sensitive_text_arguments_expire_and_are_redacted(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    task = runtime.create_task(
+        goal="Create project notes",
+        owner_user_id="user-1",
+        origin_device_id="phone-1",
+        steps=[{
+            "step_id": "step-create",
+            "title": "Create approved Markdown file",
+            "capability": "device.files.create_text",
+            "target_platform": "desktop",
+            "arguments": {
+                "root": "documents",
+                "relative_path": "notes.md",
+                "content": "Private draft text",
+            },
+        }],
+    )
+    assert task["expires_at"] is not None
+    assert task["steps"][0]["arguments"]["content"] == "Private draft text"
+    with runtime._connect() as db:
+        db.execute(
+            "UPDATE agent_tasks SET expires_at = ? WHERE task_id = ?",
+            ("2000-01-01T00:00:00+00:00", task["task_id"]),
+        )
+
+    expired = runtime.get_task(task["task_id"])
+    assert expired["steps"][0]["arguments"] == {"evidence_redacted": True}
