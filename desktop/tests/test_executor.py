@@ -514,10 +514,12 @@ def test_file_listing_dispatch_requires_windows():
         executor._dispatch_approved_file_list("documents", ".")
 
 
-def test_file_listing_verification_reports_metadata_only():
+def test_file_listing_verification_reports_metadata_only(monkeypatch):
     executor, _, _ = make_executor()
-    # The verifier is exercised against a missing root in this non-Windows
-    # environment and must fail closed rather than claiming completion.
+    monkeypatch.setattr(
+        "desktop.file_access.list_known_folder",
+        lambda *_args: (_ for _ in ()).throw(OSError("unavailable")),
+    )
     result = executor._verify({
         "kind": "files_list",
         "root": "documents",
