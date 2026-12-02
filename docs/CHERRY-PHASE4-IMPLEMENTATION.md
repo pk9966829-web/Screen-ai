@@ -1,6 +1,6 @@
 # CHERRY AI Phase 4 — Full Device Execution
 
-Status: **In progress — audit and CI repair started**  
+Status: **In progress — desktop keyboard and bounded mouse execution implemented; automated validation pending**  
 Working branch: `feature/cherry-phase4-device-execution`  
 Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
 This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
@@ -36,6 +36,10 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Do not add arbitrary process termination or elevation.
 
 ### 4.3 Keyboard and mouse
+- Implemented bounded keyboard shortcuts/plain text and single mouse clicks/scrolls on the paired Windows executor.
+- Mouse coordinates must be inside the current foreground window; the native Windows prompt shows the exact action and coordinates, and foreground identity is rechecked before dispatch.
+- Mouse/keyboard receipts confirm OS input delivery only, not the resulting application state.
+- Automated tests cover argument bounds and phone-origin approval; Windows interactive acceptance remains outstanding.
 - Add only bounded, explicit capabilities.
 - Require a fresh local confirmation for text entry, shortcuts, click, and scroll.
 - Bind approval to exact foreground window, target, payload, coordinates, and short expiry.
