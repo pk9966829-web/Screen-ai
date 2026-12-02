@@ -133,8 +133,8 @@ def capture_foreground_ocr() -> dict[str, Any]:
 
     prompt = (
         f'Capture "{title}" temporarily for local OCR? The screenshot is passed to the local OCR engine through stdin and is discarded. '
-        "Only up to 4,000 OCR characters and 30 text regions are sent to CHERRY AI and retained "
-        "in this task receipt for up to one hour. Do not continue if sensitive information is visible."
+        "The app executable name, window title and bounds, plus up to 4,000 OCR characters and 30 text regions, "
+        "are sent to CHERRY AI and retained in this task receipt for up to one hour. Do not continue if sensitive information is visible."
     )
     flags = 0x00000004 | 0x00000030 | 0x00040000
     if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI visual screen understanding", flags) != 6:
