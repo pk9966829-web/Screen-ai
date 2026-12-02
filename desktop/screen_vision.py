@@ -109,13 +109,17 @@ def capture_foreground_ocr() -> dict[str, Any]:
         image = ImageGrab.grab(bbox=(left, top, right, bottom), all_screens=True)
         if user32.GetForegroundWindow() != hwnd:
             raise ScreenVisionError("Foreground app changed after capture; screenshot discarded.")
-        processed = ImageOps.autocontrast(ImageOps.grayscale(image))
+        gray = ImageOps.grayscale(image)
+        processed = ImageOps.autocontrast(gray)
+        gray.close()
         scale = 1.5 if image.width * image.height <= 8_000_000 else 1.0
         if scale > 1:
-            processed = processed.resize(
+            enlarged = processed.resize(
                 (int(processed.width * scale), int(processed.height * scale)),
                 Image.Resampling.LANCZOS,
             )
+            processed.close()
+            processed = enlarged
         data = pytesseract.image_to_data(
             processed, output_type=Output.DICT, config="--oem 3 --psm 11"
         )
