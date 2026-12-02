@@ -286,11 +286,16 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
     if capability == "device.ui.click_named_element":
         name = arguments.get("name")
         control_type = arguments.get("control_type")
-        return (
-            set(arguments) in ({"name"}, {"name", "control_type"})
-            and isinstance(name, str) and 1 <= len(name.strip()) <= 160
-            and (control_type is None or control_type in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})
+        if (set(arguments) not in ({"name"}, {"name", "control_type"})
+                or not isinstance(name, str) or not 1 <= len(name.strip()) <= 160
+                or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in name)
+                or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})):
+            return False
+        blocked_label = re.search(
+            r"\\b(delete|remove|purchase|buy|pay|payment|checkout|place\\s+order|submit|send|transfer|publish|post|share|invite|grant|revoke|sign\\s*out|log\\s*out|shutdown|restart|format|reset|install|uninstall|close\\s+account|cancel\\s+subscription)\\b",
+            name, re.IGNORECASE,
         )
+        return blocked_label is None
     if capability == "device.ui.click_element":
         element_id = arguments.get("element_id")
         return (
