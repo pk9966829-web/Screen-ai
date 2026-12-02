@@ -498,7 +498,7 @@ class DesktopExecutor:
         prompt = (
             f'CHERRY AI requests to read up to 30 visible UI labels from "{title}". '
             "Text-entry controls are excluded. The captured labels and coordinates "
-            "will be sent to your CHERRY AI task service and retained in this task receipt. "
+            "will be sent to your CHERRY AI task service, retained in this task receipt, and redacted when task data is next accessed after one hour. "
             "Continue?"
         )
         if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI screen observation",
@@ -578,7 +578,7 @@ class DesktopExecutor:
         user32.MessageBoxW.restype = ctypes.c_int
         prompt = (
             f"CHERRY AI requests to preview up to 4,000 characters from:\\n{target}"
-            "\\n\\nThe preview will be sent to your CHERRY AI task service and retained in this task receipt. Continue?"
+            "\\n\\nThe preview will be sent to your CHERRY AI task service, retained in this task receipt, and redacted when task data is next accessed after one hour. Continue?"
         )
         if user32.MessageBoxW(None, prompt, "Approve CHERRY AI file preview",
                               0x00000004 | 0x00000030 | 0x00040000) != 6:
@@ -608,7 +608,7 @@ class DesktopExecutor:
         display_path = str(target)
         prompt = (
             f"CHERRY AI requests permission to list names and basic metadata in:\\n{display_path}"
-            "\\n\\nNo file contents will be opened or uploaded. Continue?"
+            "\\n\\nNo file contents will be opened or uploaded; folder names and metadata will be retained in this task receipt and redacted after one hour on the next task read. Continue?"
         )
         if user32.MessageBoxW(None, prompt, "Approve CHERRY AI folder listing",
                               0x00000004 | 0x00000030 | 0x00040000) != 6:
