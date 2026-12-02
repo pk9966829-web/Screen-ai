@@ -7,6 +7,9 @@ as an atomic screenshot or as proof of application state.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import ctypes
+import hashlib
+import os
 from typing import Any
 
 
@@ -24,6 +27,8 @@ def compose_screen_context(
     *,
     ocr_captured_at: str | None = None,
     ui_captured_at: str | None = None,
+    foreground_window: dict[str, Any] | None = None,
+    window_identity_consistent: bool | None = None,
 ) -> dict[str, Any]:
     """Compose independent OCR/UIA results without hiding disagreement or gaps."""
     ocr_observation = (ocr_result or {}).get("observation")
@@ -36,7 +41,9 @@ def compose_screen_context(
     ocr_title = str(ocr_observation.get("window_title") or "") if ocr_observation else ""
     ui_title = str(ui_observation.get("window_title") or "") if ui_observation else ""
     both_sources = bool(ocr_observation and ui_observation)
-    consistent: bool | None = (ocr_title == ui_title) if both_sources else None
+    consistent: bool | None = (ocr_title == ui_title and bool(ocr_title)) if both_sources else None
+    if window_identity_consistent is False:
+        consistent = False
     may_compose = consistent is not False
     available_title = ocr_title or ui_title
 
@@ -54,7 +61,10 @@ def compose_screen_context(
         "observation": {
             "schema_version": 1,
             "window_title": available_title if may_compose else None,
+            "application_name": (foreground_window or {}).get("application_name"),
+            "foreground_window": foreground_window,
             "window_consistent": consistent,
+            "window_identity_consistent": window_identity_consistent,
             "consistency_rule": "exact_window_title_match_only_when_both_sources_exist",
             "text": text,
             "text_regions": regions[:30],
@@ -88,11 +98,63 @@ def compose_screen_context(
     }
 
 
+def _read_foreground_window_metadata() -> dict[str, Any]:
+    """Read minimal foreground app identity without exposing HWND/PID values."""
+    if os.name != "nt":
+        raise ScreenContextError("Foreground application metadata is available on Windows only.")
+    try:
+        import psutil
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+            raise ScreenContextError("No visible, restored foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        title_length = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, title_length)].strip()
+        pid = wintypes.DWORD()
+        if not title or not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or not pid.value:
+            raise ScreenContextError("Foreground application identity could not be read.")
+        process = psutil.Process(int(pid.value))
+        app_name = process.name()[:128]
+        created = process.create_time()
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise ScreenContextError("Foreground window bounds could not be read.")
+        bounds = {"left": int(rect.left), "top": int(rect.top), "right": int(rect.right), "bottom": int(rect.bottom)}
+        if bounds["right"] <= bounds["left"] or bounds["bottom"] <= bounds["top"]:
+            raise ScreenContextError("Foreground window bounds are invalid.")
+        identity = hashlib.sha256(f"{int(hwnd)}:{int(pid.value)}:{created:.6f}".encode()).hexdigest()[:24]
+        return {
+            "application_name": app_name,
+            "window_title": title[:200],
+            "window_identity": identity,
+            "bounds": bounds,
+            "coordinate_space": "absolute_screen_pixels",
+        }
+    except ScreenContextError:
+        raise
+    except Exception as exc:
+        raise ScreenContextError(f"Foreground application metadata could not be read: {type(exc).__name__}.") from exc
+
+
 def capture_screen_context() -> dict[str, Any]:
     """Capture separately consented OCR and UIA observations for the active window."""
     from desktop.screen_vision import ScreenVisionError, capture_foreground_ocr
     from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
 
+    initial_window = _read_foreground_window_metadata()
     ocr_result: dict[str, Any] | None = None
     ui_result: dict[str, Any] | None = None
     ocr_error: str | None = None
@@ -101,17 +163,19 @@ def capture_screen_context() -> dict[str, Any]:
     ui_time: str | None = None
 
     try:
-        ocr_time = _utc_now()
         ocr_result = capture_foreground_ocr()
+        ocr_time = _utc_now()
     except ScreenVisionError as exc:
         ocr_error = str(exc)[:300]
 
     try:
-        ui_time = _utc_now()
         ui_result = inspect_foreground_elements()
+        ui_time = _utc_now()
     except UIAutomationError as exc:
         ui_error = str(exc)[:300]
 
+    final_window = _read_foreground_window_metadata()
+    identity_consistent = initial_window["window_identity"] == final_window["window_identity"]
     if not ocr_result and not ui_result:
         raise ScreenContextError(
             "Screen context could not be collected. OCR: "
@@ -124,9 +188,15 @@ def capture_screen_context() -> dict[str, Any]:
         ocr_result, ui_result,
         ocr_captured_at=ocr_time,
         ui_captured_at=ui_time,
+        foreground_window=final_window,
+        window_identity_consistent=identity_consistent,
     )
     result["observation"]["source_errors"] = {
         "ocr": ocr_error,
         "ui_automation": ui_error,
     }
+    if not identity_consistent:
+        result["observation"]["limitations"].append(
+            "Foreground application identity changed during observation; combined text and controls were withheld."
+        )
     return result
