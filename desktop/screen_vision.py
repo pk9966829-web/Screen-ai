@@ -15,7 +15,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
     if os.name != "nt":
         raise ScreenVisionError("Visual screen capture is available only on Windows.")
     try:
-        from PIL import ImageGrab
+        from PIL import ImageGrab, ImageOps
         import pytesseract
         from pytesseract import Output
         from ctypes import wintypes
@@ -65,32 +65,50 @@ def capture_foreground_ocr() -> dict[str, Any]:
     try:
         image = ImageGrab.grab(bbox=(left, top, right, bottom), all_screens=True)
         if user32.GetForegroundWindow() != hwnd:
-            raise ScreenVisionError("Foreground app changed during capture; screenshot discarded.")
-        data = pytesseract.image_to_data(image, output_type=Output.DICT, config="--psm 6")
+            raise ScreenVisionError("Foreground app changed after capture; screenshot discarded.")
+        processed = ImageOps.autocontrast(ImageOps.grayscale(image))
+        scale = 1.5 if image.width * image.height <= 8_000_000 else 1.0
+        if scale > 1:
+            processed = processed.resize(
+                (int(processed.width * scale), int(processed.height * scale)),
+                ImageOps.Resampling.LANCZOS,
+            )
+        data = pytesseract.image_to_data(
+            processed, output_type=Output.DICT, config="--oem 3 --psm 11"
+        )
         regions: list[dict[str, Any]] = []
         words: list[str] = []
         total = 0
         for index, raw in enumerate(data.get("text", [])):
             word = str(raw).strip()[:64]
-            if not word or total + len(word) > 4000:
+            try:
+                confidence = float(data["conf"][index])
+            except (KeyError, TypeError, ValueError, IndexError):
+                confidence = 0.0
+            if not word or confidence < 35 or total + len(word) > 4000:
                 continue
-            x, y, w, h = (int(data[key][index]) for key in ("left", "top", "width", "height"))
+            x, y, w, h = (int(round(int(data[key][index]) / scale)) for key in ("left", "top", "width", "height"))
             if w <= 0 or h <= 0:
                 continue
             regions.append({
                 "text": word,
+                "confidence": round(max(0.0, min(100.0, confidence)), 1),
                 "bounds": {"left": x, "top": y, "right": x + w, "bottom": y + h},
+                "coordinate_space": "window_relative_pixels",
             })
             words.append(word)
             total += len(word) + 1
             if len(regions) >= 30:
                 break
+        processed.close()
         if user32.GetForegroundWindow() != hwnd:
             raise ScreenVisionError("Foreground app changed during OCR; results discarded.")
         return {
             "success": True,
             "observation": {
                 "window_title": title[:200],
+                "window_bounds": {"left": left, "top": top, "right": right, "bottom": bottom},
+                "coordinate_space": "window_relative_pixels",
                 "text": " ".join(words)[:4000],
                 "regions": regions,
                 "region_count": len(regions),
