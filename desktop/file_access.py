@@ -48,6 +48,75 @@ def resolve_known_folder(root: str, relative_path: str = ".") -> Path:
     return target
 
 
+MAX_PREVIEW_BYTES = 256 * 1024
+MAX_PREVIEW_CHARS = 4000
+PREVIEW_EXTENSIONS = {".txt", ".md", ".csv", ".log"}
+SENSITIVE_NAME_PARTS = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+
+
+def resolve_known_file(root: str, relative_path: str) -> Path:
+    if not isinstance(root, str) or root not in KNOWN_FOLDERS:
+        raise FileAccessError("Choose Desktop, Documents, or Downloads as the file root.")
+    if not isinstance(relative_path, str) or not relative_path or len(relative_path) > 512:
+        raise FileAccessError("Choose one file using a short relative path.")
+    from pathlib import PureWindowsPath
+    windows_candidate = PureWindowsPath(relative_path)
+    candidate = Path(relative_path)
+    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or ".." in windows_candidate.parts or ".." in candidate.parts:
+        raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
+    if not candidate.name or candidate.name in {"", "."}:
+        raise FileAccessError("A file name is required.")
+    try:
+        base = (Path.home() / KNOWN_FOLDERS[root]).resolve(strict=True)
+        current = base
+        for part in candidate.parts:
+            current = current / part
+            if current.is_symlink():
+                raise FileAccessError("Symbolic links are not supported for file preview.")
+        target = current.resolve(strict=True)
+        target.relative_to(base)
+    except FileAccessError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise FileAccessError("The selected file does not exist or cannot be accessed inside the known folder.") from exc
+    if not target.is_file():
+        raise FileAccessError("The selected path is not a regular file.")
+    if target.suffix.casefold() not in PREVIEW_EXTENSIONS:
+        raise FileAccessError("Preview is limited to TXT, Markdown, CSV, and LOG text files.")
+    name = target.name.casefold()
+    if name.startswith(".") or any(part in name for part in SENSITIVE_NAME_PARTS):
+        raise FileAccessError("This filename is blocked from preview because it may contain secrets.")
+    try:
+        size = target.stat().st_size
+    except OSError as exc:
+        raise FileAccessError("The selected file metadata could not be read.") from exc
+    if size > MAX_PREVIEW_BYTES:
+        raise FileAccessError("The selected file is larger than the 256 KB preview limit.")
+    return target
+
+
+def preview_known_file(root: str, relative_path: str) -> dict[str, Any]:
+    target = resolve_known_file(root, relative_path)
+    try:
+        raw = target.read_bytes()
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise FileAccessError("Only UTF-8 text files can be previewed.") from exc
+    except OSError as exc:
+        raise FileAccessError("Windows could not read the selected text file.") from exc
+    if "\\x00" in text:
+        raise FileAccessError("Binary-like files cannot be previewed as text.")
+    return {
+        "root": root,
+        "relative_path": relative_path,
+        "name": target.name[:180],
+        "size_bytes": len(raw),
+        "preview": text[:MAX_PREVIEW_CHARS],
+        "preview_chars": min(len(text), MAX_PREVIEW_CHARS),
+        "truncated": len(text) > MAX_PREVIEW_CHARS,
+    }
+
+
 def list_known_folder(root: str, relative_path: str = ".") -> dict[str, Any]:
     target = resolve_known_folder(root, relative_path)
     entries: list[dict[str, Any]] = []
