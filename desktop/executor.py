@@ -50,6 +50,7 @@ SUPPORTED_CAPABILITIES = (
     "device.mouse.click",
     "device.mouse.scroll",
     "device.files.list",
+    "device.files.preview",
     "screen.observe",
 )
 
@@ -412,6 +413,19 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("Screen observation does not accept additional arguments.")
             return "approved foreground-window observation", {"kind": "screen_observe"}
+
+        if capability == "device.files.preview":
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path")
+            if root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+                raise UnsupportedCapability("Choose a supported known folder and one short relative file path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith("."):
+                raise UnsupportedCapability("Only relative TXT, Markdown, CSV, or LOG files can be previewed.")
+            return f"approved preview of {root}/{relative_path}", {
+                "kind": "files_preview", "root": root, "relative_path": relative_path,
+            }
 
         if capability == "device.files.list":
             root = arguments.get("root")
@@ -964,6 +978,10 @@ class DesktopExecutor:
                 local_result = self._dispatch_approved_keyboard("text", specification["text"])
             elif specification.get("kind") == "screen_observe":
                 local_result = self._dispatch_approved_screen_observation()
+            elif specification.get("kind") == "files_preview":
+                local_result = self._dispatch_approved_file_preview(
+                    specification["root"], specification["relative_path"]
+                )
             elif specification.get("kind") == "files_list":
                 local_result = self._dispatch_approved_file_list(
                     specification["root"], specification["relative_path"]
