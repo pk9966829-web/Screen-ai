@@ -44,7 +44,19 @@ SUPPORTED_CAPABILITIES = (
     "device.browser.open_url",
     "device.volume.set",
     "device.volume.action",
+    "device.keyboard.shortcut",
+    "device.keyboard.type_text",
 )
+
+ALLOWED_SHORTCUTS = {
+    "CTRL+A": (0x11, 0x41), "CTRL+C": (0x11, 0x43),
+    "CTRL+V": (0x11, 0x56), "CTRL+X": (0x11, 0x58),
+    "CTRL+Z": (0x11, 0x5A), "CTRL+Y": (0x11, 0x59),
+    "CTRL+S": (0x11, 0x53), "CTRL+F": (0x11, 0x46),
+    "CTRL+L": (0x11, 0x4C), "CTRL+W": (0x11, 0x57),
+    "CTRL+SHIFT+T": (0x11, 0x10, 0x54),
+    "ESC": (0x1B,), "TAB": (0x09,), "BACKSPACE": (0x08,),
+}
 
 SAFE_APP_ALIASES = {
     "chrome",
@@ -364,6 +376,20 @@ class DesktopExecutor:
                 "percent": percent,
             }
 
+        if capability == "device.keyboard.shortcut":
+            shortcut = arguments.get("shortcut")
+            if not isinstance(shortcut, str) or shortcut not in ALLOWED_SHORTCUTS:
+                raise UnsupportedCapability("Shortcut is not on the fixed CHERRY AI allow-list.")
+            return f"approved shortcut {shortcut}", {"kind": "keyboard_shortcut", "shortcut": shortcut}
+
+        if capability == "device.keyboard.type_text":
+            text_value = arguments.get("text")
+            if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500:
+                raise UnsupportedCapability("Text input must contain 1–500 characters.")
+            if len(text_value.encode("utf-16-le")) // 2 > 1000 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in text_value):
+                raise UnsupportedCapability("Text input contains unsupported control characters or exceeds the UTF-16 limit.")
+            return "approved plain-text input", {"kind": "keyboard_text", "text": text_value}
+
         if capability == "device.volume.action":
             action = str(arguments.get("action") or "").strip().lower()
             commands = {
@@ -378,6 +404,92 @@ class DesktopExecutor:
             return commands[action], {"kind": "volume_action", "action": action}
 
         raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
+
+    @staticmethod
+    def _dispatch_approved_keyboard(kind: str, value: str) -> dict[str, Any]:
+        """Dispatch bounded keyboard input only after a native Windows consent prompt."""
+        if os.name != "nt":
+            raise UnsupportedCapability("Approved keyboard input is available only on Windows.")
+        if kind == "shortcut":
+            if value not in ALLOWED_SHORTCUTS:
+                raise UnsupportedCapability("Shortcut is not on the fixed CHERRY AI allow-list.")
+            keys = ALLOWED_SHORTCUTS[value]
+            text_value = None
+        elif kind == "text":
+            if not isinstance(value, str) or not 1 <= len(value) <= 500 or len(value.encode("utf-16-le")) // 2 > 1000:
+                raise UnsupportedCapability("Text input must contain 1–500 characters and at most 1,000 UTF-16 units.")
+            if any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value):
+                raise UnsupportedCapability("Text input cannot contain control characters, tabs, or line breaks.")
+            keys = ()
+            text_value = value
+        else:
+            raise UnsupportedCapability("Unknown keyboard operation.")
+
+        from ctypes import wintypes
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ctypes.c_void_p)]
+
+        class INPUTUNION(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_ulonglong * 4)]
+
+        class INPUT(ctypes.Structure):
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", INPUTUNION)]
+
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise UnsupportedCapability("No foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        title_len = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, title_len)]
+        lowered = title.strip().lower()
+        if not lowered or "cherry ai" in lowered or "vosi" in lowered:
+            raise UnsupportedCapability("Refusing keyboard input to CHERRY AI or an unidentified window.")
+        if kind == "shortcut":
+            prompt = f'CHERRY AI requests shortcut {value} in "{title}". This may change or close content. Continue?'
+            caption = "Approve CHERRY AI keyboard shortcut"
+        else:
+            preview = text_value if len(text_value) <= 300 else text_value[:297] + "..."
+            prompt = (f'CHERRY AI requests typing this plain text into "{title}":\\n\\n{preview}'
+                      "\\n\\nNo Enter, Tab, or shortcuts will be sent. Continue?")
+            caption = "Approve CHERRY AI text entry"
+        decision = user32.MessageBoxW(hwnd, prompt, caption, 0x00000004 | 0x00000030 | 0x00040000)
+        if decision != 6:
+            raise UnsupportedCapability("Local Windows user declined keyboard input.")
+        if not user32.SetForegroundWindow(hwnd) or user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Could not safely restore the approved target window.")
+        events = []
+
+        def add(vk=0, scan=0, flags=0):
+            events.append(INPUT(type=1, u=INPUTUNION(ki=KEYBDINPUT(vk, scan, flags, 0, None))))
+
+        if kind == "shortcut":
+            modifiers, key = keys[:-1], keys[-1]
+            for vk in modifiers:
+                add(vk=vk)
+            add(vk=key)
+            add(vk=key, flags=0x0002)
+            for vk in reversed(modifiers):
+                add(vk=vk, flags=0x0002)
+        else:
+            encoded = text_value.encode("utf-16-le")
+            for index in range(0, len(encoded), 2):
+                unit = int.from_bytes(encoded[index:index + 2], "little")
+                add(scan=unit, flags=0x0004)
+                add(scan=unit, flags=0x0004 | 0x0002)
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed after approval; no keyboard input was sent.")
+        array_type = INPUT * len(events)
+        sent = user32.SendInput(len(events), array_type(*events), ctypes.sizeof(INPUT))
+        if sent != len(events):
+            raise ExecutorError(f"Windows accepted only {sent} of {len(events)} keyboard events; input may be incomplete.")
+        return {"accepted_events": int(sent), "target_window": title,
+                "method": "SendInput_after_native_local_approval",
+                "application_outcome_verified": False}
 
     @staticmethod
     def _read_windows_volume_percent() -> float | None:
@@ -460,6 +572,13 @@ class DesktopExecutor:
                 "detail": "The URL was handed to the default browser, but its resulting page could not be independently confirmed.",
             }
 
+        if kind in {"keyboard_shortcut", "keyboard_text"}:
+            return {
+                "verified": False,
+                "method": "windows_sendinput_delivery_only",
+                "detail": "Windows accepted keyboard input after local approval; the target application's resulting state is not independently verified.",
+            }
+
         if kind == "volume_set":
             observed = self._read_windows_volume_percent()
             expected = float(specification["percent"])
@@ -526,7 +645,12 @@ class DesktopExecutor:
                     "retryable": False,
                 }
 
-            local_result = route_local_command(command)
+            if specification.get("kind") == "keyboard_shortcut":
+                local_result = self._dispatch_approved_keyboard("shortcut", specification["shortcut"])
+            elif specification.get("kind") == "keyboard_text":
+                local_result = self._dispatch_approved_keyboard("text", specification["text"])
+            else:
+                local_result = route_local_command(command)
             if not isinstance(local_result, dict):
                 raise UnsupportedCapability("The local command router rejected this operation.")
             success = bool(local_result.get("success")) and not bool(
