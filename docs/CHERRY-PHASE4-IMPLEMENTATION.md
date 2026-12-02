@@ -69,7 +69,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ### 4.7 Contextual approvals
 - Origin-device approval digests are now bound to task ID, step ID, capability, target platform, and exact arguments; an approval hash cannot be reused for another task step.
 - Expired tasks are rejected by the origin-approval endpoint.
-- Keyboard and mouse require a fresh native Windows confirmation showing the foreground target and exact input; screen observation, folder listing, and text preview require a native confirmation showing what UI/file data will be disclosed.
+- Keyboard and mouse require a fresh native Windows confirmation showing the foreground target and exact input; screen observation, folder listing, and text preview require a native confirmation showing what UI/file data will be disclosed; new-file creation shows the exact relative destination and a content preview.
 - Remaining: add explicit approval expiry timestamps, invalidate pending approval on device revocation/cancellation/focus changes, and ensure every action-specific target is displayed before origin approval.
 - High-impact actions (send, purchase, delete, power, external sharing) remain disabled unless a dedicated reviewed flow exists.
 
@@ -83,7 +83,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ### 4.9 Chat and voice integration
 - Fixed the natural-language task planning endpoint to authenticate a paired device token (rather than mixing the admin token with device authentication).
 - Planned tasks now carry the originating device and authenticated account owner through the planner into AgentRuntime; registered-device capability checks remain mandatory.
-- Planner argument validation now covers bounded mouse input, screen observation, known-folder listing, and bounded text preview.
+- Planner argument validation now covers bounded mouse input, screen observation, known-folder listing, bounded text preview, and create-only text file writing.
 - Automated API integration coverage verifies a paired phone can request a natural-language task and the paired desktop receives it under the same account.
 - Remaining: connect the live chat and voice UI to this endpoint, render action previews/approval prompts, and stream progress/evidence against the same task ID.
 
