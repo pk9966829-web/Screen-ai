@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+from desktop.ui_automation import element_identity
+
+
+def test_element_identity_is_stable_for_same_live_control():
+    bounds = {"left": 10, "top": 20, "right": 110, "bottom": 60}
+    first = element_identity(123, "Button", "Save", "saveButton", (1, 2, 3), bounds)
+    second = element_identity(123, "Button", "Save", "saveButton", (1, 2, 3), dict(bounds))
+    assert first == second
+    assert len(first) == 20
+
+
+def test_element_identity_changes_when_window_or_target_changes():
+    bounds = {"left": 10, "top": 20, "right": 110, "bottom": 60}
+    base = element_identity(123, "Button", "Save", "saveButton", (1, 2, 3), bounds)
+    moved = element_identity(123, "Button", "Save", "saveButton", (1, 2, 3),
+                             {"left": 11, "top": 20, "right": 111, "bottom": 60})
+    other_window = element_identity(124, "Button", "Save", "saveButton", (1, 2, 3), bounds)
+    other_control = element_identity(123, "Hyperlink", "Save", "saveButton", (1, 2, 3), bounds)
+    assert len({base, moved, other_window, other_control}) == 4
