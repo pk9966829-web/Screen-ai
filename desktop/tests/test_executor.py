@@ -291,6 +291,7 @@ def test_browser_and_power_capabilities_are_not_over_advertised():
     assert "device.mouse.click" in SUPPORTED_CAPABILITIES
     assert "device.mouse.scroll" in SUPPORTED_CAPABILITIES
     assert "device.files.list" in SUPPORTED_CAPABILITIES
+    assert "screen.observe" in SUPPORTED_CAPABILITIES
     assert "device.pc.shutdown" not in SUPPORTED_CAPABILITIES
     assert "device.timer.create" not in SUPPORTED_CAPABILITIES
 
@@ -490,6 +491,51 @@ def test_mouse_dispatch_rejects_non_windows_without_sending():
     executor, _, _ = make_executor()
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_mouse("click", 10, 10, "left")
+
+
+def test_screen_observation_is_advertised_and_has_no_arguments():
+    executor, _, _ = make_executor()
+    assert "screen.observe" in SUPPORTED_CAPABILITIES
+    _, spec = executor._build_command({
+        "capability": "screen.observe",
+        "arguments": {},
+    })
+    assert spec == {"kind": "screen_observe"}
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "screen.observe",
+            "arguments": {"window": "some other app"},
+        })
+
+
+def test_screen_observation_dispatch_requires_windows():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability, match="only on Windows"):
+        executor._dispatch_approved_screen_observation()
+
+
+def test_screen_observation_receipt_contains_bounded_accessible_ui_only(monkeypatch):
+    executor, _, _ = make_executor()
+    monkeypatch.setattr(
+        executor, "_dispatch_approved_screen_observation",
+        lambda: {"success": True, "observation": {
+            "window_title": "Notepad", "control_count": 1,
+            "controls": [{"class": "Button", "text": "Save"}],
+        }},
+    )
+    monkeypatch.setattr(
+        executor, "_verify",
+        lambda specification, before_volume=None: {
+            "verified": True, "method": "test-accessible-ui",
+        },
+    )
+    outcome = executor.execute_step({
+        "capability": "screen.observe",
+        "arguments": {},
+    })
+    assert outcome["success"] is True
+    assert outcome["verified"] is True
+    assert outcome["receipt"]["local_result"]["observation"]["controls"][0]["text"] == "Save"
 
 
 def test_file_listing_requires_a_known_root_and_relative_path():
