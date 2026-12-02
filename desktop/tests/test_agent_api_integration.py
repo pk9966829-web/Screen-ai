@@ -179,7 +179,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
-                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe"],
+                    "capabilities": ["device.app.launch", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe"],
                 },
             )
             assert desktop_complete.status_code == 200
@@ -368,6 +368,36 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert screen_approved.status_code == 200
             screen_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == screen_task["task_id"] for item in screen_available.json()["tasks"])
+
+            # Natural-language task planning must authenticate the paired
+            # phone and preserve its account owner on the durable task.
+            import planner
+            monkeypatch.setattr(
+                planner, "_call_model",
+                lambda _request: {
+                    "plan": {
+                        "goal": "Open Notepad",
+                        "steps": [{
+                            "step_id": "plan-notepad",
+                            "capability": "device.app.launch",
+                            "target_platform": "desktop",
+                            "title": "Open Notepad",
+                            "arguments": {"app": "notepad"},
+                        }],
+                    },
+                },
+            )
+            planned_response = client.post(
+                "/agent/tasks/plan",
+                headers=phone_headers,
+                json={"request": "Open Notepad on my PC"},
+            )
+            assert planned_response.status_code == 200
+            planned_task = planned_response.json()["task"]
+            assert planned_task["origin_device_id"] == phone_complete.json()["device"]["device_id"]
+            assert planned_task["owner_user_id"] == phone_complete.json()["device"]["user_id"]
+            planned_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == planned_task["task_id"] for item in planned_available.json()["tasks"])
 
             invalid_screen_args = client.post(
                 "/agent/tasks/request",
