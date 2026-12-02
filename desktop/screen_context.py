@@ -42,10 +42,13 @@ def compose_screen_context(
     ui_title = str(ui_observation.get("window_title") or "") if ui_observation else ""
     both_sources = bool(ocr_observation and ui_observation)
     consistent: bool | None = (ocr_title == ui_title and bool(ocr_title)) if both_sources else None
+    available_title = ocr_title or ui_title
+    foreground_title = str((foreground_window or {}).get("window_title") or "")
+    if foreground_title and available_title and foreground_title != available_title:
+        consistent = False
     if window_identity_consistent is False:
         consistent = False
     may_compose = consistent is not False
-    available_title = ocr_title or ui_title
 
     # Preserve a single available source, but never merge disagreeing windows.
     text = str(ocr_observation.get("text") or "")[:4000] if ocr_observation and may_compose else ""
