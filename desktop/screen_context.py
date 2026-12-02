@@ -170,7 +170,7 @@ def capture_screen_context() -> dict[str, Any]:
     ui_time: str | None = None
 
     try:
-        ocr_result = capture_foreground_ocr()
+        ocr_result = capture_foreground_ocr(initial_window)
         ocr_time = _utc_now()
     except ScreenVisionError as exc:
         ocr_error = str(exc)[:300]
@@ -192,7 +192,7 @@ def capture_screen_context() -> dict[str, Any]:
             ui_error = "Foreground application changed between screen sources; UI Automation capture was skipped."
         else:
             try:
-                ui_result = inspect_foreground_elements()
+                ui_result = inspect_foreground_elements(initial_window)
                 ui_time = _utc_now()
             except UIAutomationError as exc:
                 ui_error = str(exc)[:300]
