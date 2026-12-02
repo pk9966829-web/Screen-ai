@@ -134,3 +134,14 @@ def test_desktop_browser_url_requires_safe_https():
     assert not _validate_plan_arguments("device.browser.open_url", {"url": "http://example.com"})
     assert not _validate_plan_arguments("device.browser.open_url", {"url": "https://user:pass@example.com"})
     assert not _validate_plan_arguments("device.browser.open_url", {"url": "javascript:alert(1)"})
+
+
+def test_visual_ui_inspection_and_element_click_plans_are_bounded():
+    assert _validate_plan_arguments("screen.inspect_elements", {})
+    assert not _validate_plan_arguments("screen.inspect_elements", {"window_title": "not trusted"})
+    assert _validate_plan_arguments("device.ui.click_element", {"element_id": "a" * 20})
+    assert not _validate_plan_arguments("device.ui.click_element", {"element_id": "A" * 20})
+    assert not _validate_plan_arguments("device.ui.click_element", {"element_id": "a" * 19})
+    assert not _validate_plan_arguments("device.ui.click_element", {"element_id": "a" * 20, "x": 10})
+    assert "screen.inspect_elements" in IMPLEMENTED_EXECUTORS["desktop"]
+    assert "device.ui.click_element" in IMPLEMENTED_EXECUTORS["desktop"]
