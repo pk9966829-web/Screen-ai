@@ -55,6 +55,7 @@ SUPPORTED_CAPABILITIES = (
     "screen.observe",
     "screen.capture_ocr",
     "screen.inspect_elements",
+    "screen.inspect_context",
     "device.ui.click_element",
 )
 
@@ -442,6 +443,11 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("UI element inspection does not accept arguments.")
             return "approved Windows UI Automation element inspection", {"kind": "screen_inspect_elements"}
+
+        if capability == "screen.inspect_context":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("Unified screen context inspection does not accept arguments.")
+            return "approved unified OCR and UI Automation screen context", {"kind": "screen_inspect_context"}
 
         if capability == "device.ui.click_element":
             element_id = arguments.get("element_id")
@@ -1022,6 +1028,13 @@ class DesktopExecutor:
                 "detail": "Enabled actionable controls were enumerated from the approved foreground window. Controls may be missing when the application does not expose Windows UI Automation metadata.",
             }
 
+        if kind == "screen_inspect_context":
+            return {
+                "verified": True,
+                "method": "separate_local_ocr_and_uia_context_composition",
+                "detail": "Available screen observations were collected and composed with source timestamps and coordinate provenance. This verifies observation collection only, not application state or subsequent actions.",
+            }
+
         if kind == "ui_click_element":
             return {
                 "verified": True,
@@ -1175,6 +1188,12 @@ class DesktopExecutor:
                 try:
                     local_result = inspect_foreground_elements()
                 except UIAutomationError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_inspect_context":
+                from desktop.screen_context import ScreenContextError, capture_screen_context
+                try:
+                    local_result = capture_screen_context()
+                except ScreenContextError as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "ui_click_element":
                 from desktop.ui_automation import UIAutomationError, click_foreground_element
