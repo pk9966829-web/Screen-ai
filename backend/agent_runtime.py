@@ -509,6 +509,7 @@ class AgentRuntime:
     def claim_next_step(self, task_id: str, device_id: str, device_platform: str, granted_capabilities: set[str]) -> dict[str, Any] | None:
         if not device_id or len(device_id) > 100:
             raise AgentRuntimeError("A valid device ID is required.")
+        self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute("SELECT state, expires_at, scheduled_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
