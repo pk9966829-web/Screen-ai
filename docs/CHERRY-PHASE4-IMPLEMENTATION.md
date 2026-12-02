@@ -23,7 +23,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ### 4.1 Windows execution engine
 - Use one AgentRuntime task ledger and one registered desktop adapter.
 - Validate device ownership, capability, arguments, expiry, task/step state, and approval at execution time.
-- Approval-required tasks receive a default 15-minute expiry (starting at the scheduled time for scheduled tasks); explicit longer retention is rejected. Expired tasks are atomically failed, unstarted steps invalidated, and approval/claim attempts refused.
+- Approval-required tasks receive a default 15-minute expiry (starting at the scheduled time for scheduled tasks); explicit longer retention is rejected. Expired tasks are atomically failed, unstarted steps invalidated, running steps marked failed, and late executor results discarded; approval/claim attempts are refused. This does not forcibly terminate an OS action already dispatched.
 - Enforce cancellation, bounded polling, heartbeat/revocation handling, timeouts, and idempotent result submission.
 - Never dispatch arbitrary shell, PowerShell, executable paths, scripts, or model-generated command strings.
 
@@ -91,7 +91,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Remaining: verify the Android/desktop UI displays exact action previews and approvals, and streams task progress/evidence against the same task ID.
 
 ### 4.10 Recovery and acceptance
-- Added runtime coverage for default approval expiry, rejecting longer retention, expiry redaction, and preventing approval/rejection/claim of expired tasks.
+- Added runtime coverage for default approval expiry, rejecting longer retention, expiry redaction, preventing approval/rejection/claim of expired tasks, and discarding late results from expired running tasks.
 - Still test crash/restart, interrupted claims, duplicate result submissions, stale approval, revoked devices, account isolation, focus loss, malformed arguments, and unsupported capabilities.
 - Run backend, desktop executor, Tauri, frontend, and Android CI.
 - Complete manual Windows acceptance for interactive actions before claiming device-level completion.
