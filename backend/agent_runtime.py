@@ -9,7 +9,7 @@ import json
 import re
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +198,8 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "device.files.list", "device.files.preview"}
+SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 
 
 def _claim_timestamp_is_stale(claimed_at: str | None) -> bool:
@@ -278,6 +280,8 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
             if "max_attempts" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1")
+            if "receipt_expires_at" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN receipt_expires_at TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
 
     def _connect(self):
@@ -535,13 +539,18 @@ class AgentRuntime:
             )
             state = "completed" if completed else ("pending" if should_retry else "failed")
             db.execute(
-                """UPDATE agent_steps SET state = ?, finished_at = ?, receipt_json = ?, error = ?
+                """UPDATE agent_steps
+                   SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?
                    WHERE task_id = ? AND step_id = ?""",
                 (
                     state,
                     None if should_retry else _now(),
                     json.dumps(receipt or {}, ensure_ascii=False),
                     None if completed else (error or "Execution was not verified."),
+                    (
+                        (datetime.now(timezone.utc) + SENSITIVE_RECEIPT_TTL).isoformat()
+                        if step["capability"] in SENSITIVE_RECEIPT_CAPABILITIES else None
+                    ),
                     task_id,
                     step_id,
                 ),
@@ -590,7 +599,22 @@ class AgentRuntime:
             ).fetchone()
         return self._step_dict(row) if row else None
 
+    def _purge_expired_receipts(self) -> None:
+        """Redact screen/file evidence after its short one-hour retention window."""
+        redacted = json.dumps({
+            "evidence_redacted": True,
+            "redaction_reason": "Sensitive screen/file evidence expired after one hour.",
+        })
+        with self._connect() as db:
+            db.execute(
+                """UPDATE agent_steps
+                   SET receipt_json = ?, receipt_expires_at = NULL
+                   WHERE receipt_expires_at IS NOT NULL AND receipt_expires_at <= ?""",
+                (redacted, _now()),
+            )
+
     def get_task(self, task_id: str) -> dict[str, Any]:
+        self._purge_expired_receipts()
         with self._connect() as db:
             task = db.execute("SELECT * FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
