@@ -179,7 +179,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
-                    "capabilities": ["device.app.launch", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe"],
+                    "capabilities": ["device.app.launch", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "device.files.create_text", "screen.observe"],
                 },
             )
             assert desktop_complete.status_code == 200
@@ -321,6 +321,41 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert preview_approved.status_code == 200
             preview_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == preview_task["task_id"] for item in preview_available.json()["tasks"])
+
+            create_file_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Create project notes",
+                    "steps": [{
+                        "step_id": "step-create-notes",
+                        "title": "Create a new Markdown notes file",
+                        "capability": "device.files.create_text",
+                        "target_platform": "desktop",
+                        "arguments": {
+                            "root": "documents",
+                            "relative_path": "CHERRY-notes.md",
+                            "content": "# CHERRY AI notes\\nNext steps",
+                        },
+                    }],
+                },
+            )
+            assert create_file_task_response.status_code == 200
+            create_file_task = create_file_task_response.json()["task"]
+            assert create_file_task["steps"][0]["state"] == "awaiting_approval"
+            create_file_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            create_file_approval = next(
+                item for item in create_file_approvals.json()["approvals"]
+                if item["task_id"] == create_file_task["task_id"]
+            )
+            create_file_approved = client.post(
+                f"/agent/tasks/{create_file_task['task_id']}/steps/step-create-notes/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": create_file_approval["confirmation_digest"]},
+            )
+            assert create_file_approved.status_code == 200
+            create_file_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == create_file_task["task_id"] for item in create_file_available.json()["tasks"])
 
             invalid_preview = client.post(
                 "/agent/tasks/request",
