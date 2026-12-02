@@ -289,3 +289,68 @@ def test_browser_and_power_capabilities_are_not_over_advertised():
     assert "device.pc.shutdown" not in SUPPORTED_CAPABILITIES
     assert "device.keyboard.type_text" not in SUPPORTED_CAPABILITIES
     assert "device.timer.create" not in SUPPORTED_CAPABILITIES
+
+
+
+def test_poll_skips_claimed_step_when_advertisement_is_stale(monkeypatch):
+    executor, session, _ = make_executor([
+        FakeResponse(200, {"success": True, "tasks": [{
+            "task_id": "task-1", "step_id": "step-advertised"
+        }]}),
+        FakeResponse(200, {"success": True, "step": {
+            "step_id": "step-now-claimed",
+            "capability": "device.app.launch",
+            "arguments": {"app": "notepad"},
+            "target_platform": "desktop",
+        }}),
+    ])
+    called = False
+
+    def forbidden(_step):
+        nonlocal called
+        called = True
+        return {"success": True, "verified": True}
+
+    monkeypatch.setattr(executor, "execute_step", forbidden)
+
+    assert executor.poll_once() == 0
+    assert called is False
+    # The executor must not submit a receipt for a different step.
+    assert len(session.calls) == 2
+
+
+def test_poll_does_not_start_action_if_stop_arrives_during_claim(monkeypatch):
+    executor, session, _ = make_executor([
+        FakeResponse(200, {"success": True, "tasks": [{
+            "task_id": "task-1", "step_id": "step-1"
+        }]}),
+        FakeResponse(200, {"success": True, "step": {
+            "step_id": "step-1",
+            "capability": "device.app.launch",
+            "arguments": {"app": "notepad"},
+            "target_platform": "desktop",
+        }}),
+    ])
+    called = False
+
+    def stop_during_claim(task_id):
+        executor.stop_event.set()
+        return {
+            "step_id": "step-1",
+            "capability": "device.app.launch",
+            "arguments": {"app": "notepad"},
+            "target_platform": "desktop",
+        }
+
+    def forbidden(_step):
+        nonlocal called
+        called = True
+        return {"success": True, "verified": True}
+
+    monkeypatch.setattr(executor, "claim_step", stop_during_claim)
+    monkeypatch.setattr(executor, "execute_step", forbidden)
+
+    assert executor.poll_once() == 0
+    assert called is False
+    # Only the available-task request is sent because claim_step is stubbed.
+    assert len(session.calls) == 1
