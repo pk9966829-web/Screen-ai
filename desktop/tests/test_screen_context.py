@@ -38,8 +38,9 @@ def test_supports_partial_source_failure_without_fabricating_missing_data():
     ocr = {"observation": {"window_title": "Editor", "text": "Document"}}
     observation = compose_screen_context(ocr, None)["observation"]
     assert observation["source_status"] == {"ocr": "available", "ui_automation": "unavailable"}
-    assert observation["window_consistent"] is False
-    assert observation["text"] == ""
+    assert observation["window_consistent"] is None
+    assert observation["window_title"] == "Editor"
+    assert observation["text"] == "Document"
     assert observation["interactive_elements"] == []
 
 
