@@ -31,7 +31,7 @@ def _complete_sensitive_step(runtime: AgentRuntime, capability: str):
 
 def test_sensitive_screen_and_file_receipts_are_redacted_after_one_hour(tmp_path):
     runtime = AgentRuntime(tmp_path / "agent.sqlite3")
-    for capability in ("screen.observe", "device.files.list", "device.files.preview"):
+    for capability in ("screen.observe", "device.files.list", "device.files.preview", "device.keyboard.type_text"):
         task_id = _complete_sensitive_step(runtime, capability)
         with runtime._connect() as db:
             db.execute(
