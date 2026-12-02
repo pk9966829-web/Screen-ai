@@ -204,3 +204,28 @@ def test_expired_approval_cannot_be_approved_or_rejected(tmp_path):
         current = runtime.get_task(task["task_id"])
         assert current["state"] == "failed"
         assert current["steps"][0]["state"] == "skipped"
+
+
+def test_expired_running_task_discards_late_executor_result(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    task = _approval_task(runtime)
+    runtime.approve_step(task["task_id"], "step-click")
+    claimed = runtime.claim_next_step(
+        task["task_id"], "desktop-1", "desktop", {"device.mouse.click"}
+    )
+    assert claimed is not None
+    with runtime._connect() as db:
+        db.execute(
+            "UPDATE agent_tasks SET expires_at = ? WHERE task_id = ?",
+            ("2000-01-01T00:00:00+00:00", task["task_id"]),
+        )
+
+    with pytest.raises(AgentRuntimeError, match="Terminal tasks"):
+        runtime.record_step_result(
+            task["task_id"], "step-click", "desktop-1",
+            True, True, {"delivered": True},
+        )
+    expired = runtime.get_task(task["task_id"])
+    assert expired["state"] == "failed"
+    assert expired["steps"][0]["state"] == "failed"
+    assert "late result will be discarded" in expired["steps"][0]["error"]
