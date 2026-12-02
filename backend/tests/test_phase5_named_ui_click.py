@@ -24,3 +24,37 @@ def test_named_ui_click_planner_requires_exact_safe_label_contract():
     assert not _validate_plan_arguments("device.ui.click_named_element", {"name": "Save", "control_type": "Edit"})
     assert not _validate_plan_arguments("device.ui.click_named_element", {"name": "Save", "extra": True})
     assert "device.ui.click_named_element" in IMPLEMENTED_EXECUTORS["desktop"]
+
+
+def test_named_ui_click_plan_routes_only_to_a_paired_desktop():
+    from companion_brain import _safe_task_plan
+
+    class FakeRuntime:
+        created = None
+
+        def list_capabilities(self):
+            return [{"name": "device.ui.click_named_element", "platforms": ["desktop"]}]
+
+        def create_task(self, **kwargs):
+            self.created = kwargs
+            return {"task_id": "task-ui-1", "state": "planned", **kwargs}
+
+    runtime = FakeRuntime()
+    plan = {
+        "goal": "Click Save in the editor",
+        "steps": [{
+            "step_id": "click-save",
+            "capability": "device.ui.click_named_element",
+            "target_platform": "desktop",
+            "title": "Click Save",
+            "arguments": {"name": "Save", "control_type": "Button"},
+        }],
+    }
+    devices = [{
+        "device_id": "desktop-1", "platform": "desktop", "status": "paired",
+        "capabilities": ["device.ui.click_named_element"],
+    }]
+    result = _safe_task_plan(plan, "Click the Save button", runtime, devices, "phone-1")
+    assert result["task_id"] == "task-ui-1"
+    assert runtime.created["steps"][0]["capability"] == "device.ui.click_named_element"
+    assert runtime.created["origin_device_id"] == "phone-1"
