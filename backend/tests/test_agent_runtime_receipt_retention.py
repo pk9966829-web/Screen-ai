@@ -174,6 +174,27 @@ def test_approval_task_expiry_cannot_be_extended(tmp_path):
         )
 
 
+def test_scheduled_approval_expiry_must_be_after_scheduled_start(tmp_path):
+    runtime = AgentRuntime(tmp_path / "agent.sqlite3")
+    scheduled = datetime.now(timezone.utc) + timedelta(hours=2)
+    expires = datetime.now(timezone.utc) + timedelta(hours=1)
+    with pytest.raises(AgentRuntimeError, match="expires_at"):
+        runtime.create_task(
+            goal="Click later",
+            owner_user_id="user-1",
+            origin_device_id="phone-1",
+            scheduled_at=scheduled.isoformat(),
+            expires_at=expires.isoformat(),
+            steps=[{
+                "step_id": "step-click",
+                "title": "Click the selected control",
+                "capability": "device.mouse.click",
+                "target_platform": "desktop",
+                "arguments": {"x": 100, "y": 100, "button": "left"},
+            }],
+        )
+
+
 def test_expired_approval_task_is_failed_and_pending_steps_invalidated(tmp_path):
     runtime = AgentRuntime(tmp_path / "agent.sqlite3")
     task = _approval_task(runtime)
