@@ -1,5 +1,5 @@
 from companion_brain import IMPLEMENTED_EXECUTORS, _safe_task_plan, _validate_plan_arguments
-from agent_runtime import AgentRuntime
+from agent_runtime import AgentRuntime, CAPABILITIES
 
 
 class FakeRuntime:
@@ -145,3 +145,11 @@ def test_visual_ui_inspection_and_element_click_plans_are_bounded():
     assert not _validate_plan_arguments("device.ui.click_element", {"element_id": "a" * 20, "x": 10})
     assert "screen.inspect_elements" in IMPLEMENTED_EXECUTORS["desktop"]
     assert "device.ui.click_element" in IMPLEMENTED_EXECUTORS["desktop"]
+
+
+def test_generic_ui_element_click_is_high_risk_and_approval_gated():
+    details = CAPABILITIES["device.ui.click_element"]
+    assert details["risk"] == "high"
+    assert details["requires_permission"] is True
+    assert details["requires_approval"] is True
+    assert details["platforms"] == ["desktop"]
