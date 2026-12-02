@@ -58,23 +58,27 @@ def capture_foreground_ocr() -> dict[str, Any]:
         raise ScreenVisionError("Visual screen capture is available only on Windows.")
     try:
         from PIL import Image, ImageGrab, ImageOps
-        import pytesseract
-        from pytesseract import Output
+        import csv
+        import io
+        import subprocess
         from ctypes import wintypes
     except ImportError as exc:
         raise ScreenVisionError(
-            "Install Pillow, pytesseract, and the Tesseract OCR engine to use visual understanding."
+            "Install the Pillow dependency and the Tesseract OCR engine to use visual understanding."
         ) from exc
 
-    configured_tesseract = os.getenv("TESSERACT_CMD", "").strip()
-    if configured_tesseract:
-        pytesseract.pytesseract.tesseract_cmd = configured_tesseract
+    tesseract_command = os.getenv("TESSERACT_CMD", "").strip() or "tesseract"
     try:
-        pytesseract.get_tesseract_version()
-    except Exception as exc:
+        version = subprocess.run(
+            [tesseract_command, "--version"], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise ScreenVisionError(
             "Tesseract OCR engine was not found. Install it and add tesseract.exe to PATH, or set TESSERACT_CMD to its full path."
         ) from exc
+    if version.returncode != 0:
+        raise ScreenVisionError("Tesseract OCR engine failed its startup check.")
 
     user32 = ctypes.windll.user32
     user32.GetForegroundWindow.restype = wintypes.HWND
@@ -109,7 +113,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         raise ScreenVisionError("Foreground window dimensions exceed safe capture bounds.")
 
     prompt = (
-        f'Capture "{title}" temporarily for local OCR? The screenshot stays in memory and is discarded. '
+        f'Capture "{title}" temporarily for local OCR? The screenshot is passed to the local OCR engine through stdin and is discarded. '
         "Only up to 4,000 OCR characters and 30 text regions are sent to CHERRY AI and retained "
         "in this task receipt for up to one hour. Do not continue if sensitive information is visible."
     )
@@ -136,9 +140,28 @@ def capture_foreground_ocr() -> dict[str, Any]:
             )
             processed.close()
             processed = enlarged
-        data = pytesseract.image_to_data(
-            processed, output_type=Output.DICT, config="--oem 3 --psm 11", timeout=15
+        # Feed PNG bytes through stdin: pytesseract's normal helper writes images
+        # to temporary files, so invoke the fixed local Tesseract CLI directly.
+        image_buffer = io.BytesIO()
+        processed.save(image_buffer, format="PNG")
+        completed = subprocess.run(
+            [tesseract_command, "stdin", "stdout", "tsv", "--oem", "3", "--psm", "11"],
+            input=image_buffer.getvalue(), capture_output=True, timeout=15, check=False,
         )
+        image_buffer.close()
+        if completed.returncode != 0:
+            raise ScreenVisionError("Tesseract OCR failed to process the active window.")
+        rows = list(csv.DictReader(
+            io.StringIO(completed.stdout.decode("utf-8", errors="replace")), delimiter="\\t"
+        ))
+        data = {
+            "text": [row.get("text", "") for row in rows],
+            "conf": [row.get("conf", "-1") for row in rows],
+            "left": [row.get("left", "0") for row in rows],
+            "top": [row.get("top", "0") for row in rows],
+            "width": [row.get("width", "0") for row in rows],
+            "height": [row.get("height", "0") for row in rows],
+        }
         text, regions = parse_ocr_data(data, scale=scale, max_chars=4000, max_regions=30, min_confidence=35.0)
         if user32.GetForegroundWindow() != hwnd:
             raise ScreenVisionError("Foreground app changed during OCR; results discarded.")
