@@ -10,6 +10,7 @@ from typing import Any
 SAFE_CLICK_TYPES = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"}
 BLOCKED_TYPES = {"Edit", "Document", "Password", "Text", "Pane", "Window", "Custom"}
 MAX_ELEMENTS = 60
+MAX_UNIQUE_SCAN_ELEMENTS = 5000
 BLOCKED_LABEL_PATTERN = re.compile(
     r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|"
     r"share|invite|grant|revoke|sign\s*out|log\s*out|shutdown|restart|format|"
@@ -104,7 +105,7 @@ def _foreground_window() -> tuple[int, str]:
     return hwnd, title
 
 
-def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
+def _window_controls(hwnd: int, max_elements: int = MAX_ELEMENTS) -> list[tuple[Any, dict[str, Any]]]:
     try:
         import ctypes
         from ctypes import wintypes
@@ -135,7 +136,9 @@ def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
         ):
             continue
         found.append((wrapper, snapshot))
-        if len(found) >= MAX_ELEMENTS:
+        if len(found) >= max_elements:
+            if max_elements > MAX_ELEMENTS:
+                raise UIAutomationError("The UI tree exceeds the safe uniqueness-scan limit; refusing to guess a target.")
             break
     return found
 
@@ -214,7 +217,7 @@ def click_foreground_element_by_name(
     from ctypes import wintypes
 
     hwnd, title = _foreground_window()
-    _, target = select_unique_named_control(_window_controls(hwnd), target_name, control_type)
+    _, target = select_unique_named_control(_window_controls(hwnd, MAX_UNIQUE_SCAN_ELEMENTS), target_name, control_type)
     user32 = ctypes.windll.user32
     user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
     user32.MessageBoxW.restype = ctypes.c_int
@@ -230,7 +233,7 @@ def click_foreground_element_by_name(
         raise UIAutomationError("Local Windows user declined the named UI control click.")
     if int(user32.GetForegroundWindow() or 0) != hwnd:
         raise UIAutomationError("Foreground window changed after approval; click cancelled.")
-    wrapper, fresh = select_unique_named_control(_window_controls(hwnd), target_name, control_type)
+    wrapper, fresh = select_unique_named_control(_window_controls(hwnd, MAX_UNIQUE_SCAN_ELEMENTS), target_name, control_type)
     if fresh != target or int(user32.GetForegroundWindow() or 0) != hwnd:
         raise UIAutomationError("The selected UI control changed after approval; click cancelled.")
     try:
