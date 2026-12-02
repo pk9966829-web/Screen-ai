@@ -179,7 +179,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
-                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list"],
+                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe"],
                 },
             )
             assert desktop_complete.status_code == 200
@@ -290,6 +290,53 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert file_approved.json()["task"]["steps"][0]["state"] == "ready"
             file_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == file_task["task_id"] for item in file_available.json()["tasks"])
+
+            screen_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Observe the foreground application",
+                    "steps": [{
+                        "step_id": "step-screen-observe",
+                        "title": "Read visible accessible UI labels",
+                        "capability": "screen.observe",
+                        "target_platform": "desktop",
+                        "arguments": {},
+                    }],
+                },
+            )
+            assert screen_task_response.status_code == 200
+            screen_task = screen_task_response.json()["task"]
+            assert screen_task["steps"][0]["state"] == "awaiting_approval"
+            screen_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            screen_approval = next(
+                item for item in screen_approvals.json()["approvals"]
+                if item["task_id"] == screen_task["task_id"]
+            )
+            screen_approved = client.post(
+                f"/agent/tasks/{screen_task['task_id']}/steps/step-screen-observe/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": screen_approval["confirmation_digest"]},
+            )
+            assert screen_approved.status_code == 200
+            screen_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == screen_task["task_id"] for item in screen_available.json()["tasks"])
+
+            invalid_screen_args = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Attempt screen capture with extra arguments",
+                    "steps": [{
+                        "step_id": "step-screen-invalid",
+                        "title": "Invalid screen observation",
+                        "capability": "screen.observe",
+                        "target_platform": "desktop",
+                        "arguments": {"monitor": 2},
+                    }],
+                },
+            )
+            assert invalid_screen_args.status_code == 422
 
             traversal_response = client.post(
                 "/agent/tasks/request",
