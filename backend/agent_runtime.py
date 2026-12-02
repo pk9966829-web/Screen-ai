@@ -205,6 +205,7 @@ CLAIM_LEASE_SECONDS = 300
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
 SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
+APPROVAL_TASK_TTL = timedelta(minutes=15)
 SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text"}
 
 
@@ -369,6 +370,15 @@ class AgentRuntime:
                 scheduled_at = schedule_datetime.isoformat()
             except (TypeError, ValueError) as exc:
                 raise AgentRuntimeError("scheduled_at must be an ISO-8601 timestamp with a timezone.") from exc
+        has_approval = any(step["approval_required"] for step in normalized)
+        has_sensitive_arguments = any(step["capability"] in SENSITIVE_ARGUMENT_CAPABILITIES for step in normalized)
+        expiry_base = schedule_datetime or datetime.now(timezone.utc)
+        default_ttl = min(
+            ttl for enabled, ttl in (
+                (has_approval, APPROVAL_TASK_TTL),
+                (has_sensitive_arguments, SENSITIVE_RECEIPT_TTL),
+            ) if enabled
+        ) if has_approval or has_sensitive_arguments else None
         if expires_at is not None:
             try:
                 parsed_expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
@@ -377,16 +387,13 @@ class AgentRuntime:
                 parsed_expiry = parsed_expiry.astimezone(timezone.utc)
                 if parsed_expiry <= datetime.now(timezone.utc):
                     raise ValueError("expiry must be in the future")
-                if any(step["capability"] in SENSITIVE_ARGUMENT_CAPABILITIES for step in normalized):
-                    expiry_base = schedule_datetime or datetime.now(timezone.utc)
-                    if parsed_expiry > expiry_base + SENSITIVE_RECEIPT_TTL:
-                        raise ValueError("sensitive task content may be retained for no more than one hour")
+                if default_ttl is not None and parsed_expiry > expiry_base + default_ttl:
+                    raise ValueError("approval and sensitive task data may be retained for no more than their short expiry window")
                 expires_at = parsed_expiry.isoformat()
             except (TypeError, ValueError) as exc:
-                raise AgentRuntimeError("expires_at must be a future ISO-8601 timestamp with a timezone.") from exc
-        elif any(step["capability"] in SENSITIVE_ARGUMENT_CAPABILITIES for step in normalized):
-            expiry_base = schedule_datetime or datetime.now(timezone.utc)
-            expires_at = (expiry_base + SENSITIVE_RECEIPT_TTL).isoformat()
+                raise AgentRuntimeError("expires_at must be a future ISO-8601 timestamp within the permitted retention window.") from exc
+        elif default_ttl is not None:
+            expires_at = (expiry_base + default_ttl).isoformat()
         is_future = bool(scheduled_at and scheduled_at > now)
         initial_state = "scheduled" if is_future else ("awaiting_approval" if any(s["approval_required"] for s in normalized) else "planned")
         with self._connect() as db:
@@ -424,6 +431,11 @@ class AgentRuntime:
             task = db.execute("SELECT state, scheduled_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
                 raise AgentRuntimeError("Task not found.")
+            if self._task_expired(task_id, db):
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before approval.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                db.commit()
+                raise AgentRuntimeError("Task expired. Create a new request before approving.")
             step = db.execute(
                 "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
@@ -454,12 +466,22 @@ class AgentRuntime:
             db.commit()
         return self.get_task(task_id)
 
+    @staticmethod
+    def _task_expired(task_id: str, db: sqlite3.Connection) -> bool:
+        row = db.execute("SELECT expires_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+        return bool(row and row["expires_at"] and row["expires_at"] <= _now())
+
     def reject_step(self, task_id: str, step_id: str) -> dict[str, Any]:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
                 raise AgentRuntimeError("Task not found.")
+            if self._task_expired(task_id, db):
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before rejection.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                db.commit()
+                raise AgentRuntimeError("Task expired. It can no longer be approved or rejected.")
             step = db.execute(
                 "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
@@ -648,7 +670,37 @@ class AgentRuntime:
                 ('{"evidence_redacted":true}', *sorted(SENSITIVE_ARGUMENT_CAPABILITIES), _now()),
             )
 
+    def _expire_task_if_needed(self, task_id: str) -> bool:
+        """Atomically fail expired tasks and invalidate every unstarted step."""
+        now = _now()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute(
+                "SELECT state, expires_at FROM agent_tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            if not task:
+                db.commit()
+                return False
+            if task["state"] in {"completed", "failed", "cancelled"} or not task["expires_at"] or task["expires_at"] > now:
+                db.commit()
+                return False
+            db.execute(
+                """UPDATE agent_tasks SET state = 'failed', error = 'Task expired',
+                   updated_at = ? WHERE task_id = ? AND state NOT IN ('completed','failed','cancelled')""",
+                (now, task_id),
+            )
+            db.execute(
+                """UPDATE agent_steps SET state = 'skipped', finished_at = ?,
+                   error = 'Task expired before this step could start.'
+                   WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')""",
+                (now, task_id),
+            )
+            db.commit()
+            return True
+
     def get_task(self, task_id: str) -> dict[str, Any]:
+        self._expire_task_if_needed(task_id)
         self._purge_expired_sensitive_task_data()
         with self._connect() as db:
             task = db.execute("SELECT * FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
