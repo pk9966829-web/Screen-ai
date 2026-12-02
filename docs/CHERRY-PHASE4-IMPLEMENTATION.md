@@ -1,6 +1,6 @@
 # CHERRY AI Phase 4 — Full Device Execution
 
-Status: **In progress — keyboard/mouse execution, bounded screen observation, and approval-gated known-folder listing/text preview implemented; automated validation and Windows acceptance pending**  
+Status: **In progress — keyboard/mouse execution, bounded screen observation, and approval-gated known-folder listing, text preview, and create-only text-file writing implemented; automated validation and Windows acceptance pending**  
 Working branch: `feature/cherry-phase4-device-execution`  
 Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
 This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
@@ -52,10 +52,11 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ### 4.5 Files and folders
 - Implemented read-only listing for Desktop, Documents, and Downloads, returning at most 30 names and basic metadata.
 - Implemented bounded preview for UTF-8 TXT, Markdown, CSV, and LOG files: maximum 256 KB source file and 4,000 characters returned.
+- Implemented create-only TXT/Markdown file writing in existing known folders. It requires origin-device approval and a second native Windows prompt showing the destination and content preview; it never overwrites an existing file and uses a same-directory temporary file followed by an atomic rename.
 - File preview rejects absolute/drive-relative paths, parent traversal, symlinks, hidden files, sensitive filename patterns, unsupported extensions, oversized files, binary-like content, and non-UTF-8 text.
-- Both listing and preview require origin-device approval and a second native Windows confirmation showing the exact folder/file. The local prompt discloses that preview text is sent to the task service, retained in the task receipt, and redacted on the next task read after one hour.
+- Listing, preview, and creation require origin-device approval and a second native Windows confirmation. Preview text is retained in the task receipt and redacted on the next task read after one hour; create receipts store only destination, size, and hash.
 - Automated helper/API/executor tests have been added; execution on a real Windows profile remains pending.
-- Next: safe writes to user-selected destinations with temporary files and atomic replacement.
+- Remaining: user-selected arbitrary folders (with a native picker), safe writes to existing files with explicit overwrite approval, and dedicated delete/upload/share review flows.
 - Delete, overwrite, upload, and external sharing remain disabled until exact-target confirmation and dedicated review flows exist.
 
 ### 4.6 Browser-to-desktop handoff
