@@ -29,7 +29,7 @@ def resolve_known_folder(root: str, relative_path: str = ".") -> Path:
     from pathlib import PureWindowsPath
     windows_candidate = PureWindowsPath(relative_path)
     candidate = Path(relative_path)
-    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or any(part in {"..", ""} for part in candidate.parts):
+    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or any(part in {"..", ""} for part in candidate.parts) or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path):
         if relative_path not in {"", "."}:
             raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
     try:
@@ -62,7 +62,7 @@ def resolve_known_file(root: str, relative_path: str) -> Path:
     from pathlib import PureWindowsPath
     windows_candidate = PureWindowsPath(relative_path)
     candidate = Path(relative_path)
-    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or ".." in windows_candidate.parts or ".." in candidate.parts:
+    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or ".." in windows_candidate.parts or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path):
         raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
     if not candidate.name or candidate.name in {"", "."}:
         raise FileAccessError("A file name is required.")
@@ -169,7 +169,7 @@ def create_known_text_file(root: str, relative_path: str, content: str) -> dict[
         raise FileAccessError("File content contains unsupported control characters.")
     windows_candidate = PureWindowsPath(relative_path)
     candidate = Path(relative_path)
-    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or ".." in windows_candidate.parts or ".." in candidate.parts:
+    if windows_candidate.is_absolute() or windows_candidate.drive or candidate.is_absolute() or ".." in windows_candidate.parts or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path):
         raise FileAccessError("Absolute paths and parent-folder traversal are not allowed.")
     if candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith("."):
         raise FileAccessError("New files are limited to visible TXT and Markdown filenames.")
