@@ -35,6 +35,7 @@ def test_rejects_absolute_paths_parent_traversal_and_unknown_roots(tmp_path, mon
     for root, relative in (
         ("documents", "../Desktop"),
         ("documents", "C:Windows\\\\System32"),
+        ("documents", "folder:stream"),
         ("documents", str(tmp_path / "Desktop")),
         ("system", "."),
     ):
@@ -117,6 +118,7 @@ def test_create_known_text_file_rejects_unsafe_destinations_and_content(tmp_path
         ("C:outside.md", "hello"),
         (".hidden.md", "hello"),
         ("api_token.md", "hello"),
+        ("notes:stream.md", "hello"),
         ("notes.pdf", "hello"),
         ("new.md", "x" * 4001),
         ("new.txt", "bad" + chr(0) + "content"),
