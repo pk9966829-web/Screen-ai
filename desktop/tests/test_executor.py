@@ -291,6 +291,7 @@ def test_browser_and_power_capabilities_are_not_over_advertised():
     assert "device.mouse.click" in SUPPORTED_CAPABILITIES
     assert "device.mouse.scroll" in SUPPORTED_CAPABILITIES
     assert "device.files.list" in SUPPORTED_CAPABILITIES
+    assert "device.files.preview" in SUPPORTED_CAPABILITIES
     assert "screen.observe" in SUPPORTED_CAPABILITIES
     assert "device.pc.shutdown" not in SUPPORTED_CAPABILITIES
     assert "device.timer.create" not in SUPPORTED_CAPABILITIES
@@ -536,6 +537,55 @@ def test_screen_observation_receipt_contains_bounded_accessible_ui_only(monkeypa
     assert outcome["success"] is True
     assert outcome["verified"] is True
     assert outcome["receipt"]["local_result"]["observation"]["controls"][0]["text"] == "Save"
+
+
+def test_file_preview_requires_supported_relative_text_file():
+    executor, _, _ = make_executor()
+    assert "device.files.preview" in SUPPORTED_CAPABILITIES
+    _, spec = executor._build_command({
+        "capability": "device.files.preview",
+        "arguments": {"root": "documents", "relative_path": "notes.md"},
+    })
+    assert spec == {"kind": "files_preview", "root": "documents", "relative_path": "notes.md"}
+    for arguments in (
+        {"root": "documents", "relative_path": "../notes.md"},
+        {"root": "documents", "relative_path": "C:notes.md"},
+        {"root": "documents", "relative_path": ".env"},
+        {"root": "documents", "relative_path": "api_token.txt"},
+        {"root": "documents", "relative_path": "image.png"},
+    ):
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({"capability": "device.files.preview", "arguments": arguments})
+
+
+def test_file_preview_dispatch_requires_windows():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability, match="only on Windows"):
+        executor._dispatch_approved_file_preview("documents", "notes.txt")
+
+
+def test_file_preview_uses_local_approval_and_returns_bounded_preview(monkeypatch):
+    executor, _, _ = make_executor()
+    monkeypatch.setattr(
+        executor, "_dispatch_approved_file_preview",
+        lambda root, relative_path: {"success": True, "preview": {
+            "root": root, "relative_path": relative_path,
+            "preview": "safe text", "preview_chars": 9,
+        }},
+    )
+    monkeypatch.setattr(
+        executor, "_verify",
+        lambda specification, before_volume=None: {
+            "verified": True, "method": "test-preview-readback",
+        },
+    )
+    outcome = executor.execute_step({
+        "capability": "device.files.preview",
+        "arguments": {"root": "documents", "relative_path": "notes.md"},
+    })
+    assert outcome["success"] is True
+    assert outcome["verified"] is True
+    assert outcome["receipt"]["local_result"]["preview"]["preview"] == "safe text"
 
 
 def test_file_listing_requires_a_known_root_and_relative_path():
