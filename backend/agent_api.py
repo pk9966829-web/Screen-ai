@@ -236,6 +236,9 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Order submission requires a complete checkout summary and explicit approval.")
             if not isinstance(checkout.get("items"), list) or not checkout["items"] or not isinstance(checkout.get("total"), (int, float)) or checkout["total"] < 0:
                 raise HTTPException(status_code=422, detail="Checkout items and a non-negative total are required.")
+        elif capability in {"device.keyboard.shortcut", "device.keyboard.type_text"}:
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="Keyboard actions must remain medium-risk, desktop-only, and approval-gated.")
         elif not details or details["risk"] != "low" or details["requires_approval"]:
             raise HTTPException(status_code=403, detail="Phone requests are limited to supported low-risk actions or explicitly approval-gated actions.")
     task = _runtime_call(
@@ -330,12 +333,12 @@ def approve_origin_task_step(
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
     if not step or not step["approval_required"] or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This step is not awaiting approval.")
-    if step["capability"] != "commerce.order.place":
-        raise HTTPException(status_code=403, detail="This approval route is reserved for reviewed online orders.")
+    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text"}:
+        raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
     if any(previous["state"] != "completed" for previous in task["steps"][:step["position"]]):
-        raise HTTPException(status_code=409, detail="Finish the order preparation steps before approving checkout.")
+        raise HTTPException(status_code=409, detail="Complete the preceding task steps before approving this action.")
     if not hmac.compare_digest(_approval_digest(step["arguments"]), request.confirmation_digest):
-        raise HTTPException(status_code=409, detail="Checkout details changed. Review the updated total and approve again.")
+        raise HTTPException(status_code=409, detail="Action details changed. Review the updated request and approve again.")
     return {"success": True, "task": _runtime_call(runtime.approve_step, task_id, step_id)}
 
 
@@ -346,8 +349,8 @@ def reject_origin_task_step(task_id: str, step_id: str, authorization: str | Non
     if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device["device_id"]:
         raise HTTPException(status_code=403, detail="Only the originating device in this account can reject the task.")
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
-    if not step or step["capability"] != "commerce.order.place" or step["state"] != "awaiting_approval":
-        raise HTTPException(status_code=409, detail="This order is not awaiting your approval.")
+    if not step or step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text"} or step["state"] != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="This action is not awaiting your approval.")
     return {"success": True, "task": _runtime_call(runtime.reject_step, task_id, step_id)}
 
 
