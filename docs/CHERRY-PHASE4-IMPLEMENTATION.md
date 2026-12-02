@@ -1,6 +1,6 @@
 # CHERRY AI Phase 4 — Full Device Execution
 
-Status: **In progress — desktop keyboard and bounded mouse execution implemented; automated validation pending**  
+Status: **In progress — keyboard/mouse execution and approval-gated known-folder listing implemented; automated validation and Windows acceptance pending**  
 Working branch: `feature/cherry-phase4-device-execution`  
 Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
 This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
@@ -52,10 +52,13 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Require user review/approval before any consequential input. Do not infer a click target from stale screenshots.
 
 ### 4.5 Files and folders
-- Start with fixed known folders and user-selected paths.
-- Add read/list/preview before write or delete.
-- Writes must be scoped to explicit user-selected destinations, use safe temporary files and atomic replacement where appropriate.
-- Delete, overwrite, upload, and external sharing require exact-target confirmation; no recursive bulk deletion.
+- Implemented initial read-only listing for Desktop, Documents, and Downloads.
+- Listing accepts only a relative subfolder path; absolute paths, drive-relative paths, parent traversal, and resolved paths outside the selected root are rejected.
+- Every listing requires origin-device approval and a second native Windows confirmation showing the exact folder.
+- Returns at most 30 names and basic metadata; file contents are never opened or uploaded by this capability. Receipts are deliberately bounded below the AgentRuntime 10 KB limit.
+- Automated helper/API/executor tests have been added; execution on a real Windows profile remains pending.
+- Next: add explicit file preview/read with content disclosure controls, then safe writes to user-selected destinations.
+- Delete, overwrite, upload, and external sharing remain disabled until exact-target confirmation and dedicated review flows exist.
 
 ### 4.6 Browser-to-desktop handoff
 - Reuse the Phase 3 browser session/task/approval system once Phase 3 changes are integrated and verified.
