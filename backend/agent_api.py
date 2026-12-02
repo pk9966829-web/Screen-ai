@@ -260,7 +260,7 @@ def request_agent_task(
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
             blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
-            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path) or candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
                 raise HTTPException(status_code=422, detail="Only non-sensitive relative TXT or Markdown destinations can be created.")
         elif capability == "device.files.preview":
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
@@ -287,7 +287,7 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Choose a supported known folder and a short relative path.")
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
-            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts:
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path):
                 raise HTTPException(status_code=422, detail="Absolute paths and parent-folder traversal are not allowed.")
         elif capability in {"device.mouse.click", "device.mouse.scroll"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
