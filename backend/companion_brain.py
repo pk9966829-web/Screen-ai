@@ -31,7 +31,7 @@ IMPLEMENTED_EXECUTORS = {
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
         "device.mouse.click", "device.mouse.scroll", "device.files.list",
-        "device.files.preview", "device.files.create_text", "screen.observe",
+        "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr",
     },
     "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page"},
 }
@@ -276,6 +276,8 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         except ValueError:
             return False
     if capability == "screen.observe":
+        return not arguments
+    if capability == "screen.capture_ocr":
         return not arguments
     if capability == "device.mouse.click":
         return (
