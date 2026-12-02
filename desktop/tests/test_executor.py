@@ -486,3 +486,11 @@ def test_mouse_dispatch_rejects_non_windows_without_sending():
     executor, _, _ = make_executor()
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_mouse("click", 10, 10, "left")
+
+
+def test_mouse_receipt_reports_delivery_only_not_application_outcome():
+    executor, _, _ = make_executor()
+    receipt = executor._verify({"kind": "mouse_click", "x": 10, "y": 10, "button": "left"})
+    assert receipt["verified"] is True
+    assert receipt["method"] == "windows_mouse_event_delivery_acknowledgement"
+    assert "not the target application's response" in receipt["detail"]
