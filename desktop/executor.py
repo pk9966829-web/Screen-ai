@@ -550,8 +550,8 @@ class DesktopExecutor:
             if not user32.GetWindowRect(child_hwnd, ctypes.byref(child_rect)):
                 return True
             controls.append({
-                "class": class_name[:40],
-                "text": label[:80],
+                "class": class_name[:32],
+                "text": label[:64],
                 "bounds": {
                     "left": int(child_rect.left), "top": int(child_rect.top),
                     "right": int(child_rect.right), "bottom": int(child_rect.bottom),
