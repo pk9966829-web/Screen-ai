@@ -510,6 +510,22 @@ class DesktopExecutor:
             if specification.get("kind") == "volume_action":
                 before_volume = self._read_windows_volume_percent()
 
+            # Re-check at the final dispatch boundary as stop requests can
+            # arrive after poll_once has claimed the task.
+            if self.stop_event.is_set():
+                message = "Executor stop was requested before the desktop action could be dispatched."
+                return {
+                    "success": False,
+                    "verified": False,
+                    "receipt": {
+                        "capability": capability,
+                        "command": command,
+                        "verification": {"verified": False, "detail": message},
+                    },
+                    "error": message,
+                    "retryable": False,
+                }
+
             local_result = route_local_command(command)
             if not isinstance(local_result, dict):
                 raise UnsupportedCapability("The local command router rejected this operation.")
