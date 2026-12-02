@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 from typing import Any
 
 
@@ -80,6 +81,24 @@ def capture_foreground_ocr() -> dict[str, Any]:
     if version.returncode != 0:
         raise ScreenVisionError("Tesseract OCR engine failed its startup check.")
 
+    language = os.getenv("TESSERACT_LANG", "eng").strip() or "eng"
+    if not re.fullmatch(r"[A-Za-z0-9_+.-]{1,64}", language):
+        raise ScreenVisionError("TESSERACT_LANG contains unsupported characters.")
+    try:
+        language_result = subprocess.run(
+            [tesseract_command, "--list-langs"], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ScreenVisionError("Tesseract language data could not be checked.") from exc
+    installed_languages = set(language_result.stdout.splitlines()[1:]) if language_result.returncode == 0 else set()
+    missing_languages = [item for item in language.split("+") if item not in installed_languages]
+    if missing_languages:
+        raise ScreenVisionError(
+            "Missing Tesseract language data: " + ", ".join(missing_languages)
+            + ". Install the matching traineddata files or choose an installed TESSERACT_LANG."
+        )
+
     user32 = ctypes.windll.user32
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -145,7 +164,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         image_buffer = io.BytesIO()
         processed.save(image_buffer, format="PNG")
         completed = subprocess.run(
-            [tesseract_command, "stdin", "stdout", "--oem", "3", "--psm", "11", "tsv"],
+            [tesseract_command, "stdin", "stdout", "--oem", "3", "--psm", "11", "-l", language, "tsv"],
             input=image_buffer.getvalue(), capture_output=True, timeout=15, check=False,
         )
         image_buffer.close()
