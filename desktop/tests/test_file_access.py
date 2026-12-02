@@ -34,6 +34,7 @@ def test_rejects_absolute_paths_parent_traversal_and_unknown_roots(tmp_path, mon
     _make_roots(tmp_path, monkeypatch)
     for root, relative in (
         ("documents", "../Desktop"),
+        ("documents", "C:Windows\\\\System32"),
         ("documents", str(tmp_path / "Desktop")),
         ("system", "."),
     ):
