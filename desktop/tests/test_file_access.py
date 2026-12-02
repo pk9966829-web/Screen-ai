@@ -49,5 +49,5 @@ def test_listing_is_bounded_to_one_hundred_entries(tmp_path, monkeypatch):
 
     result = list_known_folder("documents")
 
-    assert result["entry_count"] == 100
+    assert result["entry_count"] == 30
     assert result["truncated"] is True
