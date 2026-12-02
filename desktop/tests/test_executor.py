@@ -514,6 +514,19 @@ def test_file_listing_dispatch_requires_windows():
         executor._dispatch_approved_file_list("documents", ".")
 
 
+def test_file_listing_verification_reports_metadata_only():
+    executor, _, _ = make_executor()
+    # The verifier is exercised against a missing root in this non-Windows
+    # environment and must fail closed rather than claiming completion.
+    result = executor._verify({
+        "kind": "files_list",
+        "root": "documents",
+        "relative_path": ".",
+    })
+    assert result["verified"] is False
+    assert result["method"] == "known_folder_directory_enumeration"
+
+
 def test_mouse_receipt_reports_delivery_only_not_application_outcome():
     executor, _, _ = make_executor()
     receipt = executor._verify({"kind": "mouse_click", "x": 10, "y": 10, "button": "left"})
