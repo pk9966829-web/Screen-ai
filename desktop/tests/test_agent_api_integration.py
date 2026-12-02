@@ -40,7 +40,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": pairing_code,
-                    "capabilities": ["device.app.launch", "agent.task.request", "device.keyboard.shortcut"],
+                    "capabilities": ["device.app.launch"],
                 },
             )
             assert complete_response.status_code == 200
@@ -99,11 +99,28 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert result_response.status_code == 200
             assert result_response.json()["task"]["state"] == "completed"
 
-            # Medium-risk keyboard actions require both account-origin approval
-            # and the executor's separate native Windows consent prompt.
+            # Pair a phone as the originating device and a desktop as the
+            # execution device. Both account-origin approval and the executor's
+            # separate native Windows consent prompt are required.
+            phone_pairing = client.post(
+                "/agent/devices/pairing",
+                headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
+                json={"platform": "android", "label": "CHERRY AI approval phone"},
+            )
+            assert phone_pairing.status_code == 200
+            phone_complete = client.post(
+                "/agent/devices/pair",
+                json={
+                    "pairing_code": phone_pairing.json()["pairing"]["pairing_code"],
+                    "capabilities": ["agent.task.request"],
+                },
+            )
+            assert phone_complete.status_code == 200
+            phone_headers = {"Authorization": f"Bearer {phone_complete.json()['device']['device_token']}"}
+
             keyboard_task_response = client.post(
                 "/agent/tasks/request",
-                headers=device_headers,
+                headers=phone_headers,
                 json={
                     "goal": "Save the current document",
                     "steps": [{
@@ -122,7 +139,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
 
             approvals_response = client.get(
                 "/agent/tasks/pending-approvals",
-                headers=device_headers,
+                headers=phone_headers,
             )
             assert approvals_response.status_code == 200
             approval = next(
@@ -131,21 +148,38 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             )
             approved_response = client.post(
                 f"/agent/tasks/{keyboard_task['task_id']}/steps/step-save/approve-origin",
-                headers=device_headers,
+                headers=phone_headers,
                 json={"confirmation_digest": approval["confirmation_digest"]},
             )
             assert approved_response.status_code == 200
             assert approved_response.json()["task"]["steps"][0]["state"] == "ready"
 
+            desktop_pairing = client.post(
+                "/agent/devices/pairing",
+                headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
+                json={"platform": "desktop", "label": "CHERRY AI keyboard executor"},
+            )
+            assert desktop_pairing.status_code == 200
+            desktop_complete = client.post(
+                "/agent/devices/pair",
+                json={
+                    "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
+                    "capabilities": ["device.keyboard.shortcut"],
+                },
+            )
+            assert desktop_complete.status_code == 200
+            desktop_headers = {"Authorization": f"Bearer {desktop_complete.json()['device']['device_token']}"}
+
             available_after_approval = client.get(
                 "/agent/tasks/available",
-                headers=device_headers,
+                headers=desktop_headers,
             )
             assert any(
                 item["task_id"] == keyboard_task["task_id"]
                 and item["step_id"] == "step-save"
                 for item in available_after_approval.json()["tasks"]
             )
+
     finally:
         agent_api.runtime = original_runtime
         agent_api.devices = original_devices
