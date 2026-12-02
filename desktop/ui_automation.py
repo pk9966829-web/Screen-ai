@@ -188,10 +188,10 @@ def select_unique_named_control(
         raise UIAutomationError("That control label is blocked as a consequential action.")
     if control_type is not None and control_type not in SAFE_CLICK_TYPES:
         raise UIAutomationError("The requested control type is not supported for clicking.")
-    normalized = re.sub(r"\\s+", " ", target_name.strip()).casefold()
+    normalized = re.sub(r"\s+", " ", target_name.strip()).casefold()
     matches = [
         (wrapper, item) for wrapper, item in controls
-        if re.sub(r"\\s+", " ", str(item.get("name") or "").strip()).casefold() == normalized
+        if re.sub(r"\s+", " ", str(item.get("name") or "").strip()).casefold() == normalized
         and (control_type is None or item.get("control_type") == control_type)
     ]
     if len(matches) != 1:
