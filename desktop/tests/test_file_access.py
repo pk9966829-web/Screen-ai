@@ -52,3 +52,43 @@ def test_listing_is_bounded_to_one_hundred_entries(tmp_path, monkeypatch):
 
     assert result["entry_count"] == 30
     assert result["truncated"] is True
+
+from desktop.file_access import preview_known_file
+
+
+def test_preview_reads_only_bounded_utf8_text(tmp_path, monkeypatch):
+    _make_roots(tmp_path, monkeypatch)
+    docs = tmp_path / "Documents"
+    (docs / "guide.md").write_text("A" * 5000, encoding="utf-8")
+
+    result = preview_known_file("documents", "guide.md")
+
+    assert result["name"] == "guide.md"
+    assert result["preview"] == "A" * 4000
+    assert result["preview_chars"] == 4000
+    assert result["truncated"] is True
+    assert result["size_bytes"] == 5000
+
+
+def test_preview_rejects_sensitive_hidden_binary_and_unsupported_files(tmp_path, monkeypatch):
+    _make_roots(tmp_path, monkeypatch)
+    docs = tmp_path / "Documents"
+    (docs / ".notes.txt").write_text("hidden", encoding="utf-8")
+    (docs / "api_token.txt").write_text("sensitive", encoding="utf-8")
+    (docs / "image.png").write_bytes(b"not text")
+    (docs / "bad.txt").write_bytes(b"\\xff\\xfe")
+
+    for name in (".notes.txt", "api_token.txt", "image.png", "bad.txt"):
+        with pytest.raises(FileAccessError):
+            preview_known_file("documents", name)
+
+
+def test_preview_rejects_oversized_and_nul_containing_files(tmp_path, monkeypatch):
+    _make_roots(tmp_path, monkeypatch)
+    docs = tmp_path / "Documents"
+    (docs / "large.txt").write_bytes(b"x" * (256 * 1024 + 1))
+    (docs / "binary.txt").write_bytes(b"hello\\x00world")
+
+    for name in ("large.txt", "binary.txt"):
+        with pytest.raises(FileAccessError):
+            preview_known_file("documents", name)
