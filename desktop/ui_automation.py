@@ -160,8 +160,8 @@ def inspect_foreground_elements() -> dict[str, Any]:
     prompt = (
         f'CHERRY AI requests to inspect accessible button/menu/tab controls in "{title}". '
         "Text-entry fields, document contents, and screenshots are excluded. Up to 60 "
-        "control labels and positions will be sent to your task service and retained "
-        "in task evidence for up to one hour. Continue?"
+        "The app executable name, window title and bounds, plus up to 60 control labels and positions, "
+        "will be sent to your task service and retained in task evidence for up to one hour. Continue?"
     )
     flags = 0x00000004 | 0x00000030 | 0x00040000
     if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI UI element inspection", flags) != 6:
