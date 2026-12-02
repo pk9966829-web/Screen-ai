@@ -66,6 +66,16 @@ def capture_foreground_ocr() -> dict[str, Any]:
             "Install Pillow, pytesseract, and the Tesseract OCR engine to use visual understanding."
         ) from exc
 
+    configured_tesseract = os.getenv("TESSERACT_CMD", "").strip()
+    if configured_tesseract:
+        pytesseract.pytesseract.tesseract_cmd = configured_tesseract
+    try:
+        pytesseract.get_tesseract_version()
+    except Exception as exc:
+        raise ScreenVisionError(
+            "Tesseract OCR engine was not found. Install it and add tesseract.exe to PATH, or set TESSERACT_CMD to its full path."
+        ) from exc
+
     user32 = ctypes.windll.user32
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -121,7 +131,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
             processed.close()
             processed = enlarged
         data = pytesseract.image_to_data(
-            processed, output_type=Output.DICT, config="--oem 3 --psm 11"
+            processed, output_type=Output.DICT, config="--oem 3 --psm 11", timeout=15
         )
         text, regions = parse_ocr_data(data, scale=scale, max_chars=4000, max_regions=30, min_confidence=35.0)
         if user32.GetForegroundWindow() != hwnd:
