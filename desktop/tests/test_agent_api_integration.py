@@ -40,7 +40,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": pairing_code,
-                    "capabilities": ["device.app.launch"],
+                    "capabilities": ["device.app.launch", "agent.task.request", "device.keyboard.shortcut"],
                 },
             )
             assert complete_response.status_code == 200
@@ -98,6 +98,54 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             )
             assert result_response.status_code == 200
             assert result_response.json()["task"]["state"] == "completed"
+
+            # Medium-risk keyboard actions require both account-origin approval
+            # and the executor's separate native Windows consent prompt.
+            keyboard_task_response = client.post(
+                "/agent/tasks/request",
+                headers=device_headers,
+                json={
+                    "goal": "Save the current document",
+                    "steps": [{
+                        "step_id": "step-save",
+                        "title": "Send CTRL+S to the focused app",
+                        "capability": "device.keyboard.shortcut",
+                        "target_platform": "desktop",
+                        "arguments": {"shortcut": "CTRL+S"},
+                    }],
+                },
+            )
+            assert keyboard_task_response.status_code == 200
+            keyboard_task = keyboard_task_response.json()["task"]
+            assert keyboard_task["steps"][0]["state"] == "awaiting_approval"
+            assert keyboard_task["steps"][0]["approval_required"] is True
+
+            approvals_response = client.get(
+                "/agent/tasks/pending-approvals",
+                headers=device_headers,
+            )
+            assert approvals_response.status_code == 200
+            approval = next(
+                item for item in approvals_response.json()["approvals"]
+                if item["task_id"] == keyboard_task["task_id"]
+            )
+            approved_response = client.post(
+                f"/agent/tasks/{keyboard_task['task_id']}/steps/step-save/approve-origin",
+                headers=device_headers,
+                json={"confirmation_digest": approval["confirmation_digest"]},
+            )
+            assert approved_response.status_code == 200
+            assert approved_response.json()["task"]["steps"][0]["state"] == "ready"
+
+            available_after_approval = client.get(
+                "/agent/tasks/available",
+                headers=device_headers,
+            )
+            assert any(
+                item["task_id"] == keyboard_task["task_id"]
+                and item["step_id"] == "step-save"
+                for item in available_after_approval.json()["tasks"]
+            )
     finally:
         agent_api.runtime = original_runtime
         agent_api.devices = original_devices
