@@ -562,6 +562,35 @@ class DesktopExecutor:
         }
 
     @staticmethod
+    def _dispatch_approved_file_preview(root: str, relative_path: str) -> dict[str, Any]:
+        """Preview one bounded UTF-8 text file after two explicit approvals."""
+        if os.name != "nt":
+            raise UnsupportedCapability("File preview is available only on Windows.")
+        from desktop.file_access import FileAccessError, preview_known_file, resolve_known_file
+        try:
+            target = resolve_known_file(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        prompt = (
+            f"CHERRY AI requests to preview up to 4,000 characters from:\\n{target}"
+            "\\n\\nThe preview will be sent to your CHERRY AI task service and retained in this task receipt. Continue?"
+        )
+        if user32.MessageBoxW(None, prompt, "Approve CHERRY AI file preview",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined file preview.")
+        try:
+            preview = preview_known_file(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        preview["target_file"] = str(target)
+        preview["method"] = "bounded_utf8_file_preview_after_native_local_approval"
+        return {"success": True, "preview": preview}
+
+    @staticmethod
     def _dispatch_approved_file_list(root: str, relative_path: str) -> dict[str, Any]:
         """List one approved known folder after a native Windows confirmation."""
         if os.name != "nt":
@@ -884,6 +913,25 @@ class DesktopExecutor:
                 "method": "windows_visible_child_control_enumeration",
                 "detail": "Accessible UI labels were captured from the approved foreground window. This is not a screenshot or OCR and may omit canvas-rendered or inaccessible content.",
             }
+
+        if kind == "files_preview":
+            try:
+                from desktop.file_access import preview_known_file
+                observed = preview_known_file(
+                    specification["root"], specification["relative_path"]
+                )
+                return {
+                    "verified": True,
+                    "method": "known_folder_utf8_preview_readback",
+                    "preview_chars": observed["preview_chars"],
+                    "detail": "The approved UTF-8 text preview was read successfully within the size and character limits.",
+                }
+            except Exception as exc:
+                return {
+                    "verified": False,
+                    "method": "known_folder_utf8_preview_readback",
+                    "detail": f"The file preview could not be independently repeated: {type(exc).__name__}.",
+                }
 
         if kind == "files_list":
             try:
