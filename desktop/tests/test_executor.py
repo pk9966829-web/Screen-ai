@@ -292,6 +292,7 @@ def test_browser_and_power_capabilities_are_not_over_advertised():
     assert "device.mouse.scroll" in SUPPORTED_CAPABILITIES
     assert "device.files.list" in SUPPORTED_CAPABILITIES
     assert "device.files.preview" in SUPPORTED_CAPABILITIES
+    assert "device.files.create_text" in SUPPORTED_CAPABILITIES
     assert "screen.observe" in SUPPORTED_CAPABILITIES
     assert "device.pc.shutdown" not in SUPPORTED_CAPABILITIES
     assert "device.timer.create" not in SUPPORTED_CAPABILITIES
@@ -537,6 +538,66 @@ def test_screen_observation_receipt_contains_bounded_accessible_ui_only(monkeypa
     assert outcome["success"] is True
     assert outcome["verified"] is True
     assert outcome["receipt"]["local_result"]["observation"]["controls"][0]["text"] == "Save"
+
+
+def test_create_text_file_requires_known_root_relative_txt_or_markdown():
+    executor, _, _ = make_executor()
+    assert "device.files.create_text" in SUPPORTED_CAPABILITIES
+    _, spec = executor._build_command({
+        "capability": "device.files.create_text",
+        "arguments": {
+            "root": "documents", "relative_path": "notes.md",
+            "content": "# Notes",
+        },
+    })
+    assert spec == {
+        "kind": "files_create_text", "root": "documents",
+        "relative_path": "notes.md", "content": "# Notes",
+    }
+    for arguments in (
+        {"root": "documents", "relative_path": "../notes.md", "content": "x"},
+        {"root": "documents", "relative_path": "C:notes.md", "content": "x"},
+        {"root": "documents", "relative_path": "api_token.md", "content": "x"},
+        {"root": "documents", "relative_path": "notes.pdf", "content": "x"},
+        {"root": "documents", "relative_path": "notes.md", "content": "x" * 4001},
+        {"root": "documents", "relative_path": "notes.md", "content": "x", "overwrite": True},
+    ):
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({"capability": "device.files.create_text", "arguments": arguments})
+
+
+def test_create_text_file_dispatch_requires_windows():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability, match="only on Windows"):
+        executor._dispatch_approved_file_create("documents", "notes.md", "hello")
+
+
+def test_create_text_file_uses_approval_bridge_and_hash_receipt(monkeypatch):
+    executor, _, _ = make_executor()
+    monkeypatch.setattr(
+        executor, "_dispatch_approved_file_create",
+        lambda root, relative_path, content: {
+            "success": True,
+            "created_file": {"target": f"{root}/{relative_path}", "sha256": "a" * 64},
+        },
+    )
+    monkeypatch.setattr(
+        executor, "_verify",
+        lambda specification, before_volume=None: {
+            "verified": True, "method": "test-created-file-hash",
+        },
+    )
+    monkeypatch.setattr(
+        "desktop.executor.route_local_command",
+        lambda _command: pytest.fail("File creation must not pass through the command router."),
+    )
+    outcome = executor.execute_step({
+        "capability": "device.files.create_text",
+        "arguments": {"root": "documents", "relative_path": "notes.md", "content": "hello"},
+    })
+    assert outcome["success"] is True
+    assert outcome["verified"] is True
+    assert outcome["receipt"]["local_result"]["created_file"]["sha256"] == "a" * 64
 
 
 def test_file_preview_requires_supported_relative_text_file():
