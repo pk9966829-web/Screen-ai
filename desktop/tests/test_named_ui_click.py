@@ -41,3 +41,32 @@ def test_named_control_rejects_consequential_or_malformed_labels():
         select_unique_named_control([_control("Save")], "Save\n")
     with pytest.raises(UIAutomationError, match="supported"):
         select_unique_named_control([_control("Save")], "Save", "Edit")
+
+
+def test_control_snapshot_excludes_newline_injected_accessible_labels():
+    from desktop.ui_automation import _control_snapshot
+
+    class Info:
+        control_type = "Button"
+        name = "Save\\nDelete"
+        automation_id = "save"
+
+        @staticmethod
+        def is_visible():
+            return True
+
+        @staticmethod
+        def is_enabled():
+            return True
+
+    class Rect:
+        left, top, right, bottom = 0, 0, 10, 10
+
+    class Wrapper:
+        element_info = Info()
+
+        @staticmethod
+        def rectangle():
+            return Rect()
+
+    assert _control_snapshot(Wrapper(), 123) is None
