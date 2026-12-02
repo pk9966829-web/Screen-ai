@@ -515,6 +515,39 @@ def test_file_listing_dispatch_requires_windows():
         executor._dispatch_approved_file_list("documents", ".")
 
 
+def test_file_listing_uses_approval_bridge_and_returns_metadata_only(monkeypatch):
+    executor, _, _ = make_executor()
+    monkeypatch.setattr(
+        executor, "_dispatch_approved_file_list",
+        lambda root, relative_path: {
+            "success": True,
+            "listing": {
+                "root": root, "relative_path": relative_path,
+                "entries": [{"name": "notes.txt", "kind": "file", "size_bytes": 12}],
+            },
+        },
+    )
+    monkeypatch.setattr(
+        executor, "_verify",
+        lambda specification, before_volume=None: {
+            "verified": True, "method": "test-directory-enumeration",
+        },
+    )
+    monkeypatch.setattr(
+        "desktop.executor.route_local_command",
+        lambda _command: pytest.fail("File listing must not pass through the command router."),
+    )
+
+    outcome = executor.execute_step({
+        "capability": "device.files.list",
+        "arguments": {"root": "documents", "relative_path": "."},
+    })
+
+    assert outcome["success"] is True
+    assert outcome["verified"] is True
+    assert outcome["receipt"]["local_result"]["listing"]["entries"][0]["name"] == "notes.txt"
+
+
 def test_file_listing_verification_reports_metadata_only(monkeypatch):
     executor, _, _ = make_executor()
     monkeypatch.setattr(
