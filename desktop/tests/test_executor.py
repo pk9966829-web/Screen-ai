@@ -450,3 +450,39 @@ def test_keyboard_native_dispatch_rejects_non_windows_without_sending():
     executor, _, _ = make_executor()
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_keyboard("shortcut", "CTRL+S")
+
+
+
+def test_mouse_capabilities_are_bounded_and_require_explicit_targets():
+    executor, _, _ = make_executor()
+    assert "device.mouse.click" in SUPPORTED_CAPABILITIES
+    assert "device.mouse.scroll" in SUPPORTED_CAPABILITIES
+    _, click = executor._build_command({
+        "capability": "device.mouse.click",
+        "arguments": {"x": 640, "y": 480, "button": "left"},
+    })
+    assert click == {"kind": "mouse_click", "x": 640, "y": 480, "button": "left"}
+    _, scroll = executor._build_command({
+        "capability": "device.mouse.scroll",
+        "arguments": {"x": 640, "y": 480, "delta": -240},
+    })
+    assert scroll == {"kind": "mouse_scroll", "x": 640, "y": 480, "delta": -240}
+    for arguments in (
+        {"x": -1, "y": 2, "button": "left"},
+        {"x": 2, "y": 2, "button": "middle"},
+        {"x": 2, "y": 2, "button": "left", "double": True},
+    ):
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({"capability": "device.mouse.click", "arguments": arguments})
+    for delta in (0, 1, 1440, -1320, True):
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({
+                "capability": "device.mouse.scroll",
+                "arguments": {"x": 2, "y": 2, "delta": delta},
+            })
+
+
+def test_mouse_dispatch_rejects_non_windows_without_sending():
+    executor, _, _ = make_executor()
+    with pytest.raises(UnsupportedCapability, match="only on Windows"):
+        executor._dispatch_approved_mouse("click", 10, 10, "left")
