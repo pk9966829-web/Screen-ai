@@ -1,6 +1,6 @@
 # CHERRY AI Phase 4 — Full Device Execution
 
-Status: **In progress — keyboard/mouse execution, bounded screen observation, and approval-gated known-folder listing implemented; automated validation and Windows acceptance pending**  
+Status: **In progress — keyboard/mouse execution, bounded screen observation, and approval-gated known-folder listing/text preview implemented; automated validation and Windows acceptance pending**  
 Working branch: `feature/cherry-phase4-device-execution`  
 Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
 This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
@@ -66,13 +66,15 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ### 4.7 Contextual approvals
 - Origin-device approval digests are now bound to task ID, step ID, capability, target platform, and exact arguments; an approval hash cannot be reused for another task step.
 - Expired tasks are rejected by the origin-approval endpoint.
-- Keyboard, mouse, and known-folder listing additionally require a fresh native Windows confirmation showing the foreground target or exact folder.
+- Keyboard and mouse require a fresh native Windows confirmation showing the foreground target and exact input; screen observation, folder listing, and text preview require a native confirmation showing what UI/file data will be disclosed.
 - Remaining: add explicit approval expiry timestamps, invalidate pending approval on device revocation/cancellation/focus changes, and ensure every action-specific target is displayed before origin approval.
 - High-impact actions (send, purchase, delete, power, external sharing) remain disabled unless a dedicated reviewed flow exists.
 
 ### 4.8 Execution receipts
 - Distinguish requested, approved, dispatched, OS-accepted, and independently verified states.
-- Include task/step/device IDs, timestamps, bounded evidence, verifier method, and failure reason without secrets.
+- Receipts retain bounded action evidence, verifier method, and failure reason; input receipts distinguish OS delivery from application outcome.
+- Screen labels, folder metadata, and up to 4,000 characters of an explicitly approved text preview are stored in the task receipt; their native prompts disclose this before capture.
+- Remaining: add automatic retention/redaction for sensitive evidence and enforce receipt-size limits consistently across every capability.
 - Never report success merely because an API call or input event returned.
 
 ### 4.9 Chat and voice integration
