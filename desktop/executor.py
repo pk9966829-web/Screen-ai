@@ -592,7 +592,7 @@ class DesktopExecutor:
         prompt = (
             f"CHERRY AI requests to create a new file at:\\n{display_target}"
             f"\\n\\nContent preview:\\n{preview}"
-            "\\n\\nThis creates a new TXT/Markdown file only. Existing files will never be overwritten. Continue?"
+            "\\n\\nThis creates a new TXT/Markdown file only. Existing files will never be overwritten. Approved content is stored for task execution and redacted when task data is next accessed after one hour. Continue?"
         )
         from ctypes import wintypes
         user32 = ctypes.windll.user32
