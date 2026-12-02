@@ -98,12 +98,13 @@ from desktop.file_access import create_known_text_file
 
 def test_create_known_text_file_is_create_only_and_returns_hash_metadata(tmp_path, monkeypatch):
     _make_roots(tmp_path, monkeypatch)
-    result = create_known_text_file("documents", "notes.md", "# Project notes\\nHello")
+    content = "# Project notes" + chr(10) + "Hello"
+    result = create_known_text_file("documents", "notes.md", content)
     target = tmp_path / "Documents" / "notes.md"
 
-    assert target.read_text(encoding="utf-8") == "# Project notes\\nHello"
+    assert target.read_text(encoding="utf-8") == content
     assert result["created"] is True
-    assert result["size_bytes"] == len("# Project notes\\nHello".encode("utf-8"))
+    assert result["size_bytes"] == len(content.encode("utf-8"))
     assert len(result["sha256"]) == 64
     with pytest.raises(FileAccessError, match="already exists"):
         create_known_text_file("documents", "notes.md", "overwrite attempt")
@@ -118,7 +119,7 @@ def test_create_known_text_file_rejects_unsafe_destinations_and_content(tmp_path
         ("api_token.md", "hello"),
         ("notes.pdf", "hello"),
         ("new.md", "x" * 4001),
-        ("new.txt", "bad\\x00content"),
+        ("new.txt", "bad" + chr(0) + "content"),
     ):
         with pytest.raises(FileAccessError):
             create_known_text_file("documents", path, content)
