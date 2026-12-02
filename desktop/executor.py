@@ -53,6 +53,7 @@ SUPPORTED_CAPABILITIES = (
     "device.files.preview",
     "device.files.create_text",
     "screen.observe",
+    "screen.capture_ocr",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -414,6 +415,11 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("Screen observation does not accept additional arguments.")
             return "approved foreground-window observation", {"kind": "screen_observe"}
+
+        if capability == "screen.capture_ocr":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("Visual screen capture does not accept arguments.")
+            return "approved active-window screenshot and local OCR", {"kind": "screen_capture_ocr"}
 
         if capability == "device.files.create_text":
             root = arguments.get("root")
@@ -974,6 +980,13 @@ class DesktopExecutor:
                 "detail": "Accessible UI labels were captured from the approved foreground window. This is not a screenshot or OCR and may omit canvas-rendered or inaccessible content.",
             }
 
+        if kind == "screen_capture_ocr":
+            return {
+                "verified": True,
+                "method": "foreground_window_local_ocr",
+                "detail": "OCR text was extracted locally from the approved foreground window. The screenshot was discarded; OCR accuracy and application state are not independently verified.",
+            }
+
         if kind == "files_create_text":
             try:
                 import hashlib
@@ -1109,6 +1122,12 @@ class DesktopExecutor:
                 local_result = self._dispatch_approved_keyboard("text", specification["text"])
             elif specification.get("kind") == "screen_observe":
                 local_result = self._dispatch_approved_screen_observation()
+            elif specification.get("kind") == "screen_capture_ocr":
+                from desktop.screen_vision import ScreenVisionError, capture_foreground_ocr
+                try:
+                    local_result = capture_foreground_ocr()
+                except ScreenVisionError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "files_create_text":
                 local_result = self._dispatch_approved_file_create(
                     specification["root"], specification["relative_path"], specification["content"]
