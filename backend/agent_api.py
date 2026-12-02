@@ -274,7 +274,7 @@ def request_agent_task(
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
             blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
-            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path) or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
                 raise HTTPException(status_code=422, detail="This file path or file type is not allowed for preview.")
         elif capability == "device.files.list":
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
