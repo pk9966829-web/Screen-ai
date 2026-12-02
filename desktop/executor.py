@@ -37,8 +37,9 @@ TOKEN_ACCOUNT = "device_token"
 DEVICE_ID_ACCOUNT = "device_id"
 
 # Keep this list limited to capabilities that this adapter can execute safely.
-# Keyboard injection, power actions, alarms, and demo-only timers are deliberately
-# not advertised until their approval and verification paths are implemented.
+# Keyboard input is advertised only with fixed allow-lists, account-origin
+# approval, a second native Windows consent prompt, and delivery-only receipts.
+# Power actions, alarms, and demo-only timers remain intentionally unadvertised.
 SUPPORTED_CAPABILITIES = (
     "device.app.launch",
     "device.browser.open_url",
