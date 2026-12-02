@@ -19,7 +19,7 @@ def test_capture_context_keeps_uia_when_ocr_is_unavailable(monkeypatch):
     monkeypatch.setattr(screen_context, "_read_foreground_window_metadata", _window)
     monkeypatch.setattr(
         "desktop.screen_vision.capture_foreground_ocr",
-        lambda: (_ for _ in ()).throw(ScreenVisionError("Tesseract missing")),
+        lambda _metadata=None: (_ for _ in ()).throw(ScreenVisionError("Tesseract missing")),
     )
     monkeypatch.setattr(
         "desktop.ui_automation.inspect_foreground_elements",
@@ -47,13 +47,13 @@ def test_capture_context_withholds_data_if_foreground_identity_changes(monkeypat
     monkeypatch.setattr(screen_context, "_read_foreground_window_metadata", metadata)
     monkeypatch.setattr(
         "desktop.screen_vision.capture_foreground_ocr",
-        lambda: {"success": True, "observation": {
+        lambda _metadata=None: {"success": True, "observation": {
             "window_title": "Editor", "text": "stale", "regions": [],
         }},
     )
     ui_called = False
 
-    def forbidden_ui():
+    def forbidden_ui(_metadata=None):
         nonlocal ui_called
         ui_called = True
         raise AssertionError("UIA must be skipped after foreground identity changes.")
@@ -72,13 +72,13 @@ def test_capture_context_keeps_ocr_when_uia_raises_unexpectedly(monkeypatch):
     monkeypatch.setattr(screen_context, "_read_foreground_window_metadata", _window)
     monkeypatch.setattr(
         "desktop.screen_vision.capture_foreground_ocr",
-        lambda: {"success": True, "observation": {
+        lambda _metadata=None: {"success": True, "observation": {
             "window_title": "Editor", "text": "Current page", "regions": [],
         }},
     )
     monkeypatch.setattr(
         "desktop.ui_automation.inspect_foreground_elements",
-        lambda: (_ for _ in ()).throw(RuntimeError("native adapter failure")),
+        lambda _metadata=None: (_ for _ in ()).throw(RuntimeError("native adapter failure")),
     )
     observation = screen_context.capture_screen_context()["observation"]
     assert observation["source_status"] == {"ocr": "available", "ui_automation": "unavailable"}
