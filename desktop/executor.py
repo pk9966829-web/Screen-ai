@@ -676,6 +676,13 @@ class DesktopExecutor:
                 "detail": "Windows accepted all keyboard input events after local approval. This confirms input delivery only, not the target application's processing or saving.",
             }
 
+        if kind in {"mouse_click", "mouse_scroll"}:
+            return {
+                "verified": True,
+                "method": "windows_mouse_event_delivery_acknowledgement",
+                "detail": "Windows accepted the mouse event after local approval. This confirms input delivery only, not the target application's response or resulting state.",
+            }
+
         if kind == "volume_set":
             observed = self._read_windows_volume_percent()
             expected = float(specification["percent"])
