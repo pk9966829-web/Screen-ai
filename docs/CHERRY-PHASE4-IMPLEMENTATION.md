@@ -59,7 +59,9 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Delete, overwrite, upload, and external sharing remain disabled until exact-target confirmation and dedicated review flows exist.
 
 ### 4.6 Browser-to-desktop handoff
-- Reuse the Phase 3 browser session/task/approval system once Phase 3 changes are integrated and verified.
+- Blocked pending deliberate Phase 3 reconciliation: PR #70 (`feature/cherry-phase3-browser-foundation`) is still open and draft, and the user's uncommitted local Phase 3 changes are not present on this branch.
+- Do not merge or overwrite Phase 3 work as part of this Phase 4 branch.
+- Once Phase 3 is reconciled and verified, reuse its browser session/task/approval system.
 - Transfer only validated task context and receipts; do not transfer browser cookies or secrets.
 - Browser navigation must not silently become a desktop input action.
 
