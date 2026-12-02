@@ -66,8 +66,10 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Browser navigation must not silently become a desktop input action.
 
 ### 4.7 Contextual approvals
-- Approval identifies the exact device, foreground application, action, target, payload preview, and consequences.
-- Approval is single-use, short-lived, replay-resistant, and invalidated by focus change, account/device revocation, task cancellation, or payload mutation.
+- Origin-device approval digests are now bound to task ID, step ID, capability, target platform, and exact arguments; an approval hash cannot be reused for another task step.
+- Expired tasks are rejected by the origin-approval endpoint.
+- Keyboard, mouse, and known-folder listing additionally require a fresh native Windows confirmation showing the foreground target or exact folder.
+- Remaining: add explicit approval expiry timestamps, invalidate pending approval on device revocation/cancellation/focus changes, and ensure every action-specific target is displayed before origin approval.
 - High-impact actions (send, purchase, delete, power, external sharing) remain disabled unless a dedicated reviewed flow exists.
 
 ### 4.8 Execution receipts
