@@ -613,6 +613,29 @@ class DesktopExecutor:
             if not isinstance(step_id, str) or not step_id:
                 LOGGER.error("Claim response for task %s did not contain a step ID.", task_id)
                 continue
+
+            # The available-task list is only a snapshot. Another worker or an
+            # approval/cancellation transition may change the eligible step
+            # before this device claims it. Never execute a different step from
+            # the one this poll cycle advertised.
+            advertised_step_id = advertised.get("step_id")
+            if advertised_step_id and advertised_step_id != step_id:
+                LOGGER.warning(
+                    "Skipping stale task advertisement: task=%s advertised_step=%s claimed_step=%s",
+                    task_id,
+                    advertised_step_id,
+                    step_id,
+                )
+                continue
+
+            # A stop request may arrive while the network claim is in flight.
+            # Do not begin a new OS action after shutdown has been requested;
+            # the server-side claim lease will make the unstarted step eligible
+            # again after its bounded lease expires.
+            if self.stop_event.is_set():
+                LOGGER.info("Stop requested after claiming task %s; leaving the unstarted claim to expire.", task_id)
+                break
+
             outcome = self.execute_step(step)
             self.submit_result(task_id, step_id, outcome)
             processed += 1
