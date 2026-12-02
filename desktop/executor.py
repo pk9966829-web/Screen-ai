@@ -447,6 +447,105 @@ class DesktopExecutor:
         raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
 
     @staticmethod
+    def _dispatch_approved_screen_observation() -> dict[str, Any]:
+        """Read bounded accessible UI labels from the foreground window after consent."""
+        if os.name != "nt":
+            raise UnsupportedCapability("Screen observation is available only on Windows.")
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise UnsupportedCapability("No foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        title_len = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, title_len)].strip()
+        lowered = title.lower()
+        if not title or "cherry ai" in lowered or "vosi" in lowered:
+            raise UnsupportedCapability("Refusing to observe CHERRY AI or an unidentified window.")
+
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise UnsupportedCapability("The foreground window bounds could not be read.")
+
+        prompt = (
+            f'CHERRY AI requests to read up to 30 visible UI labels from "{title}". '
+            "Text-entry controls are excluded. The captured labels and coordinates "
+            "will be sent to your CHERRY AI task service and retained in this task receipt. "
+            "Continue?"
+        )
+        if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI screen observation",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined screen observation.")
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed after approval; observation was cancelled.")
+
+        controls: list[dict[str, Any]] = []
+        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def collect(child_hwnd, _lparam):
+            if len(controls) >= 30:
+                return False
+            if not user32.IsWindowVisible(child_hwnd):
+                return True
+            class_buffer = ctypes.create_unicode_buffer(128)
+            class_len = user32.GetClassNameW(child_hwnd, class_buffer, len(class_buffer))
+            class_name = class_buffer.value[:max(0, class_len)]
+            # Never read edit controls: they may contain passwords, messages,
+            # search queries, or other user-entered private content.
+            if not class_name or class_name.casefold() == "edit" or "password" in class_name.casefold():
+                return True
+            text_buffer = ctypes.create_unicode_buffer(512)
+            text_len = user32.GetWindowTextW(child_hwnd, text_buffer, len(text_buffer))
+            label = text_buffer.value[:max(0, text_len)].strip()
+            if not label:
+                return True
+            child_rect = wintypes.RECT()
+            if not user32.GetWindowRect(child_hwnd, ctypes.byref(child_rect)):
+                return True
+            controls.append({
+                "class": class_name[:80],
+                "text": label[:120],
+                "bounds": {
+                    "left": int(child_rect.left), "top": int(child_rect.top),
+                    "right": int(child_rect.right), "bottom": int(child_rect.bottom),
+                },
+            })
+            return len(controls) < 30
+
+        callback = enum_proc_type(collect)
+        user32.EnumChildWindows.argtypes = [wintypes.HWND, enum_proc_type, wintypes.LPARAM]
+        user32.EnumChildWindows.restype = wintypes.BOOL
+        user32.EnumChildWindows(hwnd, callback, 0)
+        return {
+            "success": True,
+            "observation": {
+                "window_title": title[:200],
+                "window_bounds": {
+                    "left": int(rect.left), "top": int(rect.top),
+                    "right": int(rect.right), "bottom": int(rect.bottom),
+                },
+                "control_count": len(controls),
+                "truncated": len(controls) >= 30,
+                "controls": controls,
+                "method": "windows_visible_child_control_text",
+                "limitations": "This is accessible UI text only, not a screenshot or OCR. Editable controls are excluded; canvas-rendered or inaccessible content may be absent.",
+            },
+        }
+
+    @staticmethod
     def _dispatch_approved_file_list(root: str, relative_path: str) -> dict[str, Any]:
         """List one approved known folder after a native Windows confirmation."""
         if os.name != "nt":
