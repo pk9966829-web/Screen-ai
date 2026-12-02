@@ -48,3 +48,17 @@ def test_rejects_malformed_observation_shape():
     import pytest
     with pytest.raises(ValueError):
         compose_screen_context({"observation": "not-an-object"}, None)
+
+
+def test_foreground_app_title_must_match_source_window_title():
+    ocr = {"observation": {"window_title": "Old title", "text": "stale text"}}
+    uia = {"observation": {"window_title": "Old title", "elements": [{"name": "Save"}]}}
+    observation = compose_screen_context(
+        ocr, uia,
+        foreground_window={"application_name": "editor.exe", "window_title": "New title"},
+        window_identity_consistent=True,
+    )["observation"]
+    assert observation["window_consistent"] is False
+    assert observation["window_title"] is None
+    assert observation["text"] == ""
+    assert observation["interactive_elements"] == []
