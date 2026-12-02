@@ -329,6 +329,8 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
         return (
             not path.is_absolute() and not path.drive and ".." not in path.parts
+            and not any(ch in relative for ch in '< >:"|?*'.replace(" ", ""))
+            and not any(ord(ch) < 32 for ch in relative)
             and path.suffix.casefold() in {".txt", ".md", ".csv", ".log"}
             and not path.name.startswith(".")
             and not any(part in path.name.casefold() for part in blocked)
