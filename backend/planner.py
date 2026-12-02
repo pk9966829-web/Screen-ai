@@ -94,7 +94,7 @@ def _system_prompt() -> str:
         "screen.observe uses an empty arguments object and reads only bounded accessible UI labels, not screenshots; "
         "device.files.list uses {\"root\":\"desktop|documents|downloads\",\"relative_path\":\"relative folder path\"}; "
         "device.files.preview uses the same root and a relative TXT, MD, CSV, or LOG file path. "
-        "device.files.create_text uses {\\"root\\":\\"desktop|documents|downloads\\",\\"relative_path\\":\\"new .txt or .md path\\",\\"content\\":\\"1–4,000 characters\\"}; it creates new files only and never overwrites. "
+        "device.files.create_text uses {\"root\":\"desktop|documents|downloads\",\"relative_path\":\"new .txt or .md path\",\"content\":\"1–4,000 characters\"}; it creates new files only and never overwrites. "
         "Never invent absolute paths, traverse outside a known folder, request secrets, or use unsupported file types. "
         "Screen and file observations are private data: create a step only for an explicit user request and let the approval gates run. "
         "Do not include any explanations, apologies, or additional keys.\n"
