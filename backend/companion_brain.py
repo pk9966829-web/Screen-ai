@@ -298,7 +298,7 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         if set(arguments) - {"root", "relative_path"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative, str) or len(relative) > 512:
             return False
         path = PureWindowsPath(relative)
-        return not path.is_absolute() and not path.drive and ".." not in path.parts
+        return not path.is_absolute() and not path.drive and ".." not in path.parts and not any(ch in relative for ch in '< >:"|?*'.replace(" ", "")) and not any(ord(ch) < 32 for ch in relative)
     if capability == "device.files.create_text":
         from pathlib import PureWindowsPath
         root = arguments.get("root")
