@@ -37,24 +37,30 @@ def test_capture_context_keeps_uia_when_ocr_is_unavailable(monkeypatch):
 
 
 def test_capture_context_withholds_data_if_foreground_identity_changes(monkeypatch):
-    windows = iter([_window("before"), _window("after")])
-    monkeypatch.setattr(
-        screen_context, "_read_foreground_window_metadata",
-        lambda: next(windows),
-    )
+    calls = 0
+
+    def metadata():
+        nonlocal calls
+        calls += 1
+        return _window("before" if calls <= 2 else "after")
+
+    monkeypatch.setattr(screen_context, "_read_foreground_window_metadata", metadata)
     monkeypatch.setattr(
         "desktop.screen_vision.capture_foreground_ocr",
         lambda: {"success": True, "observation": {
             "window_title": "Editor", "text": "stale", "regions": [],
         }},
     )
-    monkeypatch.setattr(
-        "desktop.ui_automation.inspect_foreground_elements",
-        lambda: {"success": True, "observation": {
-            "window_title": "Editor", "elements": [{"name": "Save"}],
-        }},
-    )
+    ui_called = False
+
+    def forbidden_ui():
+        nonlocal ui_called
+        ui_called = True
+        raise AssertionError("UIA must be skipped after foreground identity changes.")
+
+    monkeypatch.setattr("desktop.ui_automation.inspect_foreground_elements", forbidden_ui)
     observation = screen_context.capture_screen_context()["observation"]
+    assert ui_called is False
     assert observation["window_identity_consistent"] is False
     assert observation["window_consistent"] is False
     assert observation["text"] == ""
