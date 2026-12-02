@@ -203,7 +203,7 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
-SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "device.files.list", "device.files.preview"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text"}
 
