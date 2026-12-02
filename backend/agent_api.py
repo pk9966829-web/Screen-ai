@@ -386,6 +386,8 @@ def list_origin_task_approvals(authorization: str | None = Header(default=None))
             continue
         if task.get("scheduled_at") and task["scheduled_at"] > now:
             continue
+        if task.get("expires_at") and task["expires_at"] <= now:
+            continue
         for index, step in enumerate(task["steps"]):
             if step["state"] != "awaiting_approval":
                 continue
