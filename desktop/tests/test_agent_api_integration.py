@@ -179,7 +179,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
-                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe"],
+                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe"],
                 },
             )
             assert desktop_complete.status_code == 200
@@ -290,6 +290,53 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert file_approved.json()["task"]["steps"][0]["state"] == "ready"
             file_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == file_task["task_id"] for item in file_available.json()["tasks"])
+
+            preview_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Preview my project notes",
+                    "steps": [{
+                        "step_id": "step-preview-notes",
+                        "title": "Preview approved Markdown file",
+                        "capability": "device.files.preview",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": "project-notes.md"},
+                    }],
+                },
+            )
+            assert preview_task_response.status_code == 200
+            preview_task = preview_task_response.json()["task"]
+            assert preview_task["steps"][0]["state"] == "awaiting_approval"
+            preview_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            preview_approval = next(
+                item for item in preview_approvals.json()["approvals"]
+                if item["task_id"] == preview_task["task_id"]
+            )
+            preview_approved = client.post(
+                f"/agent/tasks/{preview_task['task_id']}/steps/step-preview-notes/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": preview_approval["confirmation_digest"]},
+            )
+            assert preview_approved.status_code == 200
+            preview_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == preview_task["task_id"] for item in preview_available.json()["tasks"])
+
+            invalid_preview = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Preview an unsafe file",
+                    "steps": [{
+                        "step_id": "step-preview-unsafe",
+                        "title": "Attempt to preview environment secrets",
+                        "capability": "device.files.preview",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": ".env"},
+                    }],
+                },
+            )
+            assert invalid_preview.status_code == 422
 
             screen_task_response = client.post(
                 "/agent/tasks/request",
