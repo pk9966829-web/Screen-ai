@@ -170,12 +170,16 @@ def capture_screen_context() -> dict[str, Any]:
         ocr_time = _utc_now()
     except ScreenVisionError as exc:
         ocr_error = str(exc)[:300]
+    except Exception as exc:
+        ocr_error = f"Unexpected OCR adapter failure: {type(exc).__name__}"
 
     try:
         ui_result = inspect_foreground_elements()
         ui_time = _utc_now()
     except UIAutomationError as exc:
         ui_error = str(exc)[:300]
+    except Exception as exc:
+        ui_error = f"Unexpected UI Automation adapter failure: {type(exc).__name__}"
 
     final_window = _read_foreground_window_metadata()
     identity_consistent = initial_window["window_identity"] == final_window["window_identity"]
