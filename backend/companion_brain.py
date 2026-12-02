@@ -30,6 +30,8 @@ IMPLEMENTED_EXECUTORS = {
         "device.alarm.create", "device.volume.action", "device.app.launch", "device.browser.open_url", "device.keyboard.type_text", "device.keyboard.shortcut",
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
+        "device.mouse.click", "device.mouse.scroll", "device.files.list",
+        "device.files.preview", "screen.observe",
     },
     "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page"},
 }
@@ -273,6 +275,44 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
             return parsed.scheme == "https" and bool(parsed.hostname) and not parsed.username and not parsed.password
         except ValueError:
             return False
+    if capability == "screen.observe":
+        return not arguments
+    if capability == "device.mouse.click":
+        return (
+            set(arguments).issubset({"x", "y", "button"})
+            and integer("x", 0, 32767) and integer("y", 0, 32767)
+            and arguments.get("button", "left") in {"left", "right"}
+        )
+    if capability == "device.mouse.scroll":
+        delta = arguments.get("delta")
+        return (
+            set(arguments) == {"x", "y", "delta"}
+            and integer("x", 0, 32767) and integer("y", 0, 32767)
+            and isinstance(delta, int) and not isinstance(delta, bool)
+            and delta != 0 and abs(delta) <= 1200 and delta % 120 == 0
+        )
+    if capability == "device.files.list":
+        from pathlib import PureWindowsPath
+        root = arguments.get("root")
+        relative = arguments.get("relative_path", ".")
+        if set(arguments) - {"root", "relative_path"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative, str) or len(relative) > 512:
+            return False
+        path = PureWindowsPath(relative)
+        return not path.is_absolute() and not path.drive and ".." not in path.parts
+    if capability == "device.files.preview":
+        from pathlib import PureWindowsPath
+        root = arguments.get("root")
+        relative = arguments.get("relative_path")
+        if set(arguments) != {"root", "relative_path"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative, str) or not 1 <= len(relative) <= 512:
+            return False
+        path = PureWindowsPath(relative)
+        blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+        return (
+            not path.is_absolute() and not path.drive and ".." not in path.parts
+            and path.suffix.casefold() in {".txt", ".md", ".csv", ".log"}
+            and not path.name.startswith(".")
+            and not any(part in path.name.casefold() for part in blocked)
+        )
     if capability in {"device.bluetooth.settings.open", "device.wifi.settings.open",
                       "device.pc.shutdown", "device.pc.restart"}:
         return not arguments
