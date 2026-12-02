@@ -567,6 +567,11 @@ class AgentRuntime:
         self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            task_row = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if not task_row:
+                raise AgentRuntimeError("Task not found.")
+            if task_row["state"] in {"cancelled", "failed", "completed"}:
+                raise AgentRuntimeError("Terminal tasks cannot accept execution results.")
             step = db.execute(
                 "SELECT state, claimed_by, capability, attempt_count, max_attempts FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
@@ -575,11 +580,6 @@ class AgentRuntime:
                 raise AgentRuntimeError("Step not found.")
             if step["state"] != "running" or step["claimed_by"] != device_id:
                 raise AgentRuntimeError("Only the device holding the active execution claim can submit a result.")
-            task_row = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
-            if not task_row:
-                raise AgentRuntimeError("Task not found.")
-            if task_row["state"] in {"cancelled", "failed", "completed"}:
-                raise AgentRuntimeError("Terminal tasks cannot accept execution results.")
             completed = bool(success and verified and receipt)
             should_retry = bool(
                 not completed
