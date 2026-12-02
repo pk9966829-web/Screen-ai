@@ -455,8 +455,12 @@ class DesktopExecutor:
             control_type = arguments.get("control_type")
             if (set(arguments) not in ({"name"}, {"name", "control_type"})
                     or not isinstance(name, str) or not 1 <= len(name.strip()) <= 160
+                    or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in name)
                     or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})):
                 raise UnsupportedCapability("Named UI click requires an exact visible label and an optional supported control type.")
+            from desktop.ui_automation import is_safe_click_label
+            if not is_safe_click_label(name):
+                raise UnsupportedCapability("This control label is blocked as a consequential action.")
             return f"approved exact UI control click ({name.strip()})", {"kind": "ui_click_named_element", "name": name.strip(), "control_type": control_type}
 
         if capability == "device.ui.click_element":
