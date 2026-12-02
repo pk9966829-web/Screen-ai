@@ -165,7 +165,7 @@ def create_known_text_file(root: str, relative_path: str, content: str) -> dict[
         raise FileAccessError("Choose one new file using a short relative path.")
     if not isinstance(content, str) or not 1 <= len(content) <= MAX_PREVIEW_CHARS:
         raise FileAccessError("New text files must contain 1 to 4,000 characters.")
-    if chr(0) in content or any(ord(ch) < 32 and ch not in "\\n\\r\\t" for ch in content):
+    if chr(0) in content or any(ord(ch) < 32 and ord(ch) not in {9, 10, 13} for ch in content):
         raise FileAccessError("File content contains unsupported control characters.")
     windows_candidate = PureWindowsPath(relative_path)
     candidate = Path(relative_path)
