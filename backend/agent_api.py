@@ -256,8 +256,8 @@ def request_agent_task(
             if arguments not in (None, {}):
                 raise HTTPException(status_code=422, detail="UI inspection does not accept arguments.")
         elif capability == "device.ui.click_element":
-            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
-                raise HTTPException(status_code=403, detail="UI clicks must remain medium-risk, desktop-only, and approval-gated.")
+            if target_platform != "desktop" or not details or details["risk"] != "high" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="Generic UI clicks must remain high-risk, desktop-only, and approval-gated.")
             element_id = arguments.get("element_id") if isinstance(arguments, dict) else None
             if not isinstance(arguments, dict) or set(arguments) != {"element_id"} or not isinstance(element_id, str) or len(element_id) != 20 or any(char not in "0123456789abcdef" for char in element_id):
                 raise HTTPException(status_code=422, detail="UI click requires a fresh 20-character element ID from screen inspection.")
