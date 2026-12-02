@@ -39,6 +39,14 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "reversible": True,
         "description": "Enumerate enabled accessible Windows buttons, links, menus, tabs, checkboxes and radio buttons in the foreground window after local approval.",
     },
+    "screen.inspect_context": {
+        "platforms": ["desktop"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Collect separately consented local OCR and Windows UI Automation observations, preserving source timestamps, confidence, and coordinate provenance without retaining screenshots.",
+    },
     "device.ui.click_element": {
         "platforms": ["desktop"],
         "risk": "high",
@@ -227,7 +235,7 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
-SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "device.ui.click_element", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 APPROVAL_TASK_TTL = timedelta(minutes=15)
 SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text"}
