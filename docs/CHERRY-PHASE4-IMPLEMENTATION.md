@@ -78,6 +78,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Receipts retain bounded action evidence, verifier method, and failure reason; input receipts distinguish OS delivery from application outcome.
 - Screen labels, folder metadata, and up to 4,000 characters of an explicitly approved text preview are stored in the task receipt; their native prompts disclose this before capture.
 - Screen-observation, folder-listing, and text-preview receipts receive a one-hour expiry; expired evidence is redacted the next time task data is read. A background purge is still needed to guarantee deletion while the backend is idle.
+- Typed-text receipts also expire after one hour. Text-entry and create-file task arguments receive a one-hour task expiry and are redacted on the next task read; explicit longer retention is rejected.
 - Never report success merely because an API call or input event returned.
 
 ### 4.9 Chat and voice integration
