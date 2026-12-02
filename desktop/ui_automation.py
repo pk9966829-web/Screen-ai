@@ -1,0 +1,187 @@
+"""Windows UI Automation element discovery and precise, consent-gated clicking."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from typing import Any
+
+SAFE_CLICK_TYPES = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"}
+BLOCKED_TYPES = {"Edit", "Document", "Password", "Text", "Pane", "Window", "Custom"}
+MAX_ELEMENTS = 60
+
+
+class UIAutomationError(RuntimeError):
+    pass
+
+
+def element_identity(window_handle: int, control_type: str, name: str, automation_id: str,
+                     runtime_id: Any, bounds: dict[str, int]) -> str:
+    """Create a short, opaque ID tied to this exact live window/control snapshot."""
+    material = {
+        "hwnd": int(window_handle),
+        "type": str(control_type)[:40],
+        "name": str(name)[:160],
+        "automation_id": str(automation_id)[:120],
+        "runtime_id": list(runtime_id) if isinstance(runtime_id, (tuple, list)) else str(runtime_id or ""),
+        "bounds": {key: int(bounds[key]) for key in ("left", "top", "right", "bottom")},
+    }
+    encoded = json.dumps(material, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()[:20]
+
+
+def _control_snapshot(wrapper: Any, hwnd: int) -> dict[str, Any] | None:
+    info = wrapper.element_info
+    try:
+        if not info.is_visible() or not info.is_enabled():
+            return None
+        control_type = str(info.control_type or "")
+        if control_type in BLOCKED_TYPES or control_type not in SAFE_CLICK_TYPES:
+            return None
+        name = str(info.name or "").strip()
+        if not name or len(name) > 160:
+            return None
+        rectangle = wrapper.rectangle()
+        bounds = {
+            "left": int(rectangle.left), "top": int(rectangle.top),
+            "right": int(rectangle.right), "bottom": int(rectangle.bottom),
+        }
+        if bounds["right"] <= bounds["left"] or bounds["bottom"] <= bounds["top"]:
+            return None
+        automation_id = str(info.automation_id or "")[:120]
+        runtime_id = getattr(info, "runtime_id", None)
+        identity = element_identity(hwnd, control_type, name, automation_id, runtime_id, bounds)
+        return {
+            "element_id": identity,
+            "name": name,
+            "control_type": control_type,
+            "automation_id": automation_id,
+            "bounds": bounds,
+            "enabled": True,
+            "visible": True,
+        }
+    except Exception:
+        # A control that cannot be read consistently is not a safe target.
+        return None
+
+
+def _foreground_window() -> tuple[int, str]:
+    if os.name != "nt":
+        raise UIAutomationError("Windows UI Automation is available only on Windows.")
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
+    hwnd = int(user32.GetForegroundWindow() or 0)
+    if not hwnd:
+        raise UIAutomationError("No foreground window is available.")
+    buffer = ctypes.create_unicode_buffer(512)
+    length = user32.GetWindowTextW(hwnd, buffer, len(buffer))
+    title = buffer.value[:max(0, length)].strip()
+    if not title or "cherry ai" in title.casefold() or "vosi" in title.casefold():
+        raise UIAutomationError("Refusing to inspect CHERRY AI or an unidentified window.")
+    return hwnd, title
+
+
+def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
+    try:
+        from pywinauto import Desktop
+        window = Desktop(backend="uia").window(handle=hwnd)
+        descendants = window.descendants()
+    except Exception as exc:
+        raise UIAutomationError(f"Windows UI Automation could not inspect this app: {type(exc).__name__}.") from exc
+    found: list[tuple[Any, dict[str, Any]]] = []
+    for wrapper in descendants:
+        snapshot = _control_snapshot(wrapper, hwnd)
+        if snapshot:
+            found.append((wrapper, snapshot))
+            if len(found) >= MAX_ELEMENTS:
+                break
+    return found
+
+
+def inspect_foreground_elements() -> dict[str, Any]:
+    """List actionable, enabled UIA controls in the approved foreground window."""
+    import ctypes
+    from ctypes import wintypes
+
+    hwnd, title = _foreground_window()
+    user32 = ctypes.windll.user32
+    user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+    user32.MessageBoxW.restype = ctypes.c_int
+    prompt = (
+        f'CHERRY AI requests to inspect accessible button/menu/tab controls in "{title}". '
+        "Text-entry fields, document contents, and screenshots are excluded. Up to 60 "
+        "control labels and positions will be sent to your task service and retained "
+        "in task evidence for up to one hour. Continue?"
+    )
+    flags = 0x00000004 | 0x00000030 | 0x00040000
+    if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI UI element inspection", flags) != 6:
+        raise UIAutomationError("Local Windows user declined UI element inspection.")
+    if int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise UIAutomationError("Foreground window changed after approval; inspection cancelled.")
+    controls = _window_controls(hwnd)
+    if int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise UIAutomationError("Foreground window changed during inspection; results discarded.")
+    return {
+        "success": True,
+        "observation": {
+            "window_title": title[:200],
+            "window_handle": hwnd,
+            "element_count": len(controls),
+            "truncated": len(controls) >= MAX_ELEMENTS,
+            "elements": [item[1] for item in controls],
+            "method": "windows_uia_enabled_actionable_controls",
+            "limitations": "Only accessible, enabled buttons, hyperlinks, menu items, tabs, checkboxes and radio buttons are listed. Canvas and inaccessible controls may be absent. Element IDs expire when the UI or window changes.",
+        },
+    }
+
+
+def click_foreground_element(element_id: str) -> dict[str, Any]:
+    """Resolve an element ID against the live UI tree, prompt, re-resolve, then click."""
+    import ctypes
+    from ctypes import wintypes
+
+    if not isinstance(element_id, str) or len(element_id) != 20 or any(c not in "0123456789abcdef" for c in element_id):
+        raise UIAutomationError("A valid 20-character element ID from a fresh screen inspection is required.")
+    hwnd, title = _foreground_window()
+    matches = [(wrapper, item) for wrapper, item in _window_controls(hwnd) if item["element_id"] == element_id]
+    if len(matches) != 1:
+        raise UIAutomationError("That UI element is no longer present or is ambiguous. Inspect the screen again.")
+    _, target = matches[0]
+
+    user32 = ctypes.windll.user32
+    user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+    user32.MessageBoxW.restype = ctypes.c_int
+    bounds = target["bounds"]
+    prompt = (
+        f'CHERRY AI requests to click the {target["control_type"]} named "{target["name"]}" '
+        f'in "{title}" at [{bounds["left"]}, {bounds["top"]}, {bounds["right"]}, {bounds["bottom"]}]. '
+        "The target will be re-identified immediately before clicking. Continue?"
+    )
+    flags = 0x00000004 | 0x00000030 | 0x00040000
+    if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI precise UI click", flags) != 6:
+        raise UIAutomationError("Local Windows user declined the UI click.")
+    if int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise UIAutomationError("Foreground window changed after approval; click cancelled.")
+
+    current = [(wrapper, item) for wrapper, item in _window_controls(hwnd) if item["element_id"] == element_id]
+    if len(current) != 1:
+        raise UIAutomationError("The selected UI element changed after approval. Inspect the screen again.")
+    wrapper, fresh = current[0]
+    if fresh != target or int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise UIAutomationError("The selected UI element or foreground window changed; click cancelled.")
+    try:
+        wrapper.click_input()
+    except Exception as exc:
+        raise UIAutomationError(f"Windows could not deliver the click to the selected UI element: {type(exc).__name__}.") from exc
+    return {
+        "success": True,
+        "clicked_element": target,
+        "method": "windows_uia_reidentified_element_click",
+        "application_outcome_verified": False,
+        "detail": "Windows UI Automation delivered a click to the freshly re-identified control. The application's resulting state is not yet verified.",
+    }
