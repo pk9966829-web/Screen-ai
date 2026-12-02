@@ -15,7 +15,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
     if os.name != "nt":
         raise ScreenVisionError("Visual screen capture is available only on Windows.")
     try:
-        from PIL import ImageGrab, ImageOps
+        from PIL import Image, ImageGrab, ImageOps
         import pytesseract
         from pytesseract import Output
         from ctypes import wintypes
@@ -62,6 +62,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         raise ScreenVisionError("Foreground app changed after approval; capture cancelled.")
 
     image = None
+    processed = None
     try:
         image = ImageGrab.grab(bbox=(left, top, right, bottom), all_screens=True)
         if user32.GetForegroundWindow() != hwnd:
@@ -71,7 +72,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         if scale > 1:
             processed = processed.resize(
                 (int(processed.width * scale), int(processed.height * scale)),
-                ImageOps.Resampling.LANCZOS,
+                Image.Resampling.LANCZOS,
             )
         data = pytesseract.image_to_data(
             processed, output_type=Output.DICT, config="--oem 3 --psm 11"
@@ -100,7 +101,6 @@ def capture_foreground_ocr() -> dict[str, Any]:
             total += len(word) + 1
             if len(regions) >= 30:
                 break
-        processed.close()
         if user32.GetForegroundWindow() != hwnd:
             raise ScreenVisionError("Foreground app changed during OCR; results discarded.")
         return {
@@ -118,5 +118,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
             },
         }
     finally:
+        if processed is not None:
+            processed.close()
         if image is not None:
             image.close()
