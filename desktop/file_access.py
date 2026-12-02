@@ -104,7 +104,7 @@ def preview_known_file(root: str, relative_path: str) -> dict[str, Any]:
         raise FileAccessError("Only UTF-8 text files can be previewed.") from exc
     except OSError as exc:
         raise FileAccessError("Windows could not read the selected text file.") from exc
-    if "\\x00" in text:
+    if chr(0) in text:
         raise FileAccessError("Binary-like files cannot be previewed as text.")
     return {
         "root": root,
