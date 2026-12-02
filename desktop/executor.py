@@ -51,6 +51,7 @@ SUPPORTED_CAPABILITIES = (
     "device.mouse.scroll",
     "device.files.list",
     "device.files.preview",
+    "device.files.create_text",
     "screen.observe",
 )
 
@@ -414,6 +415,24 @@ class DesktopExecutor:
                 raise UnsupportedCapability("Screen observation does not accept additional arguments.")
             return "approved foreground-window observation", {"kind": "screen_observe"}
 
+        if capability == "device.files.create_text":
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path")
+            content = arguments.get("content")
+            if set(arguments) != {"root", "relative_path", "content"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+                raise UnsupportedCapability("Choose a supported known folder and one short relative destination path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+                raise UnsupportedCapability("Only non-sensitive relative TXT or Markdown destinations can be created.")
+            if not isinstance(content, str) or not 1 <= len(content) <= 4000 or chr(0) in content or any(ord(ch) < 32 and ord(ch) not in {9, 10, 13} for ch in content):
+                raise UnsupportedCapability("New text file content must contain 1–4,000 characters without unsupported controls.")
+            return f"approved create-only file {root}/{relative_path}", {
+                "kind": "files_create_text", "root": root,
+                "relative_path": relative_path, "content": content,
+            }
+
         if capability == "device.files.preview":
             root = arguments.get("root")
             relative_path = arguments.get("relative_path")
@@ -561,6 +580,34 @@ class DesktopExecutor:
                 "limitations": "This is accessible UI text only, not a screenshot or OCR. Editable controls are excluded; canvas-rendered or inaccessible content may be absent.",
             },
         }
+
+    @staticmethod
+    def _dispatch_approved_file_create(root: str, relative_path: str, content: str) -> dict[str, Any]:
+        """Create one new text file after origin-device and native Windows approval."""
+        if os.name != "nt":
+            raise UnsupportedCapability("Known-folder file creation is available only on Windows.")
+        from desktop.file_access import FileAccessError, create_known_text_file
+        display_target = f"{root}/{relative_path}"
+        preview = content[:200] + ("..." if len(content) > 200 else "")
+        prompt = (
+            f"CHERRY AI requests to create a new file at:\\n{display_target}"
+            f"\\n\\nContent preview:\\n{preview}"
+            "\\n\\nThis creates a new TXT/Markdown file only. Existing files will never be overwritten. Continue?"
+        )
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        if user32.MessageBoxW(None, prompt, "Approve CHERRY AI new text file",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined new file creation.")
+        try:
+            result = create_known_text_file(root, relative_path, content)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        result["target"] = display_target
+        result["method"] = "atomic_create_only_after_native_local_approval"
+        return {"success": True, "created_file": result}
 
     @staticmethod
     def _dispatch_approved_file_preview(root: str, relative_path: str) -> dict[str, Any]:
@@ -927,6 +974,29 @@ class DesktopExecutor:
                 "detail": "Accessible UI labels were captured from the approved foreground window. This is not a screenshot or OCR and may omit canvas-rendered or inaccessible content.",
             }
 
+        if kind == "files_create_text":
+            try:
+                import hashlib
+                from desktop.file_access import resolve_known_file
+                target = resolve_known_file(
+                    specification["root"], specification["relative_path"]
+                )
+                observed = target.read_bytes()
+                expected = hashlib.sha256(specification["content"].encode("utf-8")).hexdigest()
+                actual = hashlib.sha256(observed).hexdigest()
+                return {
+                    "verified": actual == expected,
+                    "method": "known_folder_new_file_sha256_readback",
+                    "size_bytes": len(observed),
+                    "detail": "The newly created file was read back and its SHA-256 hash was compared with the approved content." if actual == expected else "The created file did not match the approved content.",
+                }
+            except Exception as exc:
+                return {
+                    "verified": False,
+                    "method": "known_folder_new_file_sha256_readback",
+                    "detail": f"The new file could not be independently verified: {type(exc).__name__}.",
+                }
+
         if kind == "files_preview":
             try:
                 from desktop.file_access import preview_known_file
@@ -1039,6 +1109,10 @@ class DesktopExecutor:
                 local_result = self._dispatch_approved_keyboard("text", specification["text"])
             elif specification.get("kind") == "screen_observe":
                 local_result = self._dispatch_approved_screen_observation()
+            elif specification.get("kind") == "files_create_text":
+                local_result = self._dispatch_approved_file_create(
+                    specification["root"], specification["relative_path"], specification["content"]
+                )
             elif specification.get("kind") == "files_preview":
                 local_result = self._dispatch_approved_file_preview(
                     specification["root"], specification["relative_path"]
