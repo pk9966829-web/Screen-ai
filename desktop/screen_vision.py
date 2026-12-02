@@ -152,7 +152,7 @@ def capture_foreground_ocr() -> dict[str, Any]:
         if completed.returncode != 0:
             raise ScreenVisionError("Tesseract OCR failed to process the active window.")
         rows = list(csv.DictReader(
-            io.StringIO(completed.stdout.decode("utf-8", errors="replace")), delimiter="\\t"
+            io.StringIO(completed.stdout.decode("utf-8", errors="replace")), delimiter="\t"
         ))
         data = {
             "text": [row.get("text", "") for row in rows],
