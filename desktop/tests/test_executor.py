@@ -611,6 +611,7 @@ def test_file_preview_requires_supported_relative_text_file():
     for arguments in (
         {"root": "documents", "relative_path": "../notes.md"},
         {"root": "documents", "relative_path": "C:notes.md"},
+        {"root": "documents", "relative_path": "notes:stream.md"},
         {"root": "documents", "relative_path": ".env"},
         {"root": "documents", "relative_path": "api_token.txt"},
         {"root": "documents", "relative_path": "image.png"},
