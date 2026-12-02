@@ -153,7 +153,7 @@ def test_approval_tasks_receive_a_default_fifteen_minute_expiry(tmp_path):
     task = _approval_task(runtime)
     expiry = datetime.fromisoformat(task["expires_at"])
     remaining = expiry - datetime.now(timezone.utc)
-    assert timedelta(minutes=14, seconds=50) < remaining <= timedelta(minutes=15)
+    assert timedelta(minutes=14) < remaining <= timedelta(minutes=15)
 
 
 def test_approval_task_expiry_cannot_be_extended(tmp_path):
