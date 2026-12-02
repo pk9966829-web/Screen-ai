@@ -1343,10 +1343,13 @@ class DesktopExecutor:
         del token
         last_heartbeat = 0.0
         LOGGER.info("CHERRY AI desktop executor started.")
-        self.sync_capabilities_once()
+        capabilities_synced = False
         while not self.stop_event.is_set():
             now = time.monotonic()
             try:
+                if not capabilities_synced:
+                    self.sync_capabilities_once()
+                    capabilities_synced = True
                 if now - last_heartbeat >= self.heartbeat_interval:
                     self.heartbeat_once()
                     last_heartbeat = now
