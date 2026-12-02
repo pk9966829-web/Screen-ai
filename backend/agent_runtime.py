@@ -205,6 +205,7 @@ CLAIM_LEASE_SECONDS = 300
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
 SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "device.files.list", "device.files.preview"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
+SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text"}
 
 
 def _claim_timestamp_is_stale(claimed_at: str | None) -> bool:
@@ -358,14 +359,30 @@ class AgentRuntime:
 
         task_id = uuid.uuid4().hex
         now = _now()
+        schedule_datetime = None
         if scheduled_at is not None:
             try:
                 parsed_schedule = datetime.fromisoformat(str(scheduled_at).replace("Z", "+00:00"))
                 if parsed_schedule.tzinfo is None:
                     raise ValueError("timezone required")
-                scheduled_at = parsed_schedule.astimezone(timezone.utc).isoformat()
+                schedule_datetime = parsed_schedule.astimezone(timezone.utc)
+                scheduled_at = schedule_datetime.isoformat()
             except (TypeError, ValueError) as exc:
                 raise AgentRuntimeError("scheduled_at must be an ISO-8601 timestamp with a timezone.") from exc
+        if expires_at is not None:
+            try:
+                parsed_expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+                if parsed_expiry.tzinfo is None:
+                    raise ValueError("timezone required")
+                parsed_expiry = parsed_expiry.astimezone(timezone.utc)
+                if parsed_expiry <= datetime.now(timezone.utc):
+                    raise ValueError("expiry must be in the future")
+                expires_at = parsed_expiry.isoformat()
+            except (TypeError, ValueError) as exc:
+                raise AgentRuntimeError("expires_at must be a future ISO-8601 timestamp with a timezone.") from exc
+        elif any(step["capability"] in SENSITIVE_ARGUMENT_CAPABILITIES for step in normalized):
+            expiry_base = schedule_datetime or datetime.now(timezone.utc)
+            expires_at = (expiry_base + SENSITIVE_RECEIPT_TTL).isoformat()
         is_future = bool(scheduled_at and scheduled_at > now)
         initial_state = "scheduled" if is_future else ("awaiting_approval" if any(s["approval_required"] for s in normalized) else "planned")
         with self._connect() as db:
@@ -604,8 +621,8 @@ class AgentRuntime:
             ).fetchone()
         return self._step_dict(row) if row else None
 
-    def _purge_expired_receipts(self) -> None:
-        """Redact screen/file evidence after its short one-hour retention window."""
+    def _purge_expired_sensitive_task_data(self) -> None:
+        """Redact sensitive receipts and task arguments after their short retention window."""
         redacted = json.dumps({
             "evidence_redacted": True,
             "redaction_reason": "Sensitive screen/file evidence expired after one hour.",
@@ -617,9 +634,18 @@ class AgentRuntime:
                    WHERE receipt_expires_at IS NOT NULL AND receipt_expires_at <= ?""",
                 (redacted, _now()),
             )
+            db.execute(
+                """UPDATE agent_steps SET arguments_json = ?
+                   WHERE capability IN (?, ?)
+                     AND task_id IN (
+                         SELECT task_id FROM agent_tasks
+                         WHERE expires_at IS NOT NULL AND expires_at <= ?
+                     )""",
+                ('{"evidence_redacted":true}', *sorted(SENSITIVE_ARGUMENT_CAPABILITIES), _now()),
+            )
 
     def get_task(self, task_id: str) -> dict[str, Any]:
-        self._purge_expired_receipts()
+        self._purge_expired_sensitive_task_data()
         with self._connect() as db:
             task = db.execute("SELECT * FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
