@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from desktop.executor import (
+    ApiError,
     AuthenticationError,
     DesktopExecutor,
     ExecutorError,
@@ -796,5 +797,5 @@ def test_capability_sync_rejects_backend_mismatch():
             "device_id": "device-123", "platform": "desktop", "capabilities": ["screen.observe"],
         }}),
     ])
-    with pytest.raises(Exception, match="did not confirm"):
+    with pytest.raises(ApiError, match="did not confirm"):
         executor.sync_capabilities_once()
