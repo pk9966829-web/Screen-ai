@@ -201,7 +201,7 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
@@ -241,6 +241,20 @@ def request_agent_task(
                 raise HTTPException(status_code=403, detail="Screen observation must remain medium-risk, desktop-only, and approval-gated.")
             if arguments not in (None, {}):
                 raise HTTPException(status_code=422, detail="Screen observation does not accept arguments.")
+        elif capability == "device.files.preview":
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="File preview must remain medium-risk, desktop-only, and approval-gated.")
+            if not isinstance(arguments, dict) or set(arguments) != {"root", "relative_path"}:
+                raise HTTPException(status_code=422, detail="File preview requires exactly root and relative_path.")
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path")
+            if root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+                raise HTTPException(status_code=422, detail="Choose a supported known folder and one short relative file path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+                raise HTTPException(status_code=422, detail="This file path or file type is not allowed for preview.")
         elif capability == "device.files.list":
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="File listing must remain medium-risk, desktop-only, and approval-gated.")
@@ -271,7 +285,7 @@ def request_agent_task(
         elif capability in {"device.keyboard.shortcut", "device.keyboard.type_text"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="Keyboard actions must remain medium-risk, desktop-only, and approval-gated.")
-        elif capability in {"device.files.list", "screen.observe"}:
+        elif capability in {"device.files.list", "device.files.preview", "screen.observe"}:
             # These capabilities have already passed their dedicated
             # desktop-only, argument-bound, approval-required checks above.
             pass
@@ -387,7 +401,7 @@ def approve_origin_task_step(
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
     if not step or not step["approval_required"] or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This step is not awaiting approval.")
-    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe"}:
+    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe"}:
         raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
     if any(previous["state"] != "completed" for previous in task["steps"][:step["position"]]):
         raise HTTPException(status_code=409, detail="Complete the preceding task steps before approving this action.")
@@ -403,7 +417,7 @@ def reject_origin_task_step(task_id: str, step_id: str, authorization: str | Non
     if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device["device_id"]:
         raise HTTPException(status_code=403, detail="Only the originating device in this account can reject the task.")
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
-    if not step or step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "screen.observe"} or step["state"] != "awaiting_approval":
+    if not step or step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "screen.observe"} or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting your approval.")
     return {"success": True, "task": _runtime_call(runtime.reject_step, task_id, step_id)}
 
