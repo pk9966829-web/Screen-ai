@@ -76,10 +76,11 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Never report success merely because an API call or input event returned.
 
 ### 4.9 Chat and voice integration
-- Convert explicit user intent into a structured task.
-- Preview actions and request required approvals before dispatch.
-- Stream task progress and final evidence through the same task ID.
-- Unsupported or ambiguous actions must be declined or clarified, not guessed.
+- Fixed the natural-language task planning endpoint to authenticate a paired device token (rather than mixing the admin token with device authentication).
+- Planned tasks now carry the originating device and authenticated account owner through the planner into AgentRuntime; registered-device capability checks remain mandatory.
+- Planner argument validation now covers bounded mouse input, screen observation, known-folder listing, and bounded text preview.
+- Automated API integration coverage verifies a paired phone can request a natural-language task and the paired desktop receives it under the same account.
+- Remaining: connect the live chat and voice UI to this endpoint, render action previews/approval prompts, and stream progress/evidence against the same task ID.
 
 ### 4.10 Recovery and acceptance
 - Test crash/restart, interrupted claims, duplicate result submissions, stale approval, revoked devices, account isolation, focus loss, malformed arguments, and unsupported capabilities.
