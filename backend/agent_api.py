@@ -201,7 +201,7 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
@@ -236,6 +236,20 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Order submission requires a complete checkout summary and explicit approval.")
             if not isinstance(checkout.get("items"), list) or not checkout["items"] or not isinstance(checkout.get("total"), (int, float)) or checkout["total"] < 0:
                 raise HTTPException(status_code=422, detail="Checkout items and a non-negative total are required.")
+        elif capability in {"device.mouse.click", "device.mouse.scroll"}:
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="Mouse actions must remain medium-risk, desktop-only, and approval-gated.")
+            if not isinstance(arguments, dict):
+                raise HTTPException(status_code=422, detail="Mouse actions require structured arguments.")
+            x, y = arguments.get("x"), arguments.get("y")
+            if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int) or not (0 <= x <= 32767 and 0 <= y <= 32767):
+                raise HTTPException(status_code=422, detail="Mouse coordinates must be bounded screen integers.")
+            if capability == "device.mouse.click" and arguments.get("button", "left") not in {"left", "right"}:
+                raise HTTPException(status_code=422, detail="Only left and right mouse clicks are supported.")
+            if capability == "device.mouse.scroll":
+                delta = arguments.get("delta")
+                if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > 1200 or delta % 120:
+                    raise HTTPException(status_code=422, detail="Scroll delta must be a non-zero multiple of 120 between -1200 and 1200.")
         elif capability in {"device.keyboard.shortcut", "device.keyboard.type_text"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="Keyboard actions must remain medium-risk, desktop-only, and approval-gated.")
@@ -333,7 +347,7 @@ def approve_origin_task_step(
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
     if not step or not step["approval_required"] or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This step is not awaiting approval.")
-    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text"}:
+    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll"}:
         raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
     if any(previous["state"] != "completed" for previous in task["steps"][:step["position"]]):
         raise HTTPException(status_code=409, detail="Complete the preceding task steps before approving this action.")
