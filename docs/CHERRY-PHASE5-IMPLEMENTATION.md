@@ -1,6 +1,6 @@
 # CHERRY AI Phase 5 — Screen-Aware Computer Control
 
-Status: **In progress — Phase 5.1 unified screen context foundation implemented; CI and Windows acceptance pending**  
+Status: **In progress — Phase 5.1 unified screen context and initial Phase 5.2 exact-label UI control execution implemented; CI and Windows acceptance pending**  
 Working branch: `feature/cherry-phase5-screen-intelligence`  
 Base: `feature/cherry-phase4-device-execution` at the Phase 4 draft PR head.
 
@@ -34,7 +34,21 @@ Validation:
 - Automated test execution, CI, and real Windows interactive acceptance are still pending.
 
 ### 5.2 Visual Computer Control
-Planned: use fresh screen context to select a supported target, require exact target revalidation and approval, and dispatch only through the existing bounded executor. No blind coordinate guessing.
+
+Initial implementation in progress:
+- Adds `device.ui.click_named_element` so a direct user request such as "click Save" can target an accessible control without requiring the model to invent an element ID or screen coordinate.
+- The target label must be explicit and between 1 and 160 characters; an optional control type must be from the supported UIA whitelist.
+- Matching is exact after case-folding and whitespace normalization only. No fuzzy matching, OCR-derived coordinate guessing, or nearest-control heuristics are used.
+- The live foreground UI tree is scanned with hard bounds. The requested label must resolve to exactly one safe, visible, enabled control; missing or ambiguous matches fail closed.
+- Consequential labels are blocked in both planner validation and the local UIA adapter.
+- The action is high-risk and non-reversible. It requires originating-device approval and a second native Windows confirmation showing the exact control and bounds.
+- The executor re-scans the UI tree after confirmation and requires the same control identity and foreground window before dispatch.
+- The receipt confirms Windows input delivery only. It does not claim the application completed the requested operation.
+
+Remaining for 5.2:
+- Add target-resolution quality tests across duplicate labels, nested controls, localized labels, and UI changes during approval.
+- Add bounded screenshot/OCR fallback only where UIA exposes no usable control, with explicit user consent and no guessed click.
+- Validate on real Windows apps and record app-specific limitations.
 
 ### 5.3 Intelligent Browser Automation
 Planned: reconcile and reuse the separate Phase 3 browser foundation; do not duplicate browser sessions or bypass account-scoped approvals.
