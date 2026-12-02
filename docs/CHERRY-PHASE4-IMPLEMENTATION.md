@@ -12,7 +12,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ## Existing baseline discovered
 
 - Durable AgentRuntime task queue, capability registry, device pairing, claim/result routes, retry bounds, and receipts exist in the native execution branch.
-- The Windows desktop executor stores paired credentials in Windows Credential Manager, validates HTTPS backend URLs, polls/claims tasks, and advertises a deliberately bounded set: allow-listed app/browser/volume actions, fixed keyboard shortcuts/plain text, single mouse clicks/scrolls, foreground UI observation, and known-folder listing/text preview. Power, arbitrary shell, and unrestricted file operations remain disabled.
+- The Windows desktop executor stores paired credentials in Windows Credential Manager, validates HTTPS backend URLs, polls/claims tasks, and advertises a deliberately bounded set: allow-listed app/browser/volume actions, fixed keyboard shortcuts/plain text, single mouse clicks/scrolls, foreground UI observation, known-folder listing/text preview, and create-only text file writing. Power, arbitrary shell, and unrestricted file operations remain disabled.
 - The executor rejects non-allowlisted app aliases and unsupported capabilities. It does not pass model-generated strings to a shell.
 - Current independent checks include process presence after app launch, browser command-line host matching, and Windows volume readback. A browser process match is not proof that the requested page rendered; receipts must preserve this distinction.
 - The Tauri native bridge contains additional Windows allow-listed actions (known folders, foreground wait, bounded text, fixed shortcuts, click/scroll, settings, and power actions). These paths need to be reconciled with the paired executor rather than duplicated.
@@ -68,7 +68,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 
 ### 4.7 Contextual approvals
 - Origin-device approval digests are now bound to task ID, step ID, capability, target platform, and exact arguments; an approval hash cannot be reused for another task step.
-- Expired tasks are rejected by the origin-approval endpoint.
+- The origin-approval endpoint rejects tasks when an explicit `expires_at` has elapsed; a default per-approval expiry is still outstanding.
 - Keyboard and mouse require a fresh native Windows confirmation showing the foreground target and exact input; screen observation, folder listing, and text preview require a native confirmation showing what UI/file data will be disclosed; new-file creation shows the exact relative destination and a content preview.
 - Remaining: add explicit approval expiry timestamps, invalidate pending approval on device revocation/cancellation/focus changes, and ensure every action-specific target is displayed before origin approval.
 - High-impact actions (send, purchase, delete, power, external sharing) remain disabled unless a dedicated reviewed flow exists.
@@ -77,7 +77,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Distinguish requested, approved, dispatched, OS-accepted, and independently verified states.
 - Receipts retain bounded action evidence, verifier method, and failure reason; input receipts distinguish OS delivery from application outcome.
 - Screen labels, folder metadata, and up to 4,000 characters of an explicitly approved text preview are stored in the task receipt; their native prompts disclose this before capture.
-- Screen and file receipts receive a one-hour expiry; expired evidence is redacted the next time task data is read. A background purge is still needed to guarantee deletion while the backend is idle.
+- Screen-observation, folder-listing, and text-preview receipts receive a one-hour expiry; expired evidence is redacted the next time task data is read. A background purge is still needed to guarantee deletion while the backend is idle.
 - Never report success merely because an API call or input event returned.
 
 ### 4.9 Chat and voice integration
