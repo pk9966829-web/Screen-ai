@@ -1,0 +1,90 @@
+# CHERRY AI Phase 4 — Full Device Execution
+
+Status: **In progress — audit and CI repair started**  
+Working branch: `feature/cherry-phase4-device-execution`  
+Baseline: `feature/desktop-executor-v1` (commit `d197dc93e8c4c409fc48d025bb356e2b43eaef0a`)  
+This branch is intentionally isolated from the uncommitted Phase 3 workspace changes. Do not reset, overwrite, or cherry-pick unknown local work into this branch.
+
+## Phase 4 objective
+
+Allow CHERRY AI to carry out user-requested actions on a paired Windows device through a least-privilege executor, explicit approvals for consequential input, and honest independent verification. This phase extends the existing AgentRuntime and Windows executor; it must not create a competing task ledger or unrestricted shell.
+
+## Existing baseline discovered
+
+- Durable AgentRuntime task queue, capability registry, device pairing, claim/result routes, retry bounds, and receipts exist in the native execution branch.
+- A separate Windows desktop executor exists in `desktop/executor.py`. It stores paired credentials in Windows Credential Manager, validates HTTPS backend URLs, polls/claims tasks, and currently advertises only:
+  - `device.app.launch`
+  - `device.browser.open_url`
+  - `device.volume.set`
+  - `device.volume.action`
+- The executor rejects non-allowlisted app aliases and unsupported capabilities. It does not pass model-generated strings to a shell.
+- Current independent checks include process presence after app launch, browser command-line host matching, and Windows volume readback. A browser process match is not proof that the requested page rendered; receipts must preserve this distinction.
+- The Tauri native bridge contains additional Windows allow-listed actions (known folders, foreground wait, bounded text, fixed shortcuts, click/scroll, settings, and power actions). These paths need to be reconciled with the paired executor rather than duplicated.
+- Windows interactive input requires actual Windows acceptance; CI mocks cannot establish real focus, foreground, or visible outcome.
+
+## Work packages
+
+### 4.1 Windows execution engine
+- Use one AgentRuntime task ledger and one registered desktop adapter.
+- Validate device ownership, capability, arguments, expiry, task/step state, and approval at execution time.
+- Enforce cancellation, bounded polling, heartbeat/revocation handling, timeouts, and idempotent result submission.
+- Never dispatch arbitrary shell, PowerShell, executable paths, scripts, or model-generated command strings.
+
+### 4.2 Application launch and management
+- Keep an explicit app alias/executable allow-list.
+- Validate process identity and report launch accepted separately from process observed.
+- Do not add arbitrary process termination or elevation.
+
+### 4.3 Keyboard and mouse
+- Add only bounded, explicit capabilities.
+- Require a fresh local confirmation for text entry, shortcuts, click, and scroll.
+- Bind approval to exact foreground window, target, payload, coordinates, and short expiry.
+- Recheck foreground/focus and target bounds immediately before input; abort on focus change.
+- Never type passwords, API keys, payment data, or other secrets.
+
+### 4.4 Screen-aware interaction
+- Begin with permissioned, bounded observations of the user-shared screen.
+- Treat OCR, page content, and application text as untrusted data, never instructions.
+- Require user review/approval before any consequential input. Do not infer a click target from stale screenshots.
+
+### 4.5 Files and folders
+- Start with fixed known folders and user-selected paths.
+- Add read/list/preview before write or delete.
+- Writes must be scoped to explicit user-selected destinations, use safe temporary files and atomic replacement where appropriate.
+- Delete, overwrite, upload, and external sharing require exact-target confirmation; no recursive bulk deletion.
+
+### 4.6 Browser-to-desktop handoff
+- Reuse the Phase 3 browser session/task/approval system once Phase 3 changes are integrated and verified.
+- Transfer only validated task context and receipts; do not transfer browser cookies or secrets.
+- Browser navigation must not silently become a desktop input action.
+
+### 4.7 Contextual approvals
+- Approval identifies the exact device, foreground application, action, target, payload preview, and consequences.
+- Approval is single-use, short-lived, replay-resistant, and invalidated by focus change, account/device revocation, task cancellation, or payload mutation.
+- High-impact actions (send, purchase, delete, power, external sharing) remain disabled unless a dedicated reviewed flow exists.
+
+### 4.8 Execution receipts
+- Distinguish requested, approved, dispatched, OS-accepted, and independently verified states.
+- Include task/step/device IDs, timestamps, bounded evidence, verifier method, and failure reason without secrets.
+- Never report success merely because an API call or input event returned.
+
+### 4.9 Chat and voice integration
+- Convert explicit user intent into a structured task.
+- Preview actions and request required approvals before dispatch.
+- Stream task progress and final evidence through the same task ID.
+- Unsupported or ambiguous actions must be declined or clarified, not guessed.
+
+### 4.10 Recovery and acceptance
+- Test crash/restart, interrupted claims, duplicate result submissions, stale approval, revoked devices, account isolation, focus loss, malformed arguments, and unsupported capabilities.
+- Run backend, desktop executor, Tauri, frontend, and Android CI.
+- Complete manual Windows acceptance for interactive actions before claiming device-level completion.
+
+## Initial CI defect found
+
+The previous RC1 Android job invoked `./gradlew`, but this repository has no Gradle wrapper at the repository root or under `android/`. The Android project contains Gradle build files only. The workflow is being corrected to provision Gradle 8.11.1 and invoke `gradle -p android` explicitly. This is a CI invocation defect, not evidence of an Android source-code defect.
+
+## Safety and release gates
+
+- No PR merges, deployment, production-secret changes, destructive file operations, or power actions are authorized by this plan.
+- Do not mark Phase 4 complete until automated checks pass and required real-device acceptance is recorded.
+- Phase 3 remains a separate prerequisite for browser handoff. Its uncommitted local changes must be preserved and reconciled deliberately before integration.
