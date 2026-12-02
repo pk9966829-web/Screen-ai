@@ -424,7 +424,7 @@ class DesktopExecutor:
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
             blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
-            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path) or candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
                 raise UnsupportedCapability("Only non-sensitive relative TXT or Markdown destinations can be created.")
             if not isinstance(content, str) or not 1 <= len(content) <= 4000 or chr(0) in content or any(ord(ch) < 32 and ord(ch) not in {9, 10, 13} for ch in content):
                 raise UnsupportedCapability("New text file content must contain 1–4,000 characters without unsupported controls.")
@@ -454,7 +454,7 @@ class DesktopExecutor:
                 raise UnsupportedCapability("Choose a supported known folder and a short relative path.")
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
-            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts:
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path):
                 raise UnsupportedCapability("Absolute paths and parent-folder traversal are not allowed.")
             return f"approved list of {root}/{relative_path}", {
                 "kind": "files_list", "root": root, "relative_path": relative_path,
