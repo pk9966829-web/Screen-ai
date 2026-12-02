@@ -468,16 +468,46 @@ class DesktopExecutor:
             raise UnsupportedCapability("Foreground app changed after approval; no mouse input was sent.")
         if not user32.SetCursorPos(x, y) or user32.GetForegroundWindow() != hwnd:
             raise UnsupportedCapability("Could not safely position the pointer in the approved target.")
+        class MOUSEINPUT(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                        ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_void_p)]
+
+        class INPUTUNION(ctypes.Union):
+            pad_count = 4 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+            _fields_ = [("mi", MOUSEINPUT), ("padding", ctypes.c_void_p * pad_count)]
+
+        class INPUT(ctypes.Structure):
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", INPUTUNION)]
+
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
         if kind == "click":
             down, up = (0x0002, 0x0004) if value == "left" else (0x0008, 0x0010)
-            user32.mouse_event(down, 0, 0, 0, 0)
-            user32.mouse_event(up, 0, 0, 0, 0)
-            events = 2
+            events = [
+                INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(0, 0, 0, down, 0, None))),
+                INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(0, 0, 0, up, 0, None))),
+            ]
         else:
-            user32.mouse_event(0x0800, 0, 0, int(value) & 0xFFFFFFFF, 0)
-            events = 1
-        return {"success": True, "accepted_events": events, "target_window": title,
-                "target": {"x": x, "y": y}, "method": "Windows_mouse_event_after_native_local_approval",
+            events = [INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(
+                0, 0, int(value) & 0xFFFFFFFF, 0x0800, 0, None
+            )))]
+        input_array = INPUT * len(events)
+        sent = int(user32.SendInput(len(events), input_array(*events), ctypes.sizeof(INPUT)))
+        if sent != len(events):
+            # If Windows accepted a button-down but not its matching release,
+            # make a best-effort release before reporting a partial dispatch.
+            if kind == "click" and sent >= 1:
+                release = INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(0, 0, 0, up, 0, None)))
+                release_array = INPUT * 1
+                user32.SendInput(1, release_array(release), ctypes.sizeof(INPUT))
+            raise ExecutorError(
+                f"Windows accepted only {sent} of {len(events)} mouse input events; "
+                "button-release cleanup was attempted where applicable."
+            )
+        return {"success": True, "accepted_events": sent, "target_window": title,
+                "target": {"x": x, "y": y}, "method": "SendInput_after_native_local_approval",
                 "application_outcome_verified": False}
 
     @staticmethod
