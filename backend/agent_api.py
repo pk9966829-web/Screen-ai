@@ -205,7 +205,7 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
@@ -250,6 +250,17 @@ def request_agent_task(
                 raise HTTPException(status_code=403, detail="Visual screen capture must remain medium-risk, desktop-only, and approval-gated.")
             if arguments not in (None, {}):
                 raise HTTPException(status_code=422, detail="Visual screen capture does not accept arguments.")
+        elif capability == "screen.inspect_elements":
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="UI inspection must remain medium-risk, desktop-only, and approval-gated.")
+            if arguments not in (None, {}):
+                raise HTTPException(status_code=422, detail="UI inspection does not accept arguments.")
+        elif capability == "device.ui.click_element":
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="UI clicks must remain medium-risk, desktop-only, and approval-gated.")
+            element_id = arguments.get("element_id") if isinstance(arguments, dict) else None
+            if not isinstance(arguments, dict) or set(arguments) != {"element_id"} or not isinstance(element_id, str) or len(element_id) != 20 or any(char not in "0123456789abcdef" for char in element_id):
+                raise HTTPException(status_code=422, detail="UI click requires a fresh 20-character element ID from screen inspection.")
         elif capability == "device.files.create_text":
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="File creation must remain medium-risk, desktop-only, and approval-gated.")
@@ -311,7 +322,7 @@ def request_agent_task(
         elif capability in {"device.keyboard.shortcut", "device.keyboard.type_text"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="Keyboard actions must remain medium-risk, desktop-only, and approval-gated.")
-        elif capability in {"device.files.list", "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr"}:
+        elif capability in {"device.files.list", "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element"}:
             # These capabilities have already passed their dedicated
             # desktop-only, argument-bound, approval-required checks above.
             pass
