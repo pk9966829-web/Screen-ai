@@ -87,9 +87,15 @@ def _foreground_window() -> tuple[int, str]:
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.GetWindowTextW.restype = ctypes.c_int
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
     hwnd = int(user32.GetForegroundWindow() or 0)
     if not hwnd:
         raise UIAutomationError("No foreground window is available.")
+    if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        raise UIAutomationError("The foreground window is hidden or minimized; restore it before inspection.")
     buffer = ctypes.create_unicode_buffer(512)
     length = user32.GetWindowTextW(hwnd, buffer, len(buffer))
     title = buffer.value[:max(0, length)].strip()
@@ -100,18 +106,37 @@ def _foreground_window() -> tuple[int, str]:
 
 def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
     try:
+        import ctypes
+        from ctypes import wintypes
         from pywinauto import Desktop
+        rect = wintypes.RECT()
+        user32 = ctypes.windll.user32
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise UIAutomationError("Foreground window bounds could not be read.")
+        window_bounds = (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
         window = Desktop(backend="uia").window(handle=hwnd)
         descendants = window.descendants()
+    except UIAutomationError:
+        raise
     except Exception as exc:
         raise UIAutomationError(f"Windows UI Automation could not inspect this app: {type(exc).__name__}.") from exc
     found: list[tuple[Any, dict[str, Any]]] = []
     for wrapper in descendants:
         snapshot = _control_snapshot(wrapper, hwnd)
-        if snapshot:
-            found.append((wrapper, snapshot))
-            if len(found) >= MAX_ELEMENTS:
-                break
+        if not snapshot:
+            continue
+        bounds = snapshot["bounds"]
+        # Reject controls outside the active window; stale popups/overlays must be re-inspected.
+        if not (
+            window_bounds[0] <= bounds["left"] < bounds["right"] <= window_bounds[2]
+            and window_bounds[1] <= bounds["top"] < bounds["bottom"] <= window_bounds[3]
+        ):
+            continue
+        found.append((wrapper, snapshot))
+        if len(found) >= MAX_ELEMENTS:
+            break
     return found
 
 
