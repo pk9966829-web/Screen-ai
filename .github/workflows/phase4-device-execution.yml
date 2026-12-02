@@ -38,7 +38,7 @@ jobs:
       - name: Run backend regression suite
         env:
           PYTHONPATH: backend
-        run: python -m pytest -q
+        run: python -m pytest -q backend/tests
 
   desktop-executor:
     runs-on: windows-latest
