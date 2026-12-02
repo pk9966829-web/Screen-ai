@@ -23,6 +23,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 ### 4.1 Windows execution engine
 - Use one AgentRuntime task ledger and one registered desktop adapter.
 - Validate device ownership, capability, arguments, expiry, task/step state, and approval at execution time.
+- Approval-required tasks receive a default 15-minute expiry (starting at the scheduled time for scheduled tasks); explicit longer retention is rejected. Expired tasks are atomically failed, unstarted steps invalidated, and approval/claim attempts refused.
 - Enforce cancellation, bounded polling, heartbeat/revocation handling, timeouts, and idempotent result submission.
 - Never dispatch arbitrary shell, PowerShell, executable paths, scripts, or model-generated command strings.
 
@@ -78,7 +79,7 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Receipts retain bounded action evidence, verifier method, and failure reason; input receipts distinguish OS delivery from application outcome.
 - Screen labels, folder metadata, and up to 4,000 characters of an explicitly approved text preview are stored in the task receipt; their native prompts disclose this before capture.
 - Screen-observation, folder-listing, and text-preview receipts receive a one-hour expiry; expired evidence is redacted the next time task data is read. A background purge is still needed to guarantee deletion while the backend is idle.
-- Typed-text receipts also expire after one hour. Text-entry and create-file task arguments receive a one-hour task expiry and are redacted on the next task read; explicit longer retention is rejected.
+- Typed-text receipts also expire after one hour. Text-entry and create-file task arguments are redacted on the next task read after task expiry; approval-required tasks use the shorter 15-minute default expiry, while sensitive content can never be retained longer than one hour.
 - Never report success merely because an API call or input event returned.
 
 ### 4.9 Chat and voice integration
@@ -90,7 +91,8 @@ Allow CHERRY AI to carry out user-requested actions on a paired Windows device t
 - Remaining: verify the Android/desktop UI displays exact action previews and approvals, and streams task progress/evidence against the same task ID.
 
 ### 4.10 Recovery and acceptance
-- Test crash/restart, interrupted claims, duplicate result submissions, stale approval, revoked devices, account isolation, focus loss, malformed arguments, and unsupported capabilities.
+- Added runtime coverage for default approval expiry, rejecting longer retention, expiry redaction, and preventing approval/rejection/claim of expired tasks.
+- Still test crash/restart, interrupted claims, duplicate result submissions, stale approval, revoked devices, account isolation, focus loss, malformed arguments, and unsupported capabilities.
 - Run backend, desktop executor, Tauri, frontend, and Android CI.
 - Complete manual Windows acceptance for interactive actions before claiming device-level completion.
 
