@@ -164,7 +164,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 "/agent/devices/pair",
                 json={
                     "pairing_code": desktop_pairing.json()["pairing"]["pairing_code"],
-                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll"],
+                    "capabilities": ["device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list"],
                 },
             )
             assert desktop_complete.status_code == 200
@@ -241,6 +241,56 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 item["task_id"] == rejected_mouse_task["task_id"]
                 for item in rejected_mouse_available.json()["tasks"]
             )
+
+            # Known-folder listing is medium-risk and requires origin approval
+            # plus a second native Windows confirmation at execution time.
+            file_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "List my Documents folder",
+                    "steps": [{
+                        "step_id": "step-list-documents",
+                        "title": "List approved Documents folder",
+                        "capability": "device.files.list",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": "."},
+                    }],
+                },
+            )
+            assert file_task_response.status_code == 200
+            file_task = file_task_response.json()["task"]
+            assert file_task["steps"][0]["state"] == "awaiting_approval"
+            file_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            file_approval = next(
+                item for item in file_approvals.json()["approvals"]
+                if item["task_id"] == file_task["task_id"]
+            )
+            file_approved = client.post(
+                f"/agent/tasks/{file_task['task_id']}/steps/step-list-documents/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": file_approval["confirmation_digest"]},
+            )
+            assert file_approved.status_code == 200
+            assert file_approved.json()["task"]["steps"][0]["state"] == "ready"
+            file_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == file_task["task_id"] for item in file_available.json()["tasks"])
+
+            traversal_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Try to list outside Documents",
+                    "steps": [{
+                        "step_id": "step-invalid-path",
+                        "title": "Invalid folder traversal",
+                        "capability": "device.files.list",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": "../Desktop"},
+                    }],
+                },
+            )
+            assert traversal_response.status_code == 422
 
     finally:
         agent_api.runtime = original_runtime
