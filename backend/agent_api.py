@@ -201,7 +201,7 @@ def request_agent_task(
             "desktop": {
                 "device.alarm.create", "device.volume.action", "device.timer.create", "device.app.launch", "device.browser.open_url",
                 "device.bluetooth.settings.open", "device.wifi.settings.open",
-                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll",
+                "device.pc.shutdown", "device.pc.restart", "device.keyboard.type_text", "device.keyboard.shortcut", "device.mouse.click", "device.mouse.scroll", "device.files.list",
             },
             "android": {"device.alarm.create", "device.volume.set"},
         }
@@ -236,7 +236,20 @@ def request_agent_task(
                 raise HTTPException(status_code=422, detail="Order submission requires a complete checkout summary and explicit approval.")
             if not isinstance(checkout.get("items"), list) or not checkout["items"] or not isinstance(checkout.get("total"), (int, float)) or checkout["total"] < 0:
                 raise HTTPException(status_code=422, detail="Checkout items and a non-negative total are required.")
-        elif capability in {"device.mouse.click", "device.mouse.scroll"}:
+        elif capability == "device.files.list":
+            if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
+                raise HTTPException(status_code=403, detail="File listing must remain medium-risk, desktop-only, and approval-gated.")
+            if not isinstance(arguments, dict) or set(arguments) - {"root", "relative_path"}:
+                raise HTTPException(status_code=422, detail="File listing accepts only root and relative_path.")
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path", ".")
+            if root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or len(relative_path) > 512:
+                raise HTTPException(status_code=422, detail="Choose a supported known folder and a short relative path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            if candidate.is_absolute() or ".." in candidate.parts:
+                raise HTTPException(status_code=422, detail="Absolute paths and parent-folder traversal are not allowed.")
+        elif capability in {"device.mouse.click", "device.mouse.scroll", "device.files.list"}:
             if target_platform != "desktop" or not details or details["risk"] != "medium" or not details["requires_approval"]:
                 raise HTTPException(status_code=403, detail="Mouse actions must remain medium-risk, desktop-only, and approval-gated.")
             if not isinstance(arguments, dict):
@@ -363,7 +376,7 @@ def reject_origin_task_step(task_id: str, step_id: str, authorization: str | Non
     if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device["device_id"]:
         raise HTTPException(status_code=403, detail="Only the originating device in this account can reject the task.")
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
-    if not step or step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll"} or step["state"] != "awaiting_approval":
+    if not step or step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list"} or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting your approval.")
     return {"success": True, "task": _runtime_call(runtime.reject_step, task_id, step_id)}
 
