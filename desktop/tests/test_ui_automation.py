@@ -30,3 +30,11 @@ def test_consequential_control_labels_are_excluded_from_generic_clicking():
     assert not is_safe_click_label("Submit")
     assert not is_safe_click_label("Sign out")
     assert not is_safe_click_label("Publish video")
+
+def test_payment_and_confirmation_labels_are_blocked():
+    from desktop.ui_automation import is_safe_click_label
+
+    assert not is_safe_click_label("Place order")
+    assert not is_safe_click_label("Payment")
+    assert not is_safe_click_label("Install extension")
+    assert not is_safe_click_label("Confirm")
