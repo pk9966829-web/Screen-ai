@@ -414,7 +414,7 @@ class DesktopExecutor:
                 raise UnsupportedCapability("Choose a supported known folder and a short relative path.")
             from pathlib import PureWindowsPath
             candidate = PureWindowsPath(relative_path)
-            if candidate.is_absolute() or ".." in candidate.parts:
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts:
                 raise UnsupportedCapability("Absolute paths and parent-folder traversal are not allowed.")
             return f"approved list of {root}\\{relative_path}", {
                 "kind": "files_list", "root": root, "relative_path": relative_path,
