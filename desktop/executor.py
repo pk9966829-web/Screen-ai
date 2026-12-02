@@ -50,6 +50,7 @@ SUPPORTED_CAPABILITIES = (
     "device.mouse.click",
     "device.mouse.scroll",
     "device.files.list",
+    "screen.observe",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -406,6 +407,11 @@ class DesktopExecutor:
                     "Mute-state readback is not available, so mute/unmute is not dispatched."
                 )
             return commands[action], {"kind": "volume_action", "action": action}
+
+        if capability == "screen.observe":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("Screen observation does not accept additional arguments.")
+            return "approved foreground-window observation", {"kind": "screen_observe"}
 
         if capability == "device.files.list":
             root = arguments.get("root")
@@ -848,6 +854,8 @@ class DesktopExecutor:
                 local_result = self._dispatch_approved_keyboard("shortcut", specification["shortcut"])
             elif specification.get("kind") == "keyboard_text":
                 local_result = self._dispatch_approved_keyboard("text", specification["text"])
+            elif specification.get("kind") == "screen_observe":
+                local_result = self._dispatch_approved_screen_observation()
             elif specification.get("kind") == "files_list":
                 local_result = self._dispatch_approved_file_list(
                     specification["root"], specification["relative_path"]
