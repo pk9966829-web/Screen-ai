@@ -743,3 +743,31 @@ def test_visual_screen_capture_ocr_is_registered_and_has_no_model_supplied_argum
             "capability": "screen.capture_ocr",
             "arguments": {"window_title": "another app"},
         })
+
+
+def test_ui_automation_capabilities_require_fresh_opaque_element_ids():
+    executor, _, _ = make_executor()
+    assert "screen.inspect_elements" in SUPPORTED_CAPABILITIES
+    assert "device.ui.click_element" in SUPPORTED_CAPABILITIES
+
+    command, specification = executor._build_command({
+        "capability": "screen.inspect_elements",
+        "arguments": {},
+    })
+    assert "UI Automation" in command
+    assert specification == {"kind": "screen_inspect_elements"}
+
+    element_id = "a" * 20
+    command, specification = executor._build_command({
+        "capability": "device.ui.click_element",
+        "arguments": {"element_id": element_id},
+    })
+    assert element_id in command
+    assert specification == {"kind": "ui_click_element", "element_id": element_id}
+
+    for invalid in ["", "A" * 20, "a" * 19, "a" * 21, "g" * 20]:
+        with pytest.raises(UnsupportedCapability):
+            executor._build_command({
+                "capability": "device.ui.click_element",
+                "arguments": {"element_id": invalid},
+            })
