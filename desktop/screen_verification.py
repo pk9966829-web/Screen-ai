@@ -47,7 +47,11 @@ def verify_expected_screen_text(
     regions = observation.get("text_regions")
     if not isinstance(regions, list):
         regions = []
-    words: list[tuple[str, float]] = []
+    # OCR regions are spatially distinct text blocks. Never stitch tokens
+    # across region boundaries: adjacent regions can represent unrelated UI
+    # labels, and their visual reading order is not guaranteed.
+    matches: list[list[float]] = []
+    width = len(expected_tokens)
     for region in regions[:30]:
         if not isinstance(region, dict) or not isinstance(region.get("text"), str):
             continue
@@ -57,16 +61,10 @@ def verify_expected_screen_text(
             continue
         if confidence < 0 or confidence > 100:
             continue
-        for token in _tokens(region["text"]):
-            words.append((token, confidence))
-
-    width = len(expected_tokens)
-    matches = []
-    for index in range(0, len(words) - width + 1):
-        window = words[index:index + width]
-        if [word for word, _ in window] == expected_tokens:
-            confidence_values = [confidence for _, confidence in window]
-            matches.append(confidence_values)
+        words = _tokens(region["text"])
+        for index in range(0, len(words) - width + 1):
+            if words[index:index + width] == expected_tokens:
+                matches.append([confidence] * width)
 
     if not matches:
         return {
