@@ -602,7 +602,10 @@ def revoke_paired_device(device_id: str, authorization: str | None = Header(defa
     # application/API token alone is not sufficient to revoke another user's
     # paired device.
     actor = _authorize_device(authorization)
-    owned_devices = devices.list_devices(user_id=actor.get("user_id"))
+    account_id = actor.get("user_id")
+    if not account_id:
+        raise HTTPException(status_code=403, detail="An account-linked paired device is required to revoke devices.")
+    owned_devices = devices.list_devices(user_id=account_id)
     target = next((item for item in owned_devices if item.get("device_id") == device_id), None)
     if target is None:
         # Do not disclose whether a device belonging to another account exists.
@@ -612,7 +615,7 @@ def revoke_paired_device(device_id: str, authorization: str | None = Header(defa
 
     # Invalidate outstanding origin-device approvals and active task claims
     # immediately; do not wait for a worker's next claim poll to notice revocation.
-    for task in runtime.list_tasks(100, user_id=actor.get("user_id") or ""):
+    for task in runtime.list_tasks(100, user_id=account_id):
         if (
             task.get("origin_device_id") == device_id
             and task.get("state") not in {"completed", "failed", "cancelled"}
