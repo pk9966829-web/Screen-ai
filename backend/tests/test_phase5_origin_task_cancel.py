@@ -64,3 +64,38 @@ def test_origin_cancel_rejects_same_account_non_origin_device_and_other_account(
         assert response.status_code == 403
 
     assert agent_api.runtime.get_task(task["task_id"])["state"] == "awaiting_approval"
+
+
+def test_origin_task_updates_expose_origin_device_id_for_client_side_scope(tmp_path, monkeypatch):
+    agent_api.runtime = AgentRuntime(tmp_path / "origin-task-feed.db")
+    phone_task = _task(agent_api.runtime, owner="account-a", origin="phone-a")
+    other_device_task = _task(agent_api.runtime, owner="account-a", origin="desktop-a")
+    agent_api.runtime.create_task(
+        "Other account task",
+        owner_user_id="account-b",
+        origin_device_id="phone-b",
+        steps=[{
+            "step_id": "click-save",
+            "capability": "device.ui.click_named_element",
+            "target_platform": "desktop",
+            "title": "Click Save",
+            "arguments": {"name": "Save", "control_type": "Button"},
+        }],
+    )
+    monkeypatch.setattr(agent_api, "_authorize_device", lambda _authorization: {
+        "device_id": "phone-a",
+        "user_id": "account-a",
+        "platform": "android",
+        "capabilities": ["agent.task.request"],
+    })
+
+    response = _client().get(
+        "/agent/tasks/updates",
+        headers={"Authorization": "Bearer phone-a"},
+    )
+    assert response.status_code == 200
+    updates = response.json()["updates"]
+    origins = {item["task_id"]: item["origin_device_id"] for item in updates}
+    assert origins[phone_task["task_id"]] == "phone-a"
+    assert origins[other_device_task["task_id"]] == "desktop-a"
+    assert all(item["goal"] != "Other account task" for item in updates)
