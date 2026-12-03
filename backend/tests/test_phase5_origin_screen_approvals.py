@@ -70,3 +70,42 @@ def test_phase5_origin_approval_list_approve_and_reject_new_screen_capabilities(
         )
         assert rejected.status_code == 200
         assert rejected.json()["task"]["state"] == "cancelled"
+
+
+
+def test_revoked_origin_device_cancels_task_before_worker_claim(tmp_path, monkeypatch):
+    agent_api.runtime = AgentRuntime(tmp_path / "phase5-revoked-origin.db")
+    task = agent_api.runtime.create_task(
+        goal="Execute an approved screen control",
+        origin_device_id="phone-origin",
+        owner_user_id="account-a",
+        steps=[{
+            "step_id": "click",
+            "capability": "device.ui.click_named_element",
+            "target_platform": "desktop",
+            "title": "Click exact Save control",
+            "arguments": {"name": "Save", "control_type": "Button"},
+        }],
+    )
+    agent_api.runtime.approve_step(task["task_id"], "click")
+    monkeypatch.setattr(agent_api, "_authorize_device", lambda _authorization: {
+        "device_id": "desktop-worker",
+        "user_id": "account-a",
+        "platform": "desktop",
+        "capabilities": ["device.ui.click_named_element"],
+    })
+    monkeypatch.setattr(agent_api.devices, "list_devices", lambda user_id=None: [
+        {"device_id": "phone-origin", "status": "revoked", "user_id": "account-a"},
+        {"device_id": "desktop-worker", "status": "online", "user_id": "account-a"},
+    ])
+
+    response = _client().post(
+        f"/agent/tasks/{task['task_id']}/claim",
+        headers={"Authorization": "Bearer desktop-worker"},
+    )
+    assert response.status_code == 409
+    assert "originating device was revoked" in response.json()["detail"]
+    cancelled = agent_api.runtime.get_task(task["task_id"])
+    assert cancelled["state"] == "cancelled"
+    assert cancelled["steps"][0]["state"] == "skipped"
+    assert any(event["event_type"] == "task_cancelled" for event in cancelled["audit_events"])
