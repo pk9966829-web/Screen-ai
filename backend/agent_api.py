@@ -357,6 +357,7 @@ def get_origin_device_task_updates(authorization: str | None = Header(default=No
             continue
         updates.append({
             "task_id": task["task_id"],
+            "origin_device_id": task.get("origin_device_id"),
             "goal": task["goal"],
             "state": task["state"],
             "updated_at": task["updated_at"],
