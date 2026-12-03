@@ -149,7 +149,7 @@ def test_ui_control_verifier_binds_optional_type_and_foreground_app():
     [
         ("", None),
         ("x" * 161, None),
-        ("Save\\nDelete", None),
+        ("Save\nDelete", None),
         ("Save", "Edit"),
     ],
 )
