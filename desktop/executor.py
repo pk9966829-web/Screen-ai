@@ -1091,7 +1091,7 @@ class DesktopExecutor:
                 return observed
             return {
                 "verified": False,
-                "method": "foreground_app_and_ocr_exact_token_phrase",
+                "method": "windows_uia_exact_unique_visible_enabled_control" if kind == "screen_verify_control" else "foreground_app_and_ocr_exact_token_phrase",
                 "detail": "The screen verifier did not return a structured verification result.",
             }
 
