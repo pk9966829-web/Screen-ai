@@ -754,6 +754,14 @@ class AgentRuntime:
                 },
             )
             if state == "failed":
+                downstream = db.execute(
+                    """SELECT step_id, capability FROM agent_steps
+                       WHERE task_id = ? AND position > (
+                           SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?
+                       ) AND state IN ('pending', 'ready', 'awaiting_approval')
+                       ORDER BY position""",
+                    (task_id, task_id, step_id),
+                ).fetchall()
                 db.execute(
                     """UPDATE agent_steps
                        SET state = 'skipped', finished_at = ?,
@@ -763,6 +771,16 @@ class AgentRuntime:
                        ) AND state IN ('pending', 'ready', 'awaiting_approval')""",
                     (_now(), task_id, task_id, step_id),
                 )
+                for skipped in downstream:
+                    self._record_audit_event(
+                        db, task_id, "step_skipped", step_id=skipped["step_id"],
+                        actor_device_id=device_id,
+                        metadata={
+                            "capability": skipped["capability"],
+                            "state": "skipped",
+                            "outcome": "downstream_failure",
+                        },
+                    )
             remaining = db.execute(
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval', 'running')",
                 (task_id,),
