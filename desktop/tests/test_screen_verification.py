@@ -60,7 +60,7 @@ def test_phrase_verification_rejects_wrong_foreground_application():
     [
         ("", 70),
         ("x" * 201, 70),
-        ("\\n", 70),
+        ("\n", 70),
         ("Saved", 34),
         ("Saved", 96),
         ("Saved", True),
