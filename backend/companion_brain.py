@@ -31,7 +31,7 @@ IMPLEMENTED_EXECUTORS = {
         "device.timer.create", "device.bluetooth.settings.open",
         "device.wifi.settings.open", "device.pc.shutdown", "device.pc.restart",
         "device.mouse.click", "device.mouse.scroll", "device.files.list",
-        "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "device.ui.click_element", "device.ui.click_named_element",
+        "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "device.ui.click_element", "device.ui.click_named_element",
     },
     "browser": {"browser.search_products", "browser.open_tab", "browser.read_visible_page"},
 }
@@ -283,6 +283,18 @@ def _validate_plan_arguments(capability: str, arguments: dict[str, Any]) -> bool
         return not arguments
     if capability == "screen.inspect_context":
         return not arguments
+    if capability == "screen.verify_text":
+        expected = arguments.get("expected_text")
+        confidence = arguments.get("minimum_confidence", 70)
+        app_name = arguments.get("expected_application_name")
+        return (
+            set(arguments).issubset({"expected_text", "minimum_confidence", "expected_application_name"})
+            and isinstance(expected, str) and 1 <= len(expected.strip()) <= 200
+            and not any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected)
+            and (isinstance(confidence, int) and not isinstance(confidence, bool) and 35 <= confidence <= 95)
+            and (app_name is None or (isinstance(app_name, str) and 1 <= len(app_name.strip()) <= 128
+                and not any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))
+        )
     if capability == "device.ui.click_named_element":
         name = arguments.get("name")
         control_type = arguments.get("control_type")
