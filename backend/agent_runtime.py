@@ -860,26 +860,53 @@ class AgentRuntime:
         return self.get_task(task_id)
 
     def cancel_task(self, task_id: str) -> dict[str, Any]:
+        """Cancel future work and invalidate active claims without claiming the OS action was stopped."""
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             task_row = db.execute(
                 "SELECT state, origin_device_id FROM agent_tasks WHERE task_id = ?", (task_id,)
             ).fetchone()
+            if not task_row:
+                raise AgentRuntimeError("Task not found.")
             cursor = db.execute(
-                "UPDATE agent_tasks SET state = 'cancelled', updated_at = ? WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'cancelled')",
+                "UPDATE agent_tasks SET state = 'cancelled', updated_at = ?, error = 'Cancelled by the task owner.' WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'cancelled')",
                 (_now(), task_id),
             )
-            if cursor.rowcount == 0 and not db.execute("SELECT 1 FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone():
-                raise AgentRuntimeError("Task not found.")
-            db.execute(
-                "UPDATE agent_steps SET state = 'skipped' WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval')",
-                (task_id,),
-            )
             if cursor.rowcount > 0:
+                now = _now()
+                db.execute(
+                    """UPDATE agent_steps SET state = 'skipped', finished_at = ?,
+                       error = 'Skipped because the task was cancelled.'
+                       WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval')""",
+                    (now, task_id),
+                )
+                # A running external action cannot necessarily be interrupted.
+                # Invalidate its lease and mark its outcome indeterminate so a
+                # late worker receipt cannot turn a cancelled task into success.
+                running = db.execute(
+                    "SELECT step_id, capability FROM agent_steps WHERE task_id = ? AND state = 'running'",
+                    (task_id,),
+                ).fetchall()
+                db.execute(
+                    """UPDATE agent_steps SET state = 'failed', finished_at = ?,
+                       error = 'Task cancelled while this action was running; external outcome may be unknown and late results are rejected.',
+                       claimed_by = NULL, claimed_at = NULL
+                       WHERE task_id = ? AND state = 'running'""",
+                    (now, task_id),
+                )
+                for step in running:
+                    self._record_audit_event(
+                        db, task_id, "step_interrupted_by_cancellation",
+                        step_id=step["step_id"],
+                        actor_device_id=task_row["origin_device_id"],
+                        metadata={"capability": step["capability"], "state": "failed", "outcome": "cancelled_outcome_unknown"},
+                    )
                 self._record_audit_event(
                     db, task_id, "task_cancelled",
-                    actor_device_id=task_row["origin_device_id"] if task_row else None,
+                    actor_device_id=task_row["origin_device_id"],
                     metadata={"state": "cancelled", "outcome": "cancelled_by_origin_or_owner"},
                 )
+            db.commit()
         return self.get_task(task_id)
 
     def get_step(self, task_id: str, step_id: str) -> dict[str, Any] | None:
