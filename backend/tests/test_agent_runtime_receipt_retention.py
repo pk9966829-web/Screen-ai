@@ -250,3 +250,32 @@ def test_expired_running_task_discards_late_executor_result(tmp_path):
     assert expired["state"] == "failed"
     assert expired["steps"][0]["state"] == "failed"
     assert "late result will be discarded" in expired["steps"][0]["error"]
+
+
+def test_screen_verification_phrase_arguments_expire_and_are_redacted(tmp_path):
+    runtime = AgentRuntime(tmp_path / "screen-verification-arguments.db")
+    task = runtime.create_task(
+        goal="Verify the visible saved status",
+        owner_user_id="user-1",
+        origin_device_id="phone-1",
+        steps=[{
+            "step_id": "verify-screen",
+            "title": "Verify saved status",
+            "capability": "screen.verify_text",
+            "target_platform": "desktop",
+            "arguments": {
+                "expected_text": "Saved successfully",
+                "minimum_confidence": 80,
+                "expected_application_name": "notepad.exe",
+            },
+        }],
+    )
+    assert task["expires_at"] is not None
+    assert task["steps"][0]["arguments"]["expected_text"] == "Saved successfully"
+    with runtime._connect() as db:
+        db.execute(
+            "UPDATE agent_tasks SET expires_at = ? WHERE task_id = ?",
+            ("2000-01-01T00:00:00+00:00", task["task_id"]),
+        )
+    expired = runtime.get_task(task["task_id"])
+    assert expired["steps"][0]["arguments"] == {"evidence_redacted": True}
