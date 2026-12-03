@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var disconnectDeviceButton: Button
     private lateinit var deviceCommandInput: EditText
     private lateinit var sendDeviceCommandButton: Button
+    private lateinit var cancelDeviceTaskButton: Button
     private lateinit var voiceConversationButton: Button
     @Volatile private var activityResumed = false
     @Volatile private var textToSpeechReady = false
@@ -139,6 +140,10 @@ class MainActivity : Activity() {
             text = "Send command to my CHERRY AI devices"
             setOnClickListener { sendDeviceTaskRequest() }
         }
+        cancelDeviceTaskButton = Button(this).apply {
+            text = "Cancel an active CHERRY AI task"
+            setOnClickListener { cancelOriginTask() }
+        }
         voiceConversationButton = Button(this).apply {
             text = "Talk to CHERRY AI"
             setOnClickListener { startVoiceConversation() }
@@ -159,6 +164,7 @@ class MainActivity : Activity() {
         root.addView(deviceStatus)
         root.addView(deviceCommandInput, matchWidth())
         root.addView(sendDeviceCommandButton, matchWidth())
+        root.addView(cancelDeviceTaskButton, matchWidth())
         root.addView(voiceConversationButton, matchWidth())
         root.addView(Switch(this).apply {
             text = "Speak browser recommendations"
@@ -489,6 +495,107 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     deviceStatus.text = "Voice conversation failed: ${error.message ?: "backend unavailable"}"
                     voiceConversationButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun cancelOriginTask() {
+        val credential = DeviceCredentialStore.load(this)
+        if (credential == null) {
+            deviceStatus.text = "Pair this phone with CHERRY AI first."
+            return
+        }
+        val baseUrl = credential.getString("backend_url")
+        val token = credential.getString("device_token")
+        cancelDeviceTaskButton.isEnabled = false
+        thread {
+            try {
+                val (code, body) = requestDeviceApi(baseUrl, "/agent/tasks/updates", "GET", token)
+                if (code !in 200..299) throw IllegalStateException("Could not load your active CHERRY AI tasks (HTTP $code).")
+                val updates = JSONObject(body).optJSONArray("updates") ?: JSONArray()
+                val terminalStates = setOf("completed", "failed", "cancelled")
+                val activeTasks = (0 until updates.length())
+                    .mapNotNull { updates.optJSONObject(it) }
+                    .filter { it.optString("state") !in terminalStates && it.optString("task_id").isNotBlank() }
+                runOnUiThread {
+                    cancelDeviceTaskButton.isEnabled = true
+                    if (activeTasks.isEmpty()) {
+                        deviceStatus.text = "There are no active CHERRY AI tasks to cancel."
+                        return@runOnUiThread
+                    }
+                    val labels = activeTasks.map { task ->
+                        val goal = task.optString("goal", "CHERRY AI task")
+                        val state = task.optString("state")
+                        val shortId = task.optString("task_id").take(8)
+                        "$goal • $state • $shortId"
+                    }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Choose a task to cancel")
+                        .setItems(labels) { _, index ->
+                            val selected = activeTasks[index]
+                            val selectedGoal = selected.optString("goal", "CHERRY AI task")
+                            AlertDialog.Builder(this)
+                                .setTitle("Cancel this task?")
+                                .setMessage(
+                                    "$selectedGoal\n\nThis cancels pending steps and approvals. " +
+                                        "An action already dispatched on a paired PC may continue until that action returns."
+                                )
+                                .setPositiveButton("Cancel task") { _, _ ->
+                                    submitOriginTaskCancellation(
+                                        baseUrl,
+                                        token,
+                                        selected.optString("task_id"),
+                                        selectedGoal,
+                                    )
+                                }
+                                .setNegativeButton("Keep running", null)
+                                .show()
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    cancelDeviceTaskButton.isEnabled = true
+                    deviceStatus.text = "Could not load active tasks: " + (error.message ?: "connection error")
+                }
+            }
+        }
+    }
+
+    private fun submitOriginTaskCancellation(baseUrl: String, token: String, taskId: String, goal: String) {
+        cancelDeviceTaskButton.isEnabled = false
+        thread {
+            try {
+                val path = "/agent/tasks/" + Uri.encode(taskId) + "/cancel/origin"
+                val (code, body) = requestDeviceApi(baseUrl, path, "POST", token)
+                if (code !in 200..299) {
+                    val detail = JSONObject(body).optString("detail", "HTTP $code")
+                    throw IllegalStateException(detail)
+                }
+                val response = JSONObject(body)
+                val task = response.optJSONObject("task")
+                val actualState = task?.optString("state", "cancelled") ?: "cancelled"
+                val detail = when (actualState) {
+                    "cancelled" -> "Pending steps and approvals were cancelled. An already-dispatched PC action may still finish."
+                    "completed" -> "The task completed before cancellation could be applied."
+                    "failed" -> "The task failed before cancellation could be applied."
+                    else -> "Task state: $actualState."
+                }
+                getSharedPreferences("vosi_task_notifications", MODE_PRIVATE).edit()
+                    .putString(taskId, actualState)
+                    .remove("progress:$taskId")
+                    .apply()
+                runOnUiThread {
+                    cancelDeviceTaskButton.isEnabled = true
+                    deviceStatus.text = "CHERRY AI task $actualState: $goal"
+                    notifyVosiTaskUpdate(taskId, goal, detail, actualState)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    cancelDeviceTaskButton.isEnabled = true
+                    deviceStatus.text = "Task cancellation failed: " + (error.message ?: "connection error")
                 }
             }
         }
