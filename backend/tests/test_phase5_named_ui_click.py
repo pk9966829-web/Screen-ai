@@ -82,3 +82,46 @@ def test_screen_verify_text_planner_validation_bounds_and_app_binding():
     assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "minimum_confidence": 96})
     assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "extra": "ignored"})
     assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved\\n"})
+
+
+def test_screen_verify_text_plan_is_scoped_to_paired_desktop_and_origin():
+    from companion_brain import _safe_task_plan
+
+    class FakeRuntime:
+        created = None
+
+        def list_capabilities(self):
+            return [{
+                "name": "screen.verify_text",
+                "platforms": ["desktop"],
+                "risk": "medium",
+                "requires_approval": True,
+            }]
+
+        def create_task(self, **kwargs):
+            self.created = kwargs
+            return {"task_id": "task-verify-1", "state": "planned", **kwargs}
+
+    runtime = FakeRuntime()
+    plan = {
+        "goal": "Verify the saved status in Notepad",
+        "steps": [{
+            "step_id": "verify-saved",
+            "capability": "screen.verify_text",
+            "target_platform": "desktop",
+            "title": "Verify visible saved status",
+            "arguments": {
+                "expected_text": "Saved successfully",
+                "minimum_confidence": 80,
+                "expected_application_name": "notepad.exe",
+            },
+        }],
+    }
+    devices = [{
+        "device_id": "desktop-1", "platform": "desktop", "status": "paired",
+        "capabilities": ["screen.verify_text"],
+    }]
+    result = _safe_task_plan(plan, "Verify the saved status in Notepad", runtime, devices, "phone-1")
+    assert result["task_id"] == "task-verify-1"
+    assert runtime.created["steps"][0]["capability"] == "screen.verify_text"
+    assert runtime.created["origin_device_id"] == "phone-1"
