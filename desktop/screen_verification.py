@@ -19,8 +19,9 @@ def verify_expected_screen_text(
     """Verify a contiguous exact token phrase in OCR regions above a confidence floor."""
     if not isinstance(observation, dict):
         raise ValueError("Screen observation must be an object.")
-    if not isinstance(expected_text, str) or not 1 <= len(expected_text.strip()) <= 200:
-        raise ValueError("Expected text must contain 1 to 200 characters.")
+    if (not isinstance(expected_text, str) or not 1 <= len(expected_text.strip()) <= 200
+            or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected_text)):
+        raise ValueError("Expected text must contain 1 to 200 characters without control characters.")
     if isinstance(minimum_confidence, bool) or not isinstance(minimum_confidence, int) or not 35 <= minimum_confidence <= 95:
         raise ValueError("Minimum OCR confidence must be an integer from 35 to 95.")
 
@@ -30,8 +31,9 @@ def verify_expected_screen_text(
 
     app_name = observation.get("application_name")
     if expected_application_name is not None:
-        if not isinstance(expected_application_name, str) or not 1 <= len(expected_application_name.strip()) <= 128:
-            raise ValueError("Expected application name must contain 1 to 128 characters.")
+        if (not isinstance(expected_application_name, str) or not 1 <= len(expected_application_name.strip()) <= 128
+                or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected_application_name)):
+            raise ValueError("Expected application name must contain 1 to 128 characters without control characters.")
         app_matches = isinstance(app_name, str) and app_name.casefold() == expected_application_name.strip().casefold()
         if not app_matches:
             return {
