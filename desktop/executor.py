@@ -466,6 +466,23 @@ class DesktopExecutor:
                 "minimum_confidence": confidence,
                 "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
             }
+        if capability == "screen.verify_control":
+            expected = arguments.get("expected_name")
+            control_type = arguments.get("control_type")
+            app_name = arguments.get("expected_application_name")
+            if (set(arguments) - {"expected_name", "control_type", "expected_application_name"}
+                    or not isinstance(expected, str) or not 1 <= len(expected.strip()) <= 160
+                    or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected)
+                    or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})
+                    or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
+                        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
+                raise UnsupportedCapability("UI control verification requires an exact bounded label, an optional supported control type, and an optional executable name.")
+            return "approved exact UI Automation control presence verification", {
+                "kind": "screen_verify_control",
+                "expected_name": expected.strip(),
+                "control_type": control_type,
+                "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
+            }
 
         if capability == "device.ui.click_named_element":
             name = arguments.get("name")
@@ -1065,7 +1082,7 @@ class DesktopExecutor:
                 "method": "separate_local_ocr_and_uia_context_composition",
                 "detail": "Available screen observations were collected and composed with source timestamps and coordinate provenance. This verifies observation collection only, not application state or subsequent actions.",
             }
-        if kind == "screen_verify_text":
+        if kind in {"screen_verify_text", "screen_verify_control"}:
             observed = local_result.get("verification") if isinstance(local_result, dict) else None
             if not isinstance(observed, dict) and isinstance(local_result, dict) and isinstance(local_result.get("method"), str) and isinstance(local_result.get("verified"), bool):
                 observed = local_result
@@ -1258,6 +1275,37 @@ class DesktopExecutor:
                     local_result["success"] = bool(local_result.get("verified"))
                     local_result["observation_timestamp"] = context.get("observation", {}).get("source_captured_at", {}).get("ocr")
                 except (ScreenContextError, ValueError) as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_verify_control":
+                from desktop.screen_context import ScreenContextError, _read_foreground_window_metadata
+                from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
+                from desktop.screen_verification import verify_expected_control
+                try:
+                    before = _read_foreground_window_metadata()
+                    expected_app = specification["expected_application_name"]
+                    if expected_app and before["application_name"].casefold() != expected_app.casefold():
+                        local_result = {
+                            "verified": False,
+                            "method": "windows_uia_exact_unique_visible_enabled_control",
+                            "detail": "The foreground executable did not match the expected application; UI controls were not inspected.",
+                            "expected_application_name": expected_app,
+                        }
+                    else:
+                        observed = inspect_foreground_elements(before)
+                        after = _read_foreground_window_metadata()
+                        if before["window_identity"] != after["window_identity"]:
+                            raise ScreenContextError("Foreground application changed during UI control verification; results discarded.")
+                        observation = observed.get("observation", {})
+                        observation["application_name"] = after.get("application_name")
+                        local_result = verify_expected_control(
+                            observation,
+                            specification["expected_name"],
+                            control_type=specification["control_type"],
+                            expected_application_name=expected_app,
+                        )
+                    local_result["success"] = bool(local_result.get("verified"))
+                    local_result["observation_timestamp"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+                except (ScreenContextError, UIAutomationError, ValueError) as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "ui_click_element":
                 from desktop.ui_automation import UIAutomationError, click_foreground_element
