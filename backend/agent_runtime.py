@@ -587,10 +587,20 @@ class AgentRuntime:
                    ORDER BY position LIMIT 1""",
                 (task_id,),
             ).fetchone()
-            if not row or (row["state"] not in {"pending", "ready"} and not (row["state"] == "running" and _claim_timestamp_is_stale(row["claimed_at"]))):
+            stale_running_claim = bool(
+                row
+                and row["state"] == "running"
+                and _claim_timestamp_is_stale(row["claimed_at"])
+            )
+            if not row or (
+                row["state"] not in {"pending", "ready"}
+                and not stale_running_claim
+            ):
                 db.commit()
                 return None
-            if row["approval_required"] and row["state"] != "ready":
+            if row["approval_required"] and row["state"] != "ready" and not (
+                stale_running_claim and row["approved_at"]
+            ):
                 db.commit()
                 return None
             # Platform identity must come from the paired-device registry, not the model plan.
