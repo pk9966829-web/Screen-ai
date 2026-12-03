@@ -124,3 +124,11 @@ This is an integration-boundary regression test, **not evidence that the full Ph
 Latest continuation commit: `ccc525791d32e2a8c056025d4f6e93131afcbf52`.
 
 Validation: backend job passed on workflow run `47169001431`; Windows desktop test job was still in progress at the time of this update. The new test is included in the next branch-head CI run and is not yet independently validated.
+
+
+### Phase 5.5 cancellation hardening — 2026-12-03
+
+- Cancelling a task now invalidates active execution claims, clears their claim lease, marks the in-flight step as failed/indeterminate, and records a content-minimized cancellation audit event.
+- This deliberately does **not** claim that an external OS/browser action was physically interrupted. A late worker result is rejected because the task is terminal.
+- Added regression coverage for cancellation during an active desktop claim, task progress reconciliation, audit evidence, and late-result rejection.
+- Commits: `90d637c` (runtime) and `5c91179` (regression test).
