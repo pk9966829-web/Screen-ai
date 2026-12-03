@@ -82,7 +82,7 @@ Initial sequencing integration:
 - Adds a recovery test for a stale claimed click step: the original executor loses its claim, a second paired executor can reclaim only after the lease expires, and the original executor's late result is rejected. The prior origin approval is preserved for the same exact step while the task remains valid.
 - Task receipts preserve the distinction between click input delivery and independent screen phrase verification.
 - Android origin-device updates now emit deduplicated progress notifications for active tasks, including completed/total step counts and a separate approval-needed message; terminal notifications replace the progress notification for that task.
-- Adds an origin-device cancellation endpoint: only the authenticated task-origin device from the same account can cancel its task. Android exposes a two-stage task selection/confirmation UI, clearly warns that already-dispatched PC actions may continue, and marks cancellation notifications idempotently.
+- Adds an origin-device cancellation endpoint: only the authenticated task-origin device from the same account can cancel its task. The task-update feed includes origin device identity; Android filters the chooser to this phone and uses a two-stage selection/confirmation UI, clearly warns that already-dispatched PC actions may continue, and marks cancellation notifications idempotently.
 - The existing runtime's bounded retry policy remains limited to its registered idempotent low-risk capabilities; screen capture and UI click are not automatically retried.
 
 Remaining for 5.5:
