@@ -63,6 +63,9 @@ Initial implementation:
 - Optional app binding checks the foreground executable name exactly (case-insensitive); mismatches fail closed.
 - Distinguishes phrase absence, low confidence, and wrong foreground app in the verification receipt. Failed verification returns task-step failure rather than a success claim.
 - The planner may add this as a later sequential step only when the user specifies a concrete expected visible outcome; it must not invent success criteria.
+- Adds `screen.verify_control` as a UI Automation-based alternative: checks that one exact, case-insensitive/whitespace-normalized accessible label resolves to exactly one visible, enabled control; optional control type and foreground executable bindings further narrow the match.
+- The UIA verifier uses a separate native Windows consent prompt, and checks opaque foreground-window identity before and after enumeration. It never clicks the target.
+- Missing, duplicate, disabled, hidden, mismatched-app, or focus-changed cases fail closed. UIA checks are preferred for exposed native controls; OCR phrase checks are for explicit textual outcomes.
 
 Remaining for 5.4:
 - Add a result-bound verification handoff for cases where the exact target phrase is obtained from an earlier executor result rather than supplied explicitly by the user.
@@ -89,7 +92,7 @@ Remaining for 5.5:
 
 Initial coverage extended:
 - The new screen verification capability is medium-risk, permission-gated, origin-device approval-gated, and requires a separate local Windows consent for fresh OCR.
-- Its expected phrase and optional executable binding are marked as sensitive task arguments and redacted when the task expires.
+- Expected phrases, exact UI control labels and optional executable bindings are marked as sensitive task arguments and redacted when the task expires.
 - Verification evidence is included in the one-hour sensitive receipt retention policy.
 - Planner and executor validate the phrase length, optional app-name length, confidence floor, allowed argument keys, and reject control characters.
 - Added retention tests for redacting expected screen phrases on expiry.
