@@ -472,7 +472,8 @@ def reject_origin_task_step(task_id: str, step_id: str, authorization: str | Non
         "commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text",
         "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview",
         "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements",
-        "screen.inspect_context", "screen.verify_text", "screen.verify_control",
+        "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change",
+        "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text",
         "device.ui.click_element", "device.ui.click_named_element",
     } or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting your approval.")
