@@ -6,7 +6,7 @@ from typing import Any
 
 
 def _tokens(value: str) -> list[str]:
-    return re.findall(r"\\w+", value.casefold(), flags=re.UNICODE)
+    return re.findall(r"\w+", value.casefold(), flags=re.UNICODE)
 
 
 def verify_expected_screen_text(
