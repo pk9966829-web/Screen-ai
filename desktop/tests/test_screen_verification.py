@@ -123,6 +123,18 @@ def test_ui_control_verifier_fails_closed_for_duplicate_missing_or_inaccessible_
     assert hidden["verified"] is False
 
 
+def test_ui_control_verifier_fails_closed_when_observation_is_truncated():
+    from desktop.screen_verification import verify_expected_control
+
+    observation = _uia_observation([_element("Save")])
+    observation["truncated"] = True
+    result = verify_expected_control(observation, "Save")
+    assert result["verified"] is False
+    assert result["matching_control_count"] is None
+    assert result["observation_truncated"] is True
+    assert "truncated" in result["detail"]
+
+
 def test_ui_control_verifier_binds_optional_type_and_foreground_app():
     from desktop.screen_verification import verify_expected_control
 
