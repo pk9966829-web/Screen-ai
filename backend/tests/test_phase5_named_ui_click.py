@@ -81,7 +81,7 @@ def test_screen_verify_text_planner_validation_bounds_and_app_binding():
     assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "minimum_confidence": True})
     assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "minimum_confidence": 96})
     assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "extra": "ignored"})
-    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved\\n"})
+    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved\n"})
 
 
 def test_screen_verify_text_plan_is_scoped_to_paired_desktop_and_origin():
