@@ -529,6 +529,15 @@ def cancel_agent_task(task_id: str, authorization: str | None = Header(default=N
     _authorize(authorization)
     task = _runtime_call(runtime.cancel_task, task_id)
     return {"success": True, "task": task}
+@router.post("/tasks/{task_id}/cancel/origin")
+def cancel_origin_agent_task(task_id: str, authorization: str | None = Header(default=None)):
+    """Allow only the authenticated origin device to cancel its own account-scoped task."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device.get("device_id"):
+        raise HTTPException(status_code=403, detail="Only the originating paired device may cancel this task.")
+    cancelled = _runtime_call(runtime.cancel_task, task_id)
+    return {"success": True, "task": cancelled}
 
 
 @router.post("/devices/pairing/local")
