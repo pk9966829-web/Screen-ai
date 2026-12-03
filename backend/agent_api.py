@@ -449,7 +449,8 @@ def approve_origin_task_step(
         "commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text",
         "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview",
         "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements",
-        "screen.inspect_context", "screen.verify_text", "screen.verify_control",
+        "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change",
+        "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text",
         "device.ui.click_element", "device.ui.click_named_element",
     }:
         raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
