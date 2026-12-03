@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent_runtime import CAPABILITIES, SENSITIVE_RECEIPT_CAPABILITIES
+from agent_runtime import CAPABILITIES, SENSITIVE_ARGUMENT_CAPABILITIES, SENSITIVE_RECEIPT_CAPABILITIES
 from companion_brain import IMPLEMENTED_EXECUTORS, _validate_plan_arguments
 
 
@@ -125,3 +125,28 @@ def test_screen_verify_text_plan_is_scoped_to_paired_desktop_and_origin():
     assert result["task_id"] == "task-verify-1"
     assert runtime.created["steps"][0]["capability"] == "screen.verify_text"
     assert runtime.created["origin_device_id"] == "phone-1"
+
+
+def test_screen_verify_control_is_approval_gated_and_sensitive():
+    capability = CAPABILITIES["screen.verify_control"]
+    assert capability["platforms"] == ["desktop"]
+    assert capability["risk"] == "medium"
+    assert capability["requires_permission"] is True
+    assert capability["requires_approval"] is True
+    assert capability["reversible"] is True
+    assert "screen.verify_control" in SENSITIVE_RECEIPT_CAPABILITIES
+    assert "screen.verify_control" in SENSITIVE_ARGUMENT_CAPABILITIES
+    assert "screen.verify_control" in IMPLEMENTED_EXECUTORS["desktop"]
+
+
+def test_screen_verify_control_planner_validation_is_exact_and_bounded():
+    assert _validate_plan_arguments("screen.verify_control", {"expected_name": "Save"})
+    assert _validate_plan_arguments(
+        "screen.verify_control",
+        {"expected_name": "Save", "control_type": "Button", "expected_application_name": "notepad.exe"},
+    )
+    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": ""})
+    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "x" * 161})
+    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save", "control_type": "Edit"})
+    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save", "extra": "ignored"})
+    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save\\nDelete"})
