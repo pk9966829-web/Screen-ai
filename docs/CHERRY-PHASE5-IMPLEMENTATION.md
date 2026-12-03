@@ -132,3 +132,14 @@ Validation: backend job passed on workflow run `47169001431`; Windows desktop te
 - This deliberately does **not** claim that an external OS/browser action was physically interrupted. A late worker result is rejected because the task is terminal.
 - Added regression coverage for cancellation during an active desktop claim, task progress reconciliation, audit evidence, and late-result rejection.
 - Commits: `90d637c` (runtime) and `5c91179` (regression test).
+
+
+### Phase 5.6 account-scoped device revocation and approval rejection — 2026-12-03
+
+- The paired-device revocation endpoint now authenticates a paired device, scopes the target lookup to that device's account, and returns a non-disclosing 404 for devices outside the account.
+- Revoking a device immediately cancels its still-active origin-device tasks, invalidating pending approvals and running task claims instead of waiting for a worker's next claim poll.
+- Added API regression tests for cross-account revocation denial, cancellation of origin tasks after revocation, and the ability to reject a pending browser verification approval.
+- Browser approval rejection now covers the same browser mutation/verification capabilities that can be approved; previously the origin rejection allow-list omitted browser verification and several Phase 5 approval-gated capabilities.
+- Commits: `ebb439a` (account-scoped revocation), `3158d5d` (revocation regression tests), `5524992` (approval rejection allow-list), `52d1fd3` (browser rejection regression test).
+
+Validation: these changes are committed to the Phase 5 branch; current-head CI is pending. This does not complete the full Phase 3 browser dispatch/session integration or replace real Windows and Android acceptance.
