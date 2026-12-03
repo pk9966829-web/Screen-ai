@@ -41,7 +41,9 @@ jobs:
 
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 20
+    # Desktop UIA/Windows adapter tests can take longer on hosted runners.
+    # Keep enough time to finish and expose slow/failing tests instead of masking them as cancellations.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,6 +60,6 @@ jobs:
         run: |
           $env:PYTHONPATH = (Resolve-Path .).Path
           $env:PYTHONPATH = "$env:PYTHONPATH;$((Resolve-Path .\backend).Path)"
-          python -m pytest desktop/tests -q
+          python -m pytest desktop/tests -vv --durations=25
       - name: Compile desktop modules
         run: python -m compileall -q desktop
