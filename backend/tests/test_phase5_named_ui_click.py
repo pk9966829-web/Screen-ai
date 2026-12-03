@@ -149,4 +149,4 @@ def test_screen_verify_control_planner_validation_is_exact_and_bounded():
     assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "x" * 161})
     assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save", "control_type": "Edit"})
     assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save", "extra": "ignored"})
-    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save\\nDelete"})
+    assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save\nDelete"})
