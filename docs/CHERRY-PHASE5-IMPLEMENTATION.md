@@ -86,7 +86,18 @@ Remaining for 5.5:
 - Add partial-completion summaries that identify completed, failed, skipped and unverified actions without overstating outcomes.
 
 ### 5.6 Security and User Approval
-Planned: preserve least privilege, origin-device approval, local confirmation for sensitive screen capture/input, short-lived evidence, account isolation, and audit receipts.
+
+Initial coverage extended:
+- The new screen verification capability is medium-risk, permission-gated, origin-device approval-gated, and requires a separate local Windows consent for fresh OCR.
+- Its expected phrase and optional executable binding are marked as sensitive task arguments and redacted when the task expires.
+- Verification evidence is included in the one-hour sensitive receipt retention policy.
+- Planner and executor validate the phrase length, optional app-name length, confidence floor, allowed argument keys, and reject control characters.
+- Added retention tests for redacting expected screen phrases on expiry.
+
+Remaining for 5.6:
+- Verify approval invalidation under cancellation, device revocation, and foreground identity changes in the complete phone-to-desktop flow.
+- Exercise account isolation, expired evidence purge while backend idle, and user-visible audit receipts.
+- Complete Android/Windows real-device approval UI acceptance.
 
 ## Non-goals and release gates
 
