@@ -70,7 +70,20 @@ Remaining for 5.4:
 - Add visual change-detection with conservative thresholds, bounded image processing, and explicit local capture consent.
 
 ### 5.5 Autonomous Task Execution
-Planned: durable multi-step orchestration using verified outputs from prior steps, explicit checkpoints, retry/idempotency rules, cancellation, and honest partial-completion reporting.
+
+Initial sequencing integration:
+- Reuses Phase 4's durable AgentRuntime queue and ordered-step claim model; Phase 5 does not add a parallel task ledger.
+- Adds an integration test for a two-step desktop workflow: exact-label UI click followed by a separately approved screen verification checkpoint.
+- Later-step approval is refused until every earlier step is completed; the desktop executor cannot claim the verifier step before the action step finishes.
+- A failed visual verification marks the task failed and prevents any later step from being advertised as ready.
+- Task receipts preserve the distinction between click input delivery and independent screen phrase verification.
+- The existing runtime's bounded retry policy remains limited to its registered idempotent low-risk capabilities; screen capture and UI click are not automatically retried.
+
+Remaining for 5.5:
+- Implement safe result-bound argument handoff for outputs from prior verified steps, with strict allow-listed JSON paths and size/type constraints.
+- Add user-visible task checkpoints/progress and cancellation acceptance across Android, desktop and backend.
+- Add explicit recovery tests for executor restart between action and verification, claim lease expiry, duplicate result submission, and interrupted task cancellation.
+- Add partial-completion summaries that identify completed, failed, skipped and unverified actions without overstating outcomes.
 
 ### 5.6 Security and User Approval
 Planned: preserve least privilege, origin-device approval, local confirmation for sensitive screen capture/input, short-lived evidence, account isolation, and audit receipts.
