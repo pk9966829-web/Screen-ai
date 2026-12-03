@@ -87,3 +87,26 @@ def test_device_revocation_cannot_target_another_account(tmp_path, monkeypatch):
     assert response.status_code == 404
     assert revoked == []
     assert agent_api.runtime.list_tasks(user_id="account-a")[0]["state"] == "awaiting_approval"
+
+
+def test_unlinked_device_cannot_revoke_devices(tmp_path, monkeypatch):
+    agent_api.runtime = AgentRuntime(tmp_path / "device-revoke-unlinked.db")
+    monkeypatch.setattr(agent_api, "_authorize_device", lambda _authorization: {
+        "device_id": "legacy-device",
+        "user_id": None,
+        "platform": "desktop",
+        "capabilities": [],
+    })
+    revoked = []
+    monkeypatch.setattr(
+        agent_api.devices, "revoke_device",
+        lambda device_id: revoked.append(device_id) or {"device_id": device_id, "revoked": True},
+    )
+
+    response = _client().delete(
+        "/agent/devices/phone-a",
+        headers={"Authorization": "Bearer legacy-device"},
+    )
+
+    assert response.status_code == 403
+    assert revoked == []
