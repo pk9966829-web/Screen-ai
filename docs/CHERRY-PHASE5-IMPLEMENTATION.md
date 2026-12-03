@@ -1,6 +1,6 @@
 # CHERRY AI Phase 5 — Screen-Aware Computer Control
 
-Status: **In progress — Phase 5.1 unified screen context and initial Phase 5.2 exact-label UI control execution implemented; CI and Windows acceptance pending**  
+Status: **In progress — initial Phase 5.1 screen context, Phase 5.2 exact-label UI control execution, and Phase 5.4 confidence-gated OCR phrase verification implemented; CI and Windows acceptance pending**  
 Working branch: `feature/cherry-phase5-screen-intelligence`  
 Base: `feature/cherry-phase4-device-execution` at the Phase 4 draft PR head.
 
@@ -54,7 +54,20 @@ Remaining for 5.2:
 Planned: reconcile and reuse the separate Phase 3 browser foundation; do not duplicate browser sessions or bypass account-scoped approvals.
 
 ### 5.4 Visual Verification
-Planned: distinguish input delivery from independent evidence of the resulting UI state; use bounded re-observation and explicit success criteria.
+
+Initial implementation:
+- Adds the approval-gated desktop capability `screen.verify_text` for an explicit user-provided expected phrase, optional exact foreground executable name, and a configurable OCR confidence floor (35–95; default 70).
+- Performs a fresh unified screen observation through the existing local OCR/UIA adapters; screenshot bytes are not retained.
+- Verifies a contiguous exact token phrase, normalized only by case-folding and punctuation/whitespace tokenization. Fuzzy matching is not used.
+- Requires every matched OCR token to meet the selected confidence floor. It records the lowest matched token confidence and occurrence count.
+- Optional app binding checks the foreground executable name exactly (case-insensitive); mismatches fail closed.
+- Distinguishes phrase absence, low confidence, and wrong foreground app in the verification receipt. Failed verification returns task-step failure rather than a success claim.
+- The planner may add this as a later sequential step only when the user specifies a concrete expected visible outcome; it must not invent success criteria.
+
+Remaining for 5.4:
+- Add a result-bound verification handoff for cases where the exact target phrase is obtained from an earlier executor result rather than supplied explicitly by the user.
+- Add live Windows app acceptance and UIA-based state checks for cases where OCR is a poor verifier.
+- Add visual change-detection with conservative thresholds, bounded image processing, and explicit local capture consent.
 
 ### 5.5 Autonomous Task Execution
 Planned: durable multi-step orchestration using verified outputs from prior steps, explicit checkpoints, retry/idempotency rules, cancellation, and honest partial-completion reporting.
