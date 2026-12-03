@@ -23,7 +23,7 @@ def test_capture_context_keeps_uia_when_ocr_is_unavailable(monkeypatch):
     )
     monkeypatch.setattr(
         "desktop.ui_automation.inspect_foreground_elements",
-        lambda: {"success": True, "observation": {
+        lambda _metadata=None: {"success": True, "observation": {
             "window_title": "Editor", "elements": [{"name": "Save"}],
         }},
     )
