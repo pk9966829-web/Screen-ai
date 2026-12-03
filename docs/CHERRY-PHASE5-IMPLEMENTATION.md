@@ -65,7 +65,7 @@ Initial implementation:
 - The planner may add this as a later sequential step only when the user specifies a concrete expected visible outcome; it must not invent success criteria.
 - Adds `screen.verify_control` as a UI Automation-based alternative: checks that one exact, case-insensitive/whitespace-normalized accessible label resolves to exactly one visible, enabled control; optional control type and foreground executable bindings further narrow the match.
 - The UIA verifier uses a separate native Windows consent prompt, and checks opaque foreground-window identity before and after enumeration. It never clicks the target.
-- Missing, duplicate, disabled, hidden, mismatched-app, or focus-changed cases fail closed. UIA checks are preferred for exposed native controls; OCR phrase checks are for explicit textual outcomes.
+- Missing, duplicate, disabled, hidden, mismatched-app, or focus-changed cases fail closed. UIA checks are preferred for exposed native controls; OCR phrase checks are for explicit textual outcomes. A truncated UIA enumeration also fails closed: it cannot establish uniqueness, even when the visible partial list contains exactly one matching label. A regression test covers this boundary.
 
 Remaining for 5.4:
 - Add a result-bound verification handoff for cases where the exact target phrase is obtained from an earlier executor result rather than supplied explicitly by the user.
