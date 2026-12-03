@@ -93,3 +93,73 @@ def verify_expected_screen_text(
         "minimum_observed_confidence": phrase_confidence,
         "matched_occurrences": len(matches),
     }
+
+
+def verify_expected_control(
+    observation: dict[str, Any],
+    expected_name: str,
+    *,
+    control_type: str | None = None,
+    expected_application_name: str | None = None,
+) -> dict[str, Any]:
+    """Verify one unique visible, enabled UIA control using exact label normalization."""
+    if not isinstance(observation, dict):
+        raise ValueError("UI Automation observation must be an object.")
+    if (not isinstance(expected_name, str) or not 1 <= len(expected_name.strip()) <= 160
+            or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected_name)):
+        raise ValueError("Expected control label must contain 1 to 160 characters without control characters.")
+    allowed_types = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"}
+    if control_type is not None and control_type not in allowed_types:
+        raise ValueError("Expected control type is not supported.")
+    if expected_application_name is not None:
+        if (not isinstance(expected_application_name, str) or not 1 <= len(expected_application_name.strip()) <= 128
+                or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected_application_name)):
+            raise ValueError("Expected application name must contain 1 to 128 characters without control characters.")
+        app_name = observation.get("application_name")
+        if not isinstance(app_name, str) or app_name.casefold() != expected_application_name.strip().casefold():
+            return {
+                "verified": False,
+                "method": "windows_uia_exact_unique_visible_enabled_control",
+                "detail": "The foreground executable did not match the expected application; UI controls were not verified.",
+                "expected_application_name": expected_application_name.strip(),
+            }
+
+    elements = observation.get("elements")
+    if not isinstance(elements, list):
+        elements = []
+    normalized_expected = re.sub(r"\\s+", " ", expected_name.strip()).casefold()
+    matches = []
+    for element in elements[:60]:
+        if not isinstance(element, dict) or not isinstance(element.get("name"), str):
+            continue
+        normalized_name = re.sub(r"\\s+", " ", element["name"].strip()).casefold()
+        if normalized_name != normalized_expected:
+            continue
+        if control_type is not None and element.get("control_type") != control_type:
+            continue
+        if element.get("visible") is not True or element.get("enabled") is not True:
+            continue
+        matches.append(element)
+
+    verified = len(matches) == 1
+    detail = (
+        "Exactly one visible and enabled accessible control matched the requested label and control type."
+        if verified else
+        "The expected label did not resolve to exactly one visible, enabled accessible control; missing or ambiguous matches fail closed."
+    )
+    result = {
+        "verified": verified,
+        "method": "windows_uia_exact_unique_visible_enabled_control",
+        "detail": detail,
+        "expected_name": expected_name.strip(),
+        "control_type": control_type,
+        "matching_control_count": len(matches),
+    }
+    if verified:
+        result["matched_control"] = {
+            "name": matches[0]["name"],
+            "control_type": matches[0]["control_type"],
+            "bounds": matches[0].get("bounds"),
+            "coordinate_space": matches[0].get("coordinate_space"),
+        }
+    return result
