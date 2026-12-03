@@ -893,27 +893,62 @@ class MainActivity : Activity() {
         if (code !in 200..299) return
         val updates = JSONObject(body).optJSONArray("updates") ?: JSONArray()
         val preferences = getSharedPreferences("vosi_task_notifications", MODE_PRIVATE)
+        val terminalStates = setOf("completed", "failed", "cancelled")
         for (index in 0 until updates.length()) {
             val task = updates.optJSONObject(index) ?: continue
             val state = task.optString("state")
-            if (state !in setOf("completed", "failed", "cancelled")) continue
             val taskId = task.optString("task_id")
-            if (preferences.getString(taskId, null) == state) continue
-            val goal = task.optString("goal", "CHERRY AI task")
-            val stepArray = task.optJSONArray("steps") ?: JSONArray()
-            var detail = if (state == "completed") "Task completed successfully." else "Task $state."
-            for (stepIndex in 0 until stepArray.length()) {
-                val step = stepArray.optJSONObject(stepIndex) ?: continue
-                val receipt = step.optJSONObject("receipt")
-                if (receipt != null && receipt.has("confirmation")) detail = receipt.optString("confirmation")
-                if (step.optString("error").isNotBlank()) detail = step.optString("error")
+            if (taskId.isBlank()) continue
+
+            if (state in terminalStates) {
+                if (preferences.getString(taskId, null) == state) continue
+                val goal = task.optString("goal", "CHERRY AI task")
+                val stepArray = task.optJSONArray("steps") ?: JSONArray()
+                var detail = if (state == "completed") "Task completed successfully." else "Task $state."
+                for (stepIndex in 0 until stepArray.length()) {
+                    val step = stepArray.optJSONObject(stepIndex) ?: continue
+                    val receipt = step.optJSONObject("receipt")
+                    if (receipt != null && receipt.has("confirmation")) detail = receipt.optString("confirmation")
+                    if (step.optString("error").isNotBlank()) detail = step.optString("error")
+                }
+                notifyVosiTaskUpdate(taskId, goal, detail, state)
+                val spokenRecommendation = if (state == "completed") browserRecommendationSpeech(task) else null
+                if (!spokenRecommendation.isNullOrBlank()) {
+                    runOnUiThread { speakBrowserRecommendation(spokenRecommendation) }
+                }
+                preferences.edit()
+                    .putString(taskId, state)
+                    .remove("progress:$taskId")
+                    .apply()
+                continue
             }
-            notifyVosiTaskUpdate(taskId, goal, detail, state)
-            val spokenRecommendation = if (state == "completed") browserRecommendationSpeech(task) else null
-            if (!spokenRecommendation.isNullOrBlank()) {
-                runOnUiThread { speakBrowserRecommendation(spokenRecommendation) }
+
+            val progress = task.optJSONObject("progress")
+            val completed = progress?.optInt("completed", 0) ?: 0
+            val total = progress?.optInt("total", 0) ?: 0
+            val percent = progress?.optInt("percent", 0) ?: 0
+            val currentStep = task.optJSONObject("current_step")
+            val waitingForApproval = task.optBoolean("waiting_for_approval", false)
+            if (total <= 0 || (currentStep == null && !waitingForApproval)) continue
+
+            val currentStepState = currentStep?.optString("state").orEmpty()
+            val signature = "$state|$completed|$total|$percent|$currentStepState|$waitingForApproval"
+            val progressKey = "progress:$taskId"
+            if (preferences.getString(progressKey, null) == signature) continue
+
+            val stepNumber = (completed + 1).coerceAtMost(total)
+            val detail = when {
+                waitingForApproval -> "Step $stepNumber of $total • approval needed on your paired device."
+                currentStep != null -> "Step $stepNumber of $total • ${currentStepState.ifBlank { "in progress" }}."
+                else -> "$completed of $total steps completed ($percent%)."
             }
-            preferences.edit().putString(taskId, state).apply()
+            notifyVosiTaskUpdate(
+                taskId,
+                "Task progress",
+                detail,
+                if (waitingForApproval) "awaiting_approval" else "progress",
+            )
+            preferences.edit().putString(progressKey, signature).apply()
         }
     }
 
@@ -933,7 +968,16 @@ class MainActivity : Activity() {
         }
         val notification = builder
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(if (state == "completed") "CHERRY AI task completed" else "CHERRY AI task $state")
+            .setContentTitle(
+                when (state) {
+                    "completed" -> "CHERRY AI task completed"
+                    "failed" -> "CHERRY AI task failed"
+                    "cancelled" -> "CHERRY AI task cancelled"
+                    "awaiting_approval" -> "CHERRY AI needs your approval"
+                    "progress" -> "CHERRY AI task progress"
+                    else -> "CHERRY AI task $state"
+                }
+            )
             .setContentText("$title • $detail")
             .setStyle(Notification.BigTextStyle().bigText("$title\n$detail"))
             .setAutoCancel(true)
