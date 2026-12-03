@@ -346,6 +346,19 @@ class AgentRuntime:
             if "receipt_expires_at" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN receipt_expires_at TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS agent_audit_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_id TEXT NOT NULL,
+                    step_id TEXT,
+                    event_type TEXT NOT NULL,
+                    actor_device_id TEXT,
+                    occurred_at TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
+                )"""
+            )
+            db.execute("CREATE INDEX IF NOT EXISTS idx_agent_audit_task_event ON agent_audit_events(task_id, event_id)")
 
     def _connect(self):
         db = sqlite3.connect(self.database_path, timeout=10, isolation_level=None)
@@ -353,6 +366,40 @@ class AgentRuntime:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA busy_timeout = 10000")
         return db
+
+    @staticmethod
+    def _record_audit_event(
+        db: sqlite3.Connection,
+        task_id: str,
+        event_type: str,
+        *,
+        step_id: str | None = None,
+        actor_device_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        """Append a bounded, content-minimized audit event within the caller's transaction."""
+        allowed_metadata = {"capability", "state", "outcome", "step_count", "attempt", "verified"}
+        safe_metadata = {
+            key: value for key, value in (metadata or {}).items()
+            if key in allowed_metadata and isinstance(value, (str, int, float, bool))
+        }
+        encoded = json.dumps(safe_metadata, ensure_ascii=False)
+        if len(encoded) > 2000:
+            encoded = "{}"
+        db.execute(
+            """INSERT INTO agent_audit_events
+               (task_id, step_id, event_type, actor_device_id, occurred_at, metadata_json)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (task_id, step_id, event_type[:64], actor_device_id, _now(), encoded),
+        )
+        # Keep only the most recent 100 events per task. The audit records
+        # lifecycle facts and never store raw screen text, arguments, or receipts.
+        db.execute(
+            """DELETE FROM agent_audit_events WHERE task_id = ? AND event_id NOT IN
+               (SELECT event_id FROM agent_audit_events WHERE task_id = ?
+                ORDER BY event_id DESC LIMIT 100)""",
+            (task_id, task_id),
+        )
 
     @staticmethod
     def list_capabilities() -> list[dict[str, Any]]:
@@ -466,7 +513,16 @@ class AgentRuntime:
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (task_id, stored_idempotency_key, goal, origin_device_id, owner_user_id, initial_state, now, now, expires_at, scheduled_at),
             )
+            self._record_audit_event(
+                db, task_id, "task_created", actor_device_id=origin_device_id,
+                metadata={"state": initial_state, "step_count": len(normalized)},
+            )
             for step in normalized:
+                self._record_audit_event(
+                    db, task_id, "step_planned", step_id=step["step_id"],
+                    actor_device_id=origin_device_id,
+                    metadata={"capability": step["capability"], "state": step["state"]},
+                )
                 db.execute(
                     """INSERT INTO agent_steps
                        (task_id, step_id, position, capability, target_platform, title, arguments_json,
@@ -513,6 +569,10 @@ class AgentRuntime:
                 "UPDATE agent_steps SET state = 'ready', approved_at = ? WHERE task_id = ? AND step_id = ?",
                 (_now(), task_id, step_id),
             )
+            self._record_audit_event(
+                db, task_id, "step_approved", step_id=step_id,
+                metadata={"state": "ready"},
+            )
             remaining = db.execute(
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'",
                 (task_id,),
@@ -554,6 +614,10 @@ class AgentRuntime:
             db.execute(
                 "UPDATE agent_tasks SET state = 'cancelled', error = ?, updated_at = ? WHERE task_id = ?",
                 ("User declined this approval request.", now, task_id),
+            )
+            self._record_audit_event(
+                db, task_id, "step_rejected", step_id=step_id,
+                metadata={"state": "cancelled", "outcome": "user_rejected"},
             )
             db.commit()
         return self.get_task(task_id)
@@ -614,6 +678,11 @@ class AgentRuntime:
                 (device_id, _now(), task_id, row["step_id"], row["claimed_at"]),
             )
             db.execute("UPDATE agent_tasks SET state = 'running', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+            self._record_audit_event(
+                db, task_id, "step_claimed", step_id=row["step_id"],
+                actor_device_id=device_id,
+                metadata={"capability": row["capability"], "state": "running", "attempt": row["attempt_count"] + 1},
+            )
             db.commit()
         return self.get_step(task_id, row["step_id"])
 
@@ -674,6 +743,16 @@ class AgentRuntime:
             # A terminal failure invalidates downstream work. Explicitly mark
             # unstarted steps skipped so progress and summaries do not leave
             # orphaned pending/approval states on a failed task.
+            self._record_audit_event(
+                db, task_id, "step_result_recorded", step_id=step_id,
+                actor_device_id=device_id,
+                metadata={
+                    "capability": step["capability"],
+                    "state": state,
+                    "outcome": "verified" if completed else ("retry_scheduled" if should_retry else "unverified_or_failed"),
+                    "verified": bool(verified),
+                },
+            )
             if state == "failed":
                 db.execute(
                     """UPDATE agent_steps
@@ -708,6 +787,9 @@ class AgentRuntime:
 
     def cancel_task(self, task_id: str) -> dict[str, Any]:
         with self._connect() as db:
+            task_row = db.execute(
+                "SELECT state, origin_device_id FROM agent_tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
             cursor = db.execute(
                 "UPDATE agent_tasks SET state = 'cancelled', updated_at = ? WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'cancelled')",
                 (_now(), task_id),
@@ -718,6 +800,12 @@ class AgentRuntime:
                 "UPDATE agent_steps SET state = 'skipped' WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval')",
                 (task_id,),
             )
+            if cursor.rowcount > 0:
+                self._record_audit_event(
+                    db, task_id, "task_cancelled",
+                    actor_device_id=task_row["origin_device_id"] if task_row else None,
+                    metadata={"state": "cancelled", "outcome": "cancelled_by_origin_or_owner"},
+                )
         return self.get_task(task_id)
 
     def get_step(self, task_id: str, step_id: str) -> dict[str, Any] | None:
@@ -785,6 +873,10 @@ class AgentRuntime:
                    WHERE task_id = ? AND state = 'running'""",
                 (now, task_id),
             )
+            self._record_audit_event(
+                db, task_id, "task_expired",
+                metadata={"state": "failed", "outcome": "expired"},
+            )
             db.commit()
             return True
 
@@ -797,6 +889,11 @@ class AgentRuntime:
                 raise AgentRuntimeError("Task not found.")
             steps = db.execute(
                 "SELECT * FROM agent_steps WHERE task_id = ? ORDER BY position",
+                (task_id,),
+            ).fetchall()
+            audit_rows = db.execute(
+                """SELECT event_id, event_type, step_id, actor_device_id, occurred_at, metadata_json
+                   FROM agent_audit_events WHERE task_id = ? ORDER BY event_id""",
                 (task_id,),
             ).fetchall()
         step_items = [self._step_dict(row) for row in steps]
@@ -855,6 +952,17 @@ class AgentRuntime:
             "current_step": active,
             "next_step": next_item,
             "waiting_for_approval": any(item["state"] == "awaiting_approval" for item in step_items),
+            "audit_events": [
+                {
+                    "event_id": row["event_id"],
+                    "event_type": row["event_type"],
+                    "step_id": row["step_id"],
+                    "actor_device_id": row["actor_device_id"],
+                    "occurred_at": row["occurred_at"],
+                    "metadata": json.loads(row["metadata_json"]),
+                }
+                for row in audit_rows
+            ],
             "summary": {
                 "outcome": outcome,
                 "total": total,
