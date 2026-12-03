@@ -1295,7 +1295,7 @@ class DesktopExecutor:
                 local_result.get("requires_confirmation")
             )
             if not success:
-                error = str(local_result.get("understanding") or "The local command did not succeed.")
+                error = str(local_result.get("understanding") or local_result.get("detail") or "The local command did not succeed.")
                 return {
                     "success": False,
                     "verified": False,
@@ -1303,7 +1303,7 @@ class DesktopExecutor:
                         "capability": capability,
                         "command": command,
                         "local_result": local_result,
-                        "verification": {"verified": False, "detail": error},
+                        "verification": (local_result.get("verification") if isinstance(local_result.get("verification"), dict) else local_result if isinstance(local_result.get("method"), str) and isinstance(local_result.get("verified"), bool) else {"verified": False, "detail": error}),
                     },
                     "error": error,
                     "retryable": capability in RETRYABLE_CAPABILITIES,
