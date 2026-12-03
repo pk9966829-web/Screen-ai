@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -1304,7 +1305,7 @@ class DesktopExecutor:
                             expected_application_name=expected_app,
                         )
                     local_result["success"] = bool(local_result.get("verified"))
-                    local_result["observation_timestamp"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+                    local_result["observation_timestamp"] = datetime.now(timezone.utc).isoformat()
                 except (ScreenContextError, UIAutomationError, ValueError) as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "ui_click_element":
