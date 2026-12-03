@@ -58,3 +58,27 @@ def test_named_ui_click_plan_routes_only_to_a_paired_desktop():
     assert result["task_id"] == "task-ui-1"
     assert runtime.created["steps"][0]["capability"] == "device.ui.click_named_element"
     assert runtime.created["origin_device_id"] == "phone-1"
+
+
+def test_screen_verify_text_is_approval_gated_and_sensitive():
+    capability = CAPABILITIES["screen.verify_text"]
+    assert capability["platforms"] == ["desktop"]
+    assert capability["risk"] == "medium"
+    assert capability["requires_permission"] is True
+    assert capability["requires_approval"] is True
+    assert capability["reversible"] is True
+    assert "screen.verify_text" in SENSITIVE_RECEIPT_CAPABILITIES
+    assert "screen.verify_text" in IMPLEMENTED_EXECUTORS["desktop"]
+
+
+def test_screen_verify_text_planner_validation_bounds_and_app_binding():
+    assert _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved successfully"})
+    assert _validate_plan_arguments(
+        "screen.verify_text",
+        {"expected_text": "Saved", "minimum_confidence": 85, "expected_application_name": "notepad.exe"},
+    )
+    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": ""})
+    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "minimum_confidence": True})
+    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "minimum_confidence": 96})
+    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved", "extra": "ignored"})
+    assert not _validate_plan_arguments("screen.verify_text", {"expected_text": "Saved\\n"})
