@@ -150,3 +150,41 @@ def test_screen_verify_control_planner_validation_is_exact_and_bounded():
     assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save", "control_type": "Edit"})
     assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save", "extra": "ignored"})
     assert not _validate_plan_arguments("screen.verify_control", {"expected_name": "Save\nDelete"})
+
+
+def test_screen_verify_control_planner_routes_to_registered_desktop():
+    from companion_brain import _safe_task_plan
+
+    class FakeRuntime:
+        created = None
+
+        def list_capabilities(self):
+            return [{"name": "screen.verify_control", "platforms": ["desktop"]}]
+
+        def create_task(self, **kwargs):
+            self.created = kwargs
+            return {"task_id": "task-control-verify", "state": "planned", **kwargs}
+
+    runtime = FakeRuntime()
+    plan = {
+        "goal": "Verify the Save button in Notepad",
+        "steps": [{
+            "step_id": "verify-save",
+            "capability": "screen.verify_control",
+            "target_platform": "desktop",
+            "title": "Verify the Save button is visible and enabled",
+            "arguments": {
+                "expected_name": "Save",
+                "control_type": "Button",
+                "expected_application_name": "notepad.exe",
+            },
+        }],
+    }
+    devices = [{
+        "device_id": "desktop-1", "platform": "desktop", "status": "paired",
+        "capabilities": ["screen.verify_control"],
+    }]
+    result = _safe_task_plan(plan, "Verify the Save button in Notepad", runtime, devices, "phone-1")
+    assert result["task_id"] == "task-control-verify"
+    assert runtime.created["steps"][0]["capability"] == "screen.verify_control"
+    assert runtime.created["origin_device_id"] == "phone-1"
