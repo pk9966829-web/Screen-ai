@@ -79,13 +79,14 @@ Initial sequencing integration:
 - Adds an integration test for a two-step desktop workflow: exact-label UI click followed by a separately approved screen verification checkpoint.
 - Later-step approval is refused until every earlier step is completed; the desktop executor cannot claim the verifier step before the action step finishes.
 - A failed visual verification marks the task failed and prevents any later step from being advertised as ready.
+- Adds a recovery test for a stale claimed click step: the original executor loses its claim, a second paired executor can reclaim only after the lease expires, and the original executor's late result is rejected. The prior origin approval is preserved for the same exact step while the task remains valid.
 - Task receipts preserve the distinction between click input delivery and independent screen phrase verification.
 - The existing runtime's bounded retry policy remains limited to its registered idempotent low-risk capabilities; screen capture and UI click are not automatically retried.
 
 Remaining for 5.5:
 - Implement safe result-bound argument handoff for outputs from prior verified steps, with strict allow-listed JSON paths and size/type constraints.
 - Add user-visible task checkpoints/progress and cancellation acceptance across Android, desktop and backend.
-- Add explicit recovery tests for executor restart between action and verification, claim lease expiry, duplicate result submission, and interrupted task cancellation.
+- Add explicit recovery tests for executor restart between action and verification, duplicate result submission, and interrupted task cancellation; stale-lease recovery is now covered in the sequential checkpoint test.
 - Add partial-completion summaries that identify completed, failed, skipped and unverified actions without overstating outcomes.
 
 ### 5.6 Security and User Approval
