@@ -710,14 +710,16 @@ class AgentRuntime:
                    WHERE receipt_expires_at IS NOT NULL AND receipt_expires_at <= ?""",
                 (redacted, _now()),
             )
+            sensitive_capabilities = sorted(SENSITIVE_ARGUMENT_CAPABILITIES)
+            capability_placeholders = ", ".join("?" for _ in sensitive_capabilities)
             db.execute(
-                """UPDATE agent_steps SET arguments_json = ?
-                   WHERE capability IN (?, ?)
+                f"""UPDATE agent_steps SET arguments_json = ?
+                   WHERE capability IN ({capability_placeholders})
                      AND task_id IN (
                          SELECT task_id FROM agent_tasks
                          WHERE expires_at IS NOT NULL AND expires_at <= ?
                      )""",
-                ('{"evidence_redacted":true}', *sorted(SENSITIVE_ARGUMENT_CAPABILITIES), _now()),
+                ('{"evidence_redacted":true}', *sensitive_capabilities, _now()),
             )
 
     def _expire_task_if_needed(self, task_id: str) -> bool:
