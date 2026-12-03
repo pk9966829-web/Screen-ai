@@ -113,3 +113,14 @@ Remaining for 5.6:
 - No unrestricted shell, silent screenshot upload, credential entry, payment submission, or destructive UI actions.
 - Do not merge this branch until Phase 5 checks pass and Windows acceptance is recorded.
 - Phase 4 PR #72 and Phase 3 PR #70 remain separate and must not be merged or rewritten as part of this work.
+
+
+## Phase 5 continuation — 2026-12-03
+
+A browser-integration contract test was added on the Phase 5 branch. It verifies that Phase 5 reuses the existing browser-target capability registry, keeps browser capabilities off the Windows desktop executor, preserves approval requirements for browser mutations, and rejects unexpected arguments for read-only browser operations.
+
+This is an integration-boundary regression test, **not evidence that the full Phase 3 browser workflow is dispatched end-to-end through the Phase 5 task planner**. Phase 3 PR #70 remains a separate draft and explicitly records trusted approval UX, unified verified task receipts, and full chat/voice/desktop dispatch as outstanding. Those dependencies must be reconciled before 5.3 can be marked complete.
+
+Latest continuation commit: `ccc525791d32e2a8c056025d4f6e93131afcbf52`.
+
+Validation: backend job passed on workflow run `47169001431`; Windows desktop test job was still in progress at the time of this update. The new test is included in the next branch-head CI run and is not yet independently validated.
