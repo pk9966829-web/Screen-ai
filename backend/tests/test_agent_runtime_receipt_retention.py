@@ -279,3 +279,32 @@ def test_screen_verification_phrase_arguments_expire_and_are_redacted(tmp_path):
         )
     expired = runtime.get_task(task["task_id"])
     assert expired["steps"][0]["arguments"] == {"evidence_redacted": True}
+
+
+def test_ui_control_verification_criteria_expire_and_are_redacted(tmp_path):
+    runtime = AgentRuntime(tmp_path / "ui-control-verification-arguments.db")
+    task = runtime.create_task(
+        goal="Verify the Save control is available",
+        owner_user_id="user-1",
+        origin_device_id="phone-1",
+        steps=[{
+            "step_id": "verify-control",
+            "title": "Verify visible Save control",
+            "capability": "screen.verify_control",
+            "target_platform": "desktop",
+            "arguments": {
+                "expected_name": "Save",
+                "control_type": "Button",
+                "expected_application_name": "notepad.exe",
+            },
+        }],
+    )
+    assert task["expires_at"] is not None
+    assert task["steps"][0]["arguments"]["expected_name"] == "Save"
+    with runtime._connect() as db:
+        db.execute(
+            "UPDATE agent_tasks SET expires_at = ? WHERE task_id = ?",
+            ("2000-01-01T00:00:00+00:00", task["task_id"]),
+        )
+    expired = runtime.get_task(task["task_id"])
+    assert expired["steps"][0]["arguments"] == {"evidence_redacted": True}
