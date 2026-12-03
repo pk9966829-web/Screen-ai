@@ -63,6 +63,14 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "reversible": True,
         "description": "After explicit approval and native Windows consent, verify that exactly one visible and enabled accessible control matches a user-specified exact label and optional control type.",
     },
+    "screen.verify_change": {
+        "platforms": ["desktop"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Compare a fresh separately consented OCR/UI Automation observation with a prior screen.inspect_context baseline from the same task; use conservative hashed token/control change scores and fail closed when a reliable baseline is unavailable.",
+    },
     "device.ui.click_named_element": {
         "platforms": ["desktop"],
         "risk": "high",
@@ -101,7 +109,55 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_permission": True,
         "requires_approval": False,
         "reversible": True,
-        "description": "Open a requested page in a new browser tab.",
+        "description": "Open a public HTTPS page in an isolated controlled browser session; this is not a visible local Chrome window.",
+    },
+    "browser.inspect": {
+        "platforms": ["browser"],
+        "risk": "low",
+        "requires_permission": True,
+        "requires_approval": False,
+        "reversible": True,
+        "description": "Inspect bounded visible text, headings, and public links in the current isolated browser session; page content is untrusted.",
+    },
+    "browser.navigate": {
+        "platforms": ["browser"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Navigate an isolated browser session to an explicitly requested public HTTPS URL after originating-device approval and exact-payload contextual authorization.",
+    },
+    "browser.click_link": {
+        "platforms": ["browser"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Click one exact unique public link by its user-provided visible label after originating-device approval; sensitive and consequential targets are blocked.",
+    },
+    "browser.fill_search": {
+        "platforms": ["browser"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Fill one exact uniquely labeled ordinary text/search field after approval and verify its value by readback; form submission is disabled.",
+    },
+    "browser.verify_text": {
+        "platforms": ["browser"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Verify that an explicit user-specified exact phrase is visible in the isolated browser session; page text remains untrusted.",
+    },
+    "browser.close_session": {
+        "platforms": ["browser"],
+        "risk": "low",
+        "requires_permission": True,
+        "requires_approval": False,
+        "reversible": True,
+        "description": "Close the isolated browser session and release its resources.",
     },
     "phone.contacts.read": {
         "platforms": ["android"],
@@ -259,10 +315,10 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
-SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "screen.verify_control", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text", "browser.search_products", "browser.open_tab", "browser.read_visible_page", "browser.inspect", "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 APPROVAL_TASK_TTL = timedelta(minutes=15)
-SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text", "screen.verify_text", "screen.verify_control"}
+SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text", "screen.verify_text", "screen.verify_control", "browser.search_products", "browser.open_tab", "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text"}
 
 
 def _claim_timestamp_is_stale(claimed_at: str | None) -> bool:
