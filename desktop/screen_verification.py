@@ -127,6 +127,19 @@ def verify_expected_control(
     elements = observation.get("elements")
     if not isinstance(elements, list):
         elements = []
+    # The Windows inspector caps normal observations at 60 controls and marks
+    # truncation explicitly. A positive uniqueness claim is unsafe when the
+    # full actionable-control set was not observed.
+    if observation.get("truncated") is True:
+        return {
+            "verified": False,
+            "method": "windows_uia_exact_unique_visible_enabled_control",
+            "detail": "The UI Automation control list was truncated; uniqueness cannot be established and verification fails closed.",
+            "expected_name": expected_name.strip(),
+            "control_type": control_type,
+            "matching_control_count": None,
+            "observation_truncated": True,
+        }
     normalized_expected = re.sub(r"\s+", " ", expected_name.strip()).casefold()
     matches = []
     for element in elements[:60]:
