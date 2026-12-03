@@ -55,6 +55,14 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "reversible": True,
         "description": "After explicit approval, independently inspect the current foreground app and verify a user-specified exact text phrase using fresh local OCR with a minimum confidence threshold.",
     },
+    "screen.verify_control": {
+        "platforms": ["desktop"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "After explicit approval and native Windows consent, verify that exactly one visible and enabled accessible control matches a user-specified exact label and optional control type.",
+    },
     "device.ui.click_named_element": {
         "platforms": ["desktop"],
         "risk": "high",
@@ -251,7 +259,7 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
-SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "screen.verify_control", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 APPROVAL_TASK_TTL = timedelta(minutes=15)
 SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text", "screen.verify_text"}
