@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var deviceCommandInput: EditText
     private lateinit var sendDeviceCommandButton: Button
     private lateinit var cancelDeviceTaskButton: Button
+    private lateinit var reviewTaskApprovalsButton: Button
     private lateinit var voiceConversationButton: Button
     @Volatile private var activityResumed = false
     @Volatile private var textToSpeechReady = false
@@ -144,6 +145,10 @@ class MainActivity : Activity() {
             text = "Cancel an active CHERRY AI task"
             setOnClickListener { cancelOriginTask() }
         }
+        reviewTaskApprovalsButton = Button(this).apply {
+            text = "Review pending CHERRY AI approvals"
+            setOnClickListener { reviewOriginTaskApprovals() }
+        }
         voiceConversationButton = Button(this).apply {
             text = "Talk to CHERRY AI"
             setOnClickListener { startVoiceConversation() }
@@ -165,6 +170,7 @@ class MainActivity : Activity() {
         root.addView(deviceCommandInput, matchWidth())
         root.addView(sendDeviceCommandButton, matchWidth())
         root.addView(cancelDeviceTaskButton, matchWidth())
+        root.addView(reviewTaskApprovalsButton, matchWidth())
         root.addView(voiceConversationButton, matchWidth())
         root.addView(Switch(this).apply {
             text = "Speak browser recommendations"
@@ -495,6 +501,129 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     deviceStatus.text = "Voice conversation failed: ${error.message ?: "backend unavailable"}"
                     voiceConversationButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun reviewOriginTaskApprovals() {
+        val credential = DeviceCredentialStore.load(this)
+        if (credential == null) {
+            deviceStatus.text = "Pair this phone with CHERRY AI first."
+            return
+        }
+        val baseUrl = credential.optString("backend_url")
+        val token = credential.optString("device_token")
+        reviewTaskApprovalsButton.isEnabled = false
+        thread {
+            try {
+                val (code, body) = requestDeviceApi(baseUrl, "/agent/tasks/pending-approvals", "GET", token)
+                if (code !in 200..299) throw IllegalStateException("Could not load pending approvals (HTTP $code).")
+                val approvals = JSONObject(body).optJSONArray("approvals") ?: JSONArray()
+                val pending = (0 until approvals.length()).mapNotNull { approvals.optJSONObject(it) }
+                runOnUiThread {
+                    reviewTaskApprovalsButton.isEnabled = true
+                    if (pending.isEmpty()) {
+                        deviceStatus.text = "There are no pending CHERRY AI approvals."
+                        return@runOnUiThread
+                    }
+                    val labels = pending.map { item ->
+                        val goal = item.optString("goal", "CHERRY AI task")
+                        val title = item.optString("title", "Requested action")
+                        val capability = item.optString("capability")
+                        "$goal • $title • $capability"
+                    }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Review pending approvals")
+                        .setItems(labels) { _, index ->
+                            val selected = pending[index]
+                            val arguments = selected.optJSONObject("arguments")?.toString(2) ?: "{}"
+                            val message =
+                                "Task: " + selected.optString("goal", "CHERRY AI task") +
+                                    "\nAction: " + selected.optString("title", "Requested action") +
+                                    "\nCapability: " + selected.optString("capability") +
+                                    "\nExact arguments:\n" + arguments +
+                                    "\n\nApprove only if you requested this exact action."
+                            AlertDialog.Builder(this)
+                                .setTitle("Review exact action")
+                                .setMessage(message)
+                                .setPositiveButton("Approve action") { _, _ ->
+                                    submitOriginTaskApproval(baseUrl, token, selected, true)
+                                }
+                                .setNegativeButton("Reject action") { _, _ ->
+                                    submitOriginTaskApproval(baseUrl, token, selected, false)
+                                }
+                                .setNeutralButton("Close", null)
+                                .show()
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    reviewTaskApprovalsButton.isEnabled = true
+                    deviceStatus.text = "Could not load approvals: " + (error.message ?: "connection error")
+                }
+            }
+        }
+    }
+
+    private fun submitOriginTaskApproval(
+        baseUrl: String,
+        token: String,
+        approval: JSONObject,
+        approve: Boolean,
+    ) {
+        reviewTaskApprovalsButton.isEnabled = false
+        thread {
+            try {
+                val taskId = approval.optString("task_id")
+                val stepId = approval.optString("step_id")
+                val action = if (approve) "approve-origin" else "reject-origin"
+                val path = "/agent/tasks/" + Uri.encode(taskId) +
+                    "/steps/" + Uri.encode(stepId) + "/" + action
+                val requestBody = if (approve) {
+                    JSONObject().put("confirmation_digest", approval.optString("confirmation_digest"))
+                } else null
+                val (code, body) = requestDeviceApi(baseUrl, path, "POST", token, body = requestBody)
+                if (code !in 200..299) {
+                    val detail = JSONObject(body).optString("detail", "HTTP $code")
+                    throw IllegalStateException(detail)
+                }
+                val response = JSONObject(body)
+                val task = response.optJSONObject("task")
+                val actualState = task?.optString("state", if (approve) "ready" else "cancelled")
+                    ?: if (approve) "ready" else "cancelled"
+                val goal = approval.optString("goal", "CHERRY AI task")
+                val title = approval.optString("title", "Requested action")
+                if (!approve) {
+                    getSharedPreferences("vosi_task_notifications", MODE_PRIVATE).edit()
+                        .putString(taskId, actualState)
+                        .remove("progress:$taskId")
+                        .apply()
+                } else {
+                    refreshOriginTaskUpdates(baseUrl, token)
+                }
+                runOnUiThread {
+                    reviewTaskApprovalsButton.isEnabled = true
+                    deviceStatus.text = if (approve) {
+                        "Approval granted for: $title"
+                    } else {
+                        "You rejected: $title • task $actualState"
+                    }
+                    if (!approve) {
+                        notifyVosiTaskUpdate(
+                            taskId,
+                            goal,
+                            "You rejected the requested action. The task was cancelled.",
+                            actualState,
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    reviewTaskApprovalsButton.isEnabled = true
+                    deviceStatus.text = "Approval action failed: " + (error.message ?: "connection error")
                 }
             }
         }
