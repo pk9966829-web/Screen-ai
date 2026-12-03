@@ -1,6 +1,6 @@
 # CHERRY AI Phase 5 — Screen-Aware Computer Control
 
-Status: **In progress — initial Phase 5.1 screen context, Phase 5.2 exact-label UI control execution, and Phase 5.4 confidence-gated OCR phrase verification implemented; CI and Windows acceptance pending**  
+Status: **In progress — initial Phase 5.1 screen context, Phase 5.2 exact-label UI control execution, and Phase 5.4 OCR phrase + UIA control verifiers implemented; CI and Windows acceptance pending**  
 Working branch: `feature/cherry-phase5-screen-intelligence`  
 Base: `feature/cherry-phase4-device-execution` at the Phase 4 draft PR head.
 
@@ -69,7 +69,7 @@ Initial implementation:
 
 Remaining for 5.4:
 - Add a result-bound verification handoff for cases where the exact target phrase is obtained from an earlier executor result rather than supplied explicitly by the user.
-- Add live Windows app acceptance and UIA-based state checks for cases where OCR is a poor verifier.
+- Add live Windows app acceptance and verify behavior against apps that expose different UI Automation accessibility patterns.
 - Add visual change-detection with conservative thresholds, bounded image processing, and explicit local capture consent.
 
 ### 5.5 Autonomous Task Execution
