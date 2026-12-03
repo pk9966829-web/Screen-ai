@@ -100,11 +100,13 @@ Initial coverage extended:
 - Planner and executor validate the phrase length, optional app-name length, confidence floor, allowed argument keys, and reject control characters.
 - Added retention tests for redacting expected screen phrases on expiry.
 - Origin-device task cancellation is account-scoped and binds the authenticated device to the exact task origin; API tests reject same-account non-origin devices and cross-account devices.
+- Android now exposes a pending-approval review surface that shows the exact task, capability and arguments before the user chooses approve or reject; approvals submit the backend's confirmation digest, and rejection is explicitly user-driven.
+- Origin rejection allow-list now includes Phase 5 screen-context, OCR/UIA verification and exact-label click capabilities; API tests cover listing, approval and rejection for these new capabilities.
 
 Remaining for 5.6:
 - Verify approval invalidation under cancellation, device revocation, and foreground identity changes in the complete phone-to-desktop flow.
 - Exercise account isolation, expired evidence purge while backend idle, and user-visible audit receipts.
-- Complete Android/Windows real-device approval UI acceptance.
+- Complete Android/Windows real-device approval UI acceptance, including stale-digest changes and rejection notification behavior.
 
 ## Non-goals and release gates
 
