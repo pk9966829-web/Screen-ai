@@ -127,12 +127,12 @@ def verify_expected_control(
     elements = observation.get("elements")
     if not isinstance(elements, list):
         elements = []
-    normalized_expected = re.sub(r"\\s+", " ", expected_name.strip()).casefold()
+    normalized_expected = re.sub(r"\s+", " ", expected_name.strip()).casefold()
     matches = []
     for element in elements[:60]:
         if not isinstance(element, dict) or not isinstance(element.get("name"), str):
             continue
-        normalized_name = re.sub(r"\\s+", " ", element["name"].strip()).casefold()
+        normalized_name = re.sub(r"\s+", " ", element["name"].strip()).casefold()
         if normalized_name != normalized_expected:
             continue
         if control_type is not None and element.get("control_type") != control_type:
