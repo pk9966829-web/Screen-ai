@@ -449,6 +449,23 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("Unified screen context inspection does not accept arguments.")
             return "approved unified OCR and UI Automation screen context", {"kind": "screen_inspect_context"}
+        if capability == "screen.verify_text":
+            expected = arguments.get("expected_text")
+            confidence = arguments.get("minimum_confidence", 70)
+            app_name = arguments.get("expected_application_name")
+            if (set(arguments) - {"expected_text", "minimum_confidence", "expected_application_name"}
+                    or not isinstance(expected, str) or not 1 <= len(expected.strip()) <= 200
+                    or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected)
+                    or isinstance(confidence, bool) or not isinstance(confidence, int) or not 35 <= confidence <= 95
+                    or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
+                        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
+                raise UnsupportedCapability("Screen text verification requires a bounded exact phrase, a confidence floor from 35 to 95, and an optional expected executable name.")
+            return "approved fresh OCR verification of an exact expected screen phrase", {
+                "kind": "screen_verify_text",
+                "expected_text": expected.strip(),
+                "minimum_confidence": confidence,
+                "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
+            }
 
         if capability == "device.ui.click_named_element":
             name = arguments.get("name")
@@ -964,7 +981,7 @@ class DesktopExecutor:
                 continue
         return False
 
-    def _verify(self, specification: dict[str, Any], before_volume: float | None = None) -> dict[str, Any]:
+    def _verify(self, specification: dict[str, Any], before_volume: float | None = None, local_result: dict[str, Any] | None = None) -> dict[str, Any]:
         kind = specification.get("kind")
         deadline = time.monotonic() + self.verification_timeout
         if kind == "process":
@@ -1047,6 +1064,15 @@ class DesktopExecutor:
                 "verified": True,
                 "method": "separate_local_ocr_and_uia_context_composition",
                 "detail": "Available screen observations were collected and composed with source timestamps and coordinate provenance. This verifies observation collection only, not application state or subsequent actions.",
+            }
+        if kind == "screen_verify_text":
+            observed = local_result.get("verification") if isinstance(local_result, dict) else None
+            if isinstance(observed, dict):
+                return observed
+            return {
+                "verified": False,
+                "method": "foreground_app_and_ocr_exact_token_phrase",
+                "detail": "The screen verifier did not return a structured verification result.",
             }
 
         if kind == "ui_click_element":
@@ -1216,6 +1242,21 @@ class DesktopExecutor:
                     local_result = capture_screen_context()
                 except ScreenContextError as exc:
                     raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_verify_text":
+                from desktop.screen_context import ScreenContextError, capture_screen_context
+                from desktop.screen_verification import verify_expected_screen_text
+                try:
+                    context = capture_screen_context()
+                    local_result = verify_expected_screen_text(
+                        context.get("observation", {}),
+                        specification["expected_text"],
+                        minimum_confidence=specification["minimum_confidence"],
+                        expected_application_name=specification["expected_application_name"],
+                    )
+                    local_result["success"] = bool(local_result.get("verified"))
+                    local_result["observation_timestamp"] = context.get("observation", {}).get("source_captured_at", {}).get("ocr")
+                except (ScreenContextError, ValueError) as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "ui_click_element":
                 from desktop.ui_automation import UIAutomationError, click_foreground_element
                 try:
@@ -1270,7 +1311,7 @@ class DesktopExecutor:
 
             if specification.get("kind") == "volume_action":
                 self.stop_event.wait(0.3)
-            verification = self._verify(specification, before_volume)
+            verification = self._verify(specification, before_volume, local_result)
             verified = bool(verification.get("verified"))
             error = None if verified else str(
                 verification.get("detail") or "The action ran, but its resulting state was not independently verified."
