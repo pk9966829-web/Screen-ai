@@ -597,8 +597,26 @@ def revoke_current_device(authorization: str | None = Header(default=None)):
 
 @router.delete("/devices/{device_id}")
 def revoke_paired_device(device_id: str, authorization: str | None = Header(default=None)):
-    _authorize(authorization)
+    # Device revocation is an account-scoped security operation. A valid
+    # application/API token alone is not sufficient to revoke another user's
+    # paired device.
+    actor = _authorize_device(authorization)
+    owned_devices = devices.list_devices(user_id=actor.get("user_id"))
+    target = next((item for item in owned_devices if item.get("device_id") == device_id), None)
+    if target is None:
+        # Do not disclose whether a device belonging to another account exists.
+        raise HTTPException(status_code=404, detail="Device not found.")
+
     result = _runtime_call(devices.revoke_device, device_id)
+
+    # Invalidate outstanding origin-device approvals and active task claims
+    # immediately; do not wait for a worker's next claim poll to notice revocation.
+    for task in runtime.list_tasks(100, user_id=actor.get("user_id") or ""):
+        if (
+            task.get("origin_device_id") == device_id
+            and task.get("state") not in {"completed", "failed", "cancelled"}
+        ):
+            _runtime_call(runtime.cancel_task, task["task_id"])
     return {"success": True, **result}
 
 
