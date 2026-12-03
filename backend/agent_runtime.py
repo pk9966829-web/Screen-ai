@@ -671,6 +671,19 @@ class AgentRuntime:
                     step_id,
                 ),
             )
+            # A terminal failure invalidates downstream work. Explicitly mark
+            # unstarted steps skipped so progress and summaries do not leave
+            # orphaned pending/approval states on a failed task.
+            if state == "failed":
+                db.execute(
+                    """UPDATE agent_steps
+                       SET state = 'skipped', finished_at = ?,
+                           error = 'Skipped because an earlier task step failed.'
+                       WHERE task_id = ? AND position > (
+                           SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?
+                       ) AND state IN ('pending', 'ready', 'awaiting_approval')""",
+                    (_now(), task_id, task_id, step_id),
+                )
             remaining = db.execute(
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval', 'running')",
                 (task_id,),
@@ -798,6 +811,30 @@ class AgentRuntime:
             if item["state"] == "failed" and item.get("error")
         ), None)
         total = len(step_items)
+        completed_items = [item for item in step_items if item["state"] == "completed"]
+        failed_items = [item for item in step_items if item["state"] == "failed"]
+        skipped_items = [item for item in step_items if item["state"] == "skipped"]
+        approval_items = [item for item in step_items if item["state"] == "awaiting_approval"]
+        running_items = [item for item in step_items if item["state"] == "running"]
+        pending_items = [item for item in step_items if item["state"] == "pending"]
+        unverified_items = [
+            item for item in failed_items
+            if isinstance(item.get("receipt"), dict)
+            and isinstance(item["receipt"].get("verification"), dict)
+            and item["receipt"]["verification"].get("verified") is False
+        ]
+        if completed_count and (failed_items or skipped_items or task["state"] == "cancelled"):
+            outcome = "partial_completion"
+        elif task["state"] == "completed":
+            outcome = "completed"
+        elif task["state"] == "failed":
+            outcome = "failed"
+        elif task["state"] == "cancelled":
+            outcome = "cancelled"
+        elif approval_items:
+            outcome = "awaiting_approval"
+        else:
+            outcome = "in_progress"
         return {
             "task_id": task["task_id"],
             "goal": task["goal"],
@@ -818,6 +855,18 @@ class AgentRuntime:
             "current_step": active,
             "next_step": next_item,
             "waiting_for_approval": any(item["state"] == "awaiting_approval" for item in step_items),
+            "summary": {
+                "outcome": outcome,
+                "total": total,
+                "completed": len(completed_items),
+                "failed": len(failed_items),
+                "skipped": len(skipped_items),
+                "unverified": len(unverified_items),
+                "awaiting_approval": len(approval_items),
+                "running": len(running_items),
+                "pending": len(pending_items),
+                "remaining": len(remaining),
+            },
             "steps": step_items,
         }
 
