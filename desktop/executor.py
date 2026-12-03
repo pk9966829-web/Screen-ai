@@ -1067,6 +1067,8 @@ class DesktopExecutor:
             }
         if kind == "screen_verify_text":
             observed = local_result.get("verification") if isinstance(local_result, dict) else None
+            if not isinstance(observed, dict) and isinstance(local_result, dict) and isinstance(local_result.get("method"), str) and isinstance(local_result.get("verified"), bool):
+                observed = local_result
             if isinstance(observed, dict):
                 return observed
             return {
