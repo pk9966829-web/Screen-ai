@@ -637,6 +637,7 @@ class MainActivity : Activity() {
         }
         val baseUrl = credential.getString("backend_url")
         val token = credential.getString("device_token")
+        val deviceId = credential.getString("device_id")
         cancelDeviceTaskButton.isEnabled = false
         thread {
             try {
@@ -646,7 +647,11 @@ class MainActivity : Activity() {
                 val terminalStates = setOf("completed", "failed", "cancelled")
                 val activeTasks = (0 until updates.length())
                     .mapNotNull { updates.optJSONObject(it) }
-                    .filter { it.optString("state") !in terminalStates && it.optString("task_id").isNotBlank() }
+                    .filter {
+                        it.optString("origin_device_id") == deviceId &&
+                            it.optString("state") !in terminalStates &&
+                            it.optString("task_id").isNotBlank()
+                    }
                 runOnUiThread {
                     cancelDeviceTaskButton.isEnabled = true
                     if (activeTasks.isEmpty()) {
