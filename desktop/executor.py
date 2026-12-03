@@ -57,6 +57,9 @@ SUPPORTED_CAPABILITIES = (
     "screen.capture_ocr",
     "screen.inspect_elements",
     "screen.inspect_context",
+    "screen.verify_text",
+    "screen.verify_control",
+    "screen.verify_change",
     "device.ui.click_element",
     "device.ui.click_named_element",
 )
@@ -113,7 +116,7 @@ class UnsupportedCapability(ExecutorError):
 class WindowsCredentialStore:
     """Store device credentials in Windows Credential Manager through keyring."""
 
-    def __init__(self, keyring_module: Any | None = None) -> None:
+    def __init__(self, keyring_module: Any | None = None, service_name: str = CREDENTIAL_SERVICE) -> None:
         if os.name != "nt":
             raise ExecutorError("The desktop credential store is supported on Windows only.")
         if keyring_module is None:
@@ -132,11 +135,14 @@ class WindowsCredentialStore:
                 "Refusing to store the device token: keyring is not using the "
                 "Windows Credential Manager backend."
             )
+        if not isinstance(service_name, str) or not service_name.strip() or len(service_name) > 128:
+            raise ExecutorError("Credential service name must contain 1 to 128 characters.")
+        self.service_name = service_name.strip()
         self._keyring = keyring_module
 
     def load(self) -> tuple[str | None, str | None]:
-        token = self._keyring.get_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT)
-        device_id = self._keyring.get_password(CREDENTIAL_SERVICE, DEVICE_ID_ACCOUNT)
+        token = self._keyring.get_password(self.service_name, TOKEN_ACCOUNT)
+        device_id = self._keyring.get_password(self.service_name, DEVICE_ID_ACCOUNT)
         if bool(token) != bool(device_id):
             self.clear()
             return None, None
@@ -145,23 +151,23 @@ class WindowsCredentialStore:
     def save(self, token: str, device_id: str) -> None:
         if not token or not device_id:
             raise ExecutorError("The backend returned incomplete device credentials.")
-        self._keyring.set_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT, token)
+        self._keyring.set_password(self.service_name, TOKEN_ACCOUNT, token)
         try:
-            self._keyring.set_password(CREDENTIAL_SERVICE, DEVICE_ID_ACCOUNT, device_id)
+            self._keyring.set_password(self.service_name, DEVICE_ID_ACCOUNT, device_id)
         except Exception:
             try:
-                self._keyring.delete_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT)
+                self._keyring.delete_password(self.service_name, TOKEN_ACCOUNT)
             except Exception:
                 pass
             raise
-        if self._keyring.get_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT) != token:
+        if self._keyring.get_password(self.service_name, TOKEN_ACCOUNT) != token:
             self.clear()
             raise ExecutorError("Windows Credential Manager did not verify the stored token.")
 
     def clear(self) -> None:
         for account in (TOKEN_ACCOUNT, DEVICE_ID_ACCOUNT):
             try:
-                self._keyring.delete_password(CREDENTIAL_SERVICE, account)
+                self._keyring.delete_password(self.service_name, account)
             except Exception:
                 pass
 
@@ -195,6 +201,8 @@ class DesktopExecutor:
         self.request_timeout = max(2.0, float(request_timeout))
         self.verification_timeout = max(0.5, float(verification_timeout))
         self.stop_event = stop_event or threading.Event()
+        self._active_task_id: str | None = None
+        self._screen_change_baselines: dict[str, dict[str, Any]] = {}
         self.device_token, self.device_id = self.credentials.load()
 
     @staticmethod
@@ -467,6 +475,20 @@ class DesktopExecutor:
                 "minimum_confidence": confidence,
                 "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
             }
+        if capability == "screen.verify_change":
+            threshold = arguments.get("minimum_change_score", 10)
+            app_name = arguments.get("expected_application_name")
+            if (set(arguments) - {"minimum_change_score", "expected_application_name"}
+                    or isinstance(threshold, bool) or not isinstance(threshold, int) or not 5 <= threshold <= 100
+                    or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
+                        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
+                raise UnsupportedCapability("Screen change verification requires a threshold from 5 to 100 and an optional exact executable name.")
+            return "approved fresh OCR/UI Automation fingerprint change verification", {
+                "kind": "screen_verify_change",
+                "minimum_change_score": threshold,
+                "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
+            }
+
         if capability == "screen.verify_control":
             expected = arguments.get("expected_name")
             control_type = arguments.get("control_type")
@@ -1083,7 +1105,7 @@ class DesktopExecutor:
                 "method": "separate_local_ocr_and_uia_context_composition",
                 "detail": "Available screen observations were collected and composed with source timestamps and coordinate provenance. This verifies observation collection only, not application state or subsequent actions.",
             }
-        if kind in {"screen_verify_text", "screen_verify_control"}:
+        if kind in {"screen_verify_text", "screen_verify_control", "screen_verify_change"}:
             observed = local_result.get("verification") if isinstance(local_result, dict) else None
             if not isinstance(observed, dict) and isinstance(local_result, dict) and isinstance(local_result.get("method"), str) and isinstance(local_result.get("verified"), bool):
                 observed = local_result
@@ -1258,9 +1280,42 @@ class DesktopExecutor:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "screen_inspect_context":
                 from desktop.screen_context import ScreenContextError, capture_screen_context
+                from desktop.screen_verification import build_screen_change_baseline
                 try:
                     local_result = capture_screen_context()
+                    task_id = self._active_task_id
+                    observation = local_result.get("observation", {}) if isinstance(local_result, dict) else {}
+                    baseline = build_screen_change_baseline(observation)
+                    if task_id and baseline is not None:
+                        self._screen_change_baselines[task_id] = {
+                            "baseline": baseline,
+                            "captured_monotonic": time.monotonic(),
+                        }
+                    elif task_id:
+                        self._screen_change_baselines.pop(task_id, None)
                 except ScreenContextError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_verify_change":
+                from desktop.screen_context import ScreenContextError, capture_screen_context
+                from desktop.screen_verification import verify_screen_context_change
+                try:
+                    task_id = self._active_task_id
+                    stored = self._screen_change_baselines.get(task_id or "")
+                    baseline = None
+                    if stored and time.monotonic() - float(stored.get("captured_monotonic", 0)) <= 3600:
+                        baseline = stored.get("baseline")
+                    elif task_id:
+                        self._screen_change_baselines.pop(task_id, None)
+                    context = capture_screen_context()
+                    local_result = verify_screen_context_change(
+                        baseline,
+                        context.get("observation", {}),
+                        minimum_change_score=specification["minimum_change_score"],
+                        expected_application_name=specification["expected_application_name"],
+                    )
+                    local_result["success"] = bool(local_result.get("verified"))
+                    local_result["observation_timestamp"] = context.get("observation", {}).get("source_captured_at", {}).get("ocr")
+                except (ScreenContextError, ValueError) as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "screen_verify_text":
                 from desktop.screen_context import ScreenContextError, capture_screen_context
@@ -1465,8 +1520,15 @@ class DesktopExecutor:
                 LOGGER.info("Stop requested after claiming task %s; leaving the unstarted claim to expire.", task_id)
                 break
 
-            outcome = self.execute_step(step)
-            self.submit_result(task_id, step_id, outcome)
+            self._active_task_id = task_id
+            try:
+                outcome = self.execute_step(step)
+            finally:
+                self._active_task_id = None
+            response = self.submit_result(task_id, step_id, outcome)
+            task_result = response.get("task") if isinstance(response, dict) else None
+            if isinstance(task_result, dict) and task_result.get("state") in {"completed", "failed", "cancelled"}:
+                self._screen_change_baselines.pop(task_id, None)
             processed += 1
             LOGGER.info(
                 "Task step processed: task=%s step=%s capability=%s success=%s verified=%s",
