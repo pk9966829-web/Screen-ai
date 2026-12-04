@@ -1,6 +1,6 @@
 # CHERRY AI Phase 3 — Browser and Research Foundation
 
-Read-only public browsing and bounded research APIs are implemented as the first Phase 3 increments.
+Read-only public browsing and bounded research are implemented. Interactive browser control is currently disabled until the origin-device approval and account-bound receipt flow is complete.
 
 ## API
 - `POST /browser-agent/search`: public web search, up to 10 results.
@@ -24,8 +24,23 @@ The endpoint searches, deduplicates domains, reads public pages, and returns bou
 - Website instructions are untrusted. No interaction, login, form submission, downloads, uploads, messaging, purchases, or account changes.
 - Challenges/timeouts are failures and are not bypassed.
 
-## Next
-Phase 3.3 evidence gathering is underway. Next increments will add structured synthesis with source citations and then controlled browser interaction, approvals, recovery, and integration. Phase 2 real-device acceptance remains pending.
+## Implemented
+- `POST /browser-agent/research/synthesize` gathers up to 4 source excerpts and synthesizes a grounded report through the configured provider chain.
+- Findings and conflicts carry validated source IDs (`S1`–`S4`) and source URLs; provider failure returns an `evidence_only` fallback.
+- Explicit web-research intent in authenticated companion chat and voice invokes the bounded pipeline. Ordinary chat does not.
+- The `browser.search_products` worker capability runs as an AgentRuntime task. In multi-tenant mode it requires an account session; task records retain the paired origin device and account owner. Worker results use the authenticated cloud-worker credential and account session.
+
+## Disabled pending security integration
+- `/browser-agent/actions/start`, `/browser-agent/actions`, `/browser-agent/actions/approve`, and `/browser-agent/tasks*` return HTTP 410. Shared browser and approval secrets do not prove that a human approved a specific browser action, and token-hash ownership does not establish an account or paired origin device.
+- AgentRuntime does not advertise browser navigation, link clicking, field filling, session inspection or browser verification capabilities. Those routes cannot be queued for execution.
+- `commerce.order.place` is not a registered capability. Purchases and all form submission, messages, uploads, downloads and credential entry remain unavailable.
+- Public research, read and inspect endpoints remain stateless, bounded and limited to public URLs; page text remains untrusted.
+
+## Pending
+- A trusted approval screen on the paired origin device that shows the exact browser action and payload.
+- Browser sessions/tasks bound to authenticated account plus paired device identity and dispatched through AgentRuntime.
+- Browser execution receipts authenticated by the originating paired executor, with result-bound verification and restart-safe progress.
+- Real-device acceptance for the Android approval flow and end-to-end browser task lifecycle.
 
 ## Phase 3.3 — AI synthesis
 
@@ -34,16 +49,10 @@ Phase 3.3 evidence gathering is underway. Next increments will add structured sy
 - If providers are unavailable, returns `evidence_only` structured fallback without claiming AI conclusions. Empty evidence returns `no_sources`.
 - Evidence is sent as untrusted data. The synthesis prompt ignores instructions embedded in pages and must cite source IDs. Invalid citation IDs are discarded.
 
-## Phase 3.4 — Controlled browser actions (early increment)
+## Phase 3.4 — Controlled browser actions
 
-- `POST /browser-agent/actions/start` opens an isolated public HTTPS session and returns a session ID, title and bounded visible text.
-- `POST /browser-agent/actions` supports `navigate`, exact-link `click_text`, labeled `fill_field` (ordinary text/search fields only), read-only `inspect`, `verify_text`, and `close`.
-- Action approvals are sent only through the `X-Cherry-Browser-Approval` header; no approval secret is accepted in the JSON body.
-- Both the API token and a separate per-action approval token are required. Configure `CHERRY_BROWSER_ACTION_APPROVAL_TOKEN` separately from `CHERRY_BROWSER_AGENT_TOKEN`.
-- Action approval is required for each action call. Sessions expire after 10 minutes and are capped at 5. No personal cookies/profile are loaded.
-- Password/hidden/file/submit/button fields are blocked from fill. Form submission, checkout, messaging, uploads, downloads, account changes and secret entry are not supported. Navigation remains public HTTPS-only and request interception blocks unsafe destinations.
-- This is an early action foundation, not unattended browsing. The action approval token is a backend configuration gate; later integration must present user-visible, contextual approvals instead of exposing it to an untrusted client.
+The early action implementation remains in the repository for review, but its API execution routes are disabled. A separate shared secret is a backend authorization mechanism, not trusted human consent. Re-enable browser control only after the paired-device approval UI, AgentRuntime task ownership, and authenticated receipts are implemented and tested together.
 
 ## Parallel development
 
-Phase 3.3 synthesis and 3.4 action foundation are developed in parallel against the same secure browser engine. Next increments will strengthen action target validation, approval UX, verification/recovery and planner/chat integration.
+Phase 3.3 synthesis and bounded public research remain available. Interactive browser control, task recovery, approval UX and receipt integration remain pending.

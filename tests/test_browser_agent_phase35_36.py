@@ -57,15 +57,12 @@ def test_policy_preview_api_auth_and_no_execution(monkeypatch):
     except Exception as exc: assert getattr(exc,"status_code",None)==401
     else: raise AssertionError("Invalid token accepted")
 
-def test_task_api_is_token_authenticated_and_owner_partitioned(monkeypatch,tmp_path):
+def test_legacy_task_api_is_disabled_until_account_and_origin_device_binding(monkeypatch,tmp_path):
     import browser_agent_api as api
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","auth")
-    monkeypatch.setattr(store,"DB_PATH",tmp_path/"api-tasks.sqlite")
-    created=api.browser_task_create(api.BrowserTaskCreate(goal="Search for public info"),"auth")["data"]
-    assert api.browser_task_get(created["task_id"],"auth")["data"]["goal"]=="Search for public info"
-    try: api.browser_task_get(created["task_id"],"wrong")
-    except Exception as exc: assert getattr(exc,"status_code",None)==401
-    else: raise AssertionError("Invalid token accepted")
+    try: api.browser_task_create(api.BrowserTaskCreate(goal="Search for public info"),"auth")
+    except Exception as exc: assert getattr(exc,"status_code",None)==410
+    else: raise AssertionError("Shared-token browser task creation must remain disabled")
 
 def test_companion_web_research_intent_and_query_normalization():
     import companion_brain as brain

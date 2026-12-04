@@ -58,23 +58,23 @@ def test_browser_research_rejects_bad_token(monkeypatch):
     else:
         raise AssertionError("Invalid token accepted")
 
-def test_browser_action_start_requires_api_token(monkeypatch):
+def test_browser_action_start_is_disabled_until_trusted_origin_approval(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
     try:
-        api.browser_action_start(api.ReadRequest(url="https://example.com"), "wrong", "approval")
+        api.browser_action_start(api.ReadRequest(url="https://example.com"), "api-token", "approval")
     except Exception as exc:
-        assert getattr(exc,"status_code",None)==401
+        assert getattr(exc,"status_code",None)==410
     else:
-        raise AssertionError("Browser action start should require API token")
+        raise AssertionError("Shared API and approval tokens must not start browser actions")
 
-def test_browser_action_requires_api_token(monkeypatch):
+def test_browser_action_is_disabled_even_with_shared_tokens(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
     try:
-        api.browser_action(api.BrowserActionRequest(action="close",session_id="x"),"wrong","approval")
+        api.browser_action(api.BrowserActionRequest(action="close",session_id="x"),"api-token","approval")
     except Exception as exc:
-        assert getattr(exc,"status_code",None)==401
+        assert getattr(exc,"status_code",None)==410
     else:
-        raise AssertionError("Browser action endpoint should require API token")
+        raise AssertionError("Shared tokens must not authorize browser actions")
 
 def test_research_synthesis_endpoint(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
@@ -83,22 +83,39 @@ def test_research_synthesis_endpoint(monkeypatch):
     result=api.browser_research_synthesize(api.ResearchSynthesisRequest(query="research"),"api-token")
     assert result["data"]["synthesis_status"]=="evidence_only"
 
-def test_action_session_start_uses_approval_token(monkeypatch):
-    monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
-    monkeypatch.setattr(api,"start_session",lambda url,token:{"session_id":"sid","approved_token":token})
-    result=api.browser_action_start(api.ReadRequest(url="https://example.org"),"api-token","approval")
-    assert result["data"]["approved_token"]=="approval"
+def test_read_only_browser_session_start_is_disabled_until_account_binding(monkeypatch):
+    try:
+        api.browser_action_start(api.ReadRequest(url="https://example.org"),"api-token","approval")
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==410
+    else:
+        raise AssertionError("Browser sessions must not use the legacy token-only task flow")
 
 def test_read_only_action_does_not_require_context_ticket(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
-    monkeypatch.setattr(api,"act",lambda sid,action,token,target,text:{"session_id":sid,"action":action,"closed":True})
     req=api.BrowserActionRequest(action="close",session_id="sid")
-    result=api.browser_action(req,"api-token",None)
-    assert result["success"] and result["data"]["closed"]
+    try:
+        api.browser_action(req,"api-token",None)
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==410
+    else:
+        raise AssertionError("Legacy browser session actions must remain disabled")
 
 def test_browser_action_inspect_is_authenticated(monkeypatch):
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN","api-token")
-    monkeypatch.setattr(api,"act",lambda sid,action,token,target,text:{"session_id":sid,"action":action,"headings":[]})
     req=api.BrowserActionRequest(action="inspect",session_id="sid")
-    result=api.browser_action(req,"api-token","approval")
-    assert result["data"]["action"]=="inspect"
+    try:
+        api.browser_action(req,"api-token","approval")
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==410
+    else:
+        raise AssertionError("Legacy browser session actions must remain disabled")
+
+
+def test_browser_task_api_is_disabled_until_account_bound_agent_runtime_flow():
+    try:
+        api.browser_task_create(api.BrowserTaskCreate(goal="Search for public info"), "shared-token")
+    except Exception as exc:
+        assert getattr(exc,"status_code",None)==410
+    else:
+        raise AssertionError("Shared-token browser tasks must remain disabled")

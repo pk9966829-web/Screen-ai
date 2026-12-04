@@ -32,21 +32,18 @@ def test_navigation_preview_requires_contextual_approval():
     assert policy.preview("navigate", "https://example.org")["approval_required"]
 
 
-def test_context_approval_api_separate_secret_and_bound_ticket(monkeypatch):
+def test_context_approval_api_rejects_shared_secrets_until_origin_ui_exists(monkeypatch):
     import browser_agent_api as api
     monkeypatch.setenv("CHERRY_BROWSER_AGENT_TOKEN", "browser-secret")
     monkeypatch.setenv("CHERRY_BROWSER_CONTEXT_APPROVAL_TOKEN", "human-approval-secret")
     request = api.BrowserContextApprovalRequest(action="click_text", session_id="s1", target="Article")
-    result = api.browser_context_approve(request, "browser-secret", "human-approval-secret")
-    ticket = result["data"]["approval_ticket"]
-    assert result["data"]["single_use"] is True
-    assert tickets.consume(ticket, "click_text", "s1", "Article", None)
-    try:
-        api.browser_context_approve(request, "browser-secret", "wrong")
-    except Exception as exc:
-        assert getattr(exc, "status_code", None) == 401
-    else:
-        raise AssertionError("Invalid separate approval secret was accepted")
+    for approval_secret in ("human-approval-secret", "wrong"):
+        try:
+            api.browser_context_approve(request, "browser-secret", approval_secret)
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 410
+        else:
+            raise AssertionError("A shared secret must not issue a browser approval ticket")
 
 
 def test_context_approval_api_rejects_low_risk_and_blocked_actions(monkeypatch):
@@ -58,6 +55,6 @@ def test_context_approval_api_rejects_low_risk_and_blocked_actions(monkeypatch):
         try:
             api.browser_context_approve(request, "browser-secret", "human-approval-secret")
         except Exception as exc:
-            assert getattr(exc, "status_code", None) == 422
+            assert getattr(exc, "status_code", None) == 410
         else:
             raise AssertionError(f"Unexpected approval ticket for {action}")
