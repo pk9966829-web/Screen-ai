@@ -120,7 +120,7 @@ def test_available_claim_and_result_use_actual_backend_routes(monkeypatch):
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {"verified": True, "method": "test-process-check"},
+        lambda specification, before_volume=None, local_result=None: {"verified": True, "method": "test-process-check"},
     )
 
     processed = executor.poll_once()
@@ -412,7 +412,7 @@ def test_keyboard_text_rejects_control_characters_and_oversized_input():
     with pytest.raises(UnsupportedCapability):
         executor._build_command({
             "capability": "device.keyboard.type_text",
-            "arguments": {"text": "hello\\nworld"},
+            "arguments": {"text": "hello\nworld"},
         })
     with pytest.raises(UnsupportedCapability):
         executor._build_command({
@@ -432,6 +432,7 @@ def test_keyboard_execution_uses_local_approval_bridge_not_command_router(monkey
     monkeypatch.setattr(
         executor, "_dispatch_approved_keyboard",
         lambda kind, value: called.append((kind, value)) or {
+            "success": True,
             "accepted_events": 4,
             "target_window": "Notepad",
             "method": "test-native-approval",
