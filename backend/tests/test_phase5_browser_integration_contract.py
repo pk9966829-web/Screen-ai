@@ -1,36 +1,46 @@
 from __future__ import annotations
 
-from agent_runtime import CAPABILITIES, SENSITIVE_RECEIPT_CAPABILITIES
-from companion_brain import IMPLEMENTED_EXECUTORS, _validate_plan_arguments
+import pytest
+
+from agent_runtime import AgentRuntime, AgentRuntimeError, CAPABILITIES, SENSITIVE_RECEIPT_CAPABILITIES
+from companion_brain import IMPLEMENTED_EXECUTORS
 
 
-def test_phase3_browser_capabilities_are_reused_by_phase5_without_duplicate_desktop_executor():
-    browser_capabilities = {
-        "browser.open_tab",
-        "browser.inspect",
-        "browser.navigate",
-        "browser.click_link",
-        "browser.fill_search",
-        "browser.verify_text",
-        "browser.close_session",
+def test_only_read_only_public_research_is_registered_as_a_browser_executor():
+    assert IMPLEMENTED_EXECUTORS["browser"] == {"browser.search_products"}
+    assert "browser.search_products" in CAPABILITIES
+    assert "browser.search_products" in SENSITIVE_RECEIPT_CAPABILITIES
+
+
+def test_browser_interaction_and_purchase_capabilities_are_not_dispatchable(tmp_path):
+    disabled = {
+        "browser.open_tab", "browser.read_visible_page", "browser.inspect",
+        "browser.navigate", "browser.click_link", "browser.fill_search",
+        "browser.verify_text", "browser.close_session", "commerce.order.place",
     }
-    assert browser_capabilities.issubset(CAPABILITIES)
-    assert browser_capabilities.issubset(IMPLEMENTED_EXECUTORS["browser"])
-    assert browser_capabilities.isdisjoint(IMPLEMENTED_EXECUTORS["desktop"])
+    assert disabled.isdisjoint(CAPABILITIES)
+    assert disabled.isdisjoint(IMPLEMENTED_EXECUTORS["browser"])
+
+    runtime = AgentRuntime(tmp_path / "disabled-browser-actions.sqlite3")
+    for index, capability in enumerate(sorted(disabled)):
+        with pytest.raises(AgentRuntimeError, match="Unsupported capability"):
+            runtime.create_task(
+                goal="Attempt a disabled browser action",
+                origin_device_id="paired-phone",
+                owner_user_id="account-a",
+                steps=[{
+                    "step_id": f"blocked-{index}",
+                    "capability": capability,
+                    "target_platform": "browser",
+                    "title": "Attempt disabled action",
+                    "arguments": {},
+                }],
+            )
 
 
-def test_browser_mutations_remain_origin_approval_gated_and_sensitive_receipts():
-    for capability in ("browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text"):
-        metadata = CAPABILITIES[capability]
-        assert metadata["platforms"] == ["browser"]
-        assert metadata["requires_permission"] is True
-        assert metadata["requires_approval"] is True
-        assert capability in SENSITIVE_RECEIPT_CAPABILITIES
-
-
-def test_browser_read_only_capabilities_do_not_accept_unexpected_arguments():
-    assert _validate_plan_arguments("browser.inspect", {})
-    assert _validate_plan_arguments("browser.close_session", {})
-    assert _validate_plan_arguments("browser.read_visible_page", {})
-    assert not _validate_plan_arguments("browser.inspect", {"url": "https://example.com"})
-    assert not _validate_plan_arguments("browser.close_session", {"session_id": "model-injected"})
+def test_cloud_browser_search_is_read_only_and_public():
+    metadata = CAPABILITIES["browser.search_products"]
+    assert metadata["platforms"] == ["browser"]
+    assert metadata["risk"] == "low"
+    assert metadata["requires_approval"] is False
+    assert metadata["reversible"] is True

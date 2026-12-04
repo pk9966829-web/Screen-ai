@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import agent_api
-from agent_runtime import AgentRuntime
+from agent_runtime import AgentRuntime, AgentRuntimeError
 
 
 def _client():
@@ -111,32 +112,18 @@ def test_revoked_origin_device_cancels_task_before_worker_claim(tmp_path, monkey
     assert any(event["event_type"] == "task_cancelled" for event in cancelled["audit_events"])
 
 
-def test_origin_can_reject_browser_verification_approval(tmp_path, monkeypatch):
-    agent_api.runtime = AgentRuntime(tmp_path / "phase5-browser-reject.db")
-    task = agent_api.runtime.create_task(
-        goal="Verify a phrase on the requested browser page",
-        origin_device_id="phone-origin",
-        owner_user_id="account-a",
-        steps=[{
-            "step_id": "verify-page",
-            "capability": "browser.verify_text",
-            "target_platform": "browser",
-            "title": "Verify page text",
-            "arguments": {"expected_text": "Example Domain"},
-        }],
-    )
-    monkeypatch.setattr(agent_api, "_authorize_device", lambda _authorization: {
-        "device_id": "phone-origin",
-        "user_id": "account-a",
-        "platform": "android",
-        "capabilities": ["agent.task.request"],
-    })
-
-    response = _client().post(
-        f"/agent/tasks/{task['task_id']}/steps/verify-page/reject-origin",
-        headers={"Authorization": "Bearer phone-origin"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["task"]["state"] == "cancelled"
-    assert response.json()["task"]["steps"][0]["state"] == "skipped"
+def test_browser_verification_cannot_be_queued_without_integrated_executor(tmp_path):
+    runtime = AgentRuntime(tmp_path / "phase5-browser-disabled.db")
+    with pytest.raises(AgentRuntimeError, match="Unsupported capability"):
+        runtime.create_task(
+            goal="Verify a phrase on the requested browser page",
+            origin_device_id="phone-origin",
+            owner_user_id="account-a",
+            steps=[{
+                "step_id": "verify-page",
+                "capability": "browser.verify_text",
+                "target_platform": "browser",
+                "title": "Verify page text",
+                "arguments": {"expected_text": "Example Domain"},
+            }],
+        )

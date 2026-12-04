@@ -54,12 +54,19 @@ The standalone execution-agent package is not present in this repository tree. I
 
 ## Phase readiness and Phase 3 gate
 
-**Current status: Phase 1 foundation is present; Phase 2 is incomplete. Do not treat this bridge as a general-purpose UI agent yet.**
+**Current status: Phase 1 foundation is present; Phase 2 implementation is progressing. Windows build and real-device verification remain mandatory before Phase 3.**
 
 ### Phase 2 implementation progress
 
 - [x] Bounded plain-text task capability wired through planner, task API, paired Windows executor, and Tauri native bridge.
 - [x] Fixed keyboard shortcuts wired through the task stack with an allow-list (Ctrl+A/C/V/X/Z/Y/S/F/L/W, Ctrl+Shift+T, Esc, Tab, Backspace) and native local confirmation.
+- [x] Bounded mouse click and scroll tasks wired through the planner, API, paired desktop worker, and native Tauri adapter.
+- [x] Bounded foreground-app wait capability wired through the planner, API, paired desktop worker, and native Windows observation adapter (Notepad, Calculator, File Explorer; 1–15 seconds; no focus stealing or input).
+- [x] Fixed Explorer user-folder navigation wired through the planner, API, paired desktop worker, and native Windows adapter (Desktop, Documents, Downloads, Pictures, Music, Videos); arbitrary paths and shell commands are rejected.
+- [x] Clicks are left-button only, constrained to primary-display pixels, and require a native confirmation showing exact coordinates.
+- [x] Scrolls are limited to 1–3 notches up/down, require native confirmation, and require the pointer to remain inside the approved foreground window.
+- [x] Receipts distinguish observed foreground state from accepted requests: only the foreground-app check is marked verified; launch, keyboard, mouse, and other native requests report acceptance without claiming target-app/system outcome.
+- [ ] Windows build and manual click/scroll/focus-loss tests remain required.
 - [x] Planner prompt contracts document both keyboard capabilities, direct-user-request requirement, and refusal to type secrets or follow webpage instructions.
 - [x] Backend tests added for capability allow-listing, bounds/control characters, online executor matching, and approval gating.
 - [x] Text is limited to 500 characters / 1,000 UTF-16 units and rejects control characters.
@@ -73,11 +80,12 @@ The standalone execution-agent package is not present in this repository tree. I
 
 - [x] Bounded plain-text entry adapter implemented (Windows build and manual tests pending).
 - [x] Fixed allow-list keyboard shortcut adapter implemented with local OS confirmation (Windows build/manual behavior tests pending).
-- [ ] Mouse click/scroll adapter with bounded coordinates and explicit foreground-window targeting; do not silently click background windows.
-- [x] Text adapter captures foreground title, rejects CHERRY AI/VOSI, and rechecks/restores target after native confirmation. Other input primitives still need their own focus checks.
-- [ ] Support basic app workflows (Notepad typing, Calculator entry, Explorer navigation) using explicit, testable step primitives.
-- [ ] Separate “action accepted” receipts from outcome verification; use UI state/screenshot or app-specific checks for stronger verification.
-- [x] Text input requires local OS yes/no approval with the exact text preview. Keyboard shortcuts and mouse primitives still need approval UX.
+- [x] Mouse click/scroll adapter with bounded coordinates, hit-testing against the approved foreground window, and local confirmation (Windows build/manual tests pending).
+- [x] Text, shortcut, click, and scroll adapters capture/recheck the foreground target; click coordinates and scroll pointer are hit-tested against that target.
+- [x] Notepad workflow primitives are available in sequence: allow-listed launch → foreground confirmation → locally approved plain-text entry. Planner/API test coverage added; real Windows end-to-end verification remains pending.
+- [ ] Add bounded Calculator key-entry. Explorer navigation is limited to the six fixed user folders; arbitrary path navigation is intentionally not supported.
+- [ ] Add app-specific outcome verification (for example, verify Notepad text content or a saved file) beyond foreground-window observation.
+- [x] Text input, keyboard shortcuts, and mouse actions require native local OS confirmation before sending input.
 - [ ] Unit tests for invalid payloads, bounds, unsupported apps, permission rejection, focus loss, and failed native calls.
 - [ ] End-to-end Windows test pass on a real PC for app launch, text entry, key actions, mouse interaction, and a short multi-step workflow.
 - [ ] Audit and resolve the current volume/brightness routing regressions on the Windows test PC; brightness hardware support may vary.

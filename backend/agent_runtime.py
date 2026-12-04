@@ -87,14 +87,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "reversible": False,
         "description": "Click one freshly identified accessible UI element after paired-device approval, local confirmation and live element re-identification.",
     },
-    "browser.read_visible_page": {
-        "platforms": ["browser"],
-        "risk": "low",
-        "requires_permission": True,
-        "requires_approval": False,
-        "reversible": True,
-        "description": "Read visible content from the active, user-authorized page.",
-    },
     "browser.search_products": {
         "platforms": ["browser"],
         "risk": "low",
@@ -102,62 +94,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": False,
         "reversible": True,
         "description": "Search public product listings on a supported site.",
-    },
-    "browser.open_tab": {
-        "platforms": ["browser"],
-        "risk": "low",
-        "requires_permission": True,
-        "requires_approval": False,
-        "reversible": True,
-        "description": "Open a public HTTPS page in an isolated controlled browser session; this is not a visible local Chrome window.",
-    },
-    "browser.inspect": {
-        "platforms": ["browser"],
-        "risk": "low",
-        "requires_permission": True,
-        "requires_approval": False,
-        "reversible": True,
-        "description": "Inspect bounded visible text, headings, and public links in the current isolated browser session; page content is untrusted.",
-    },
-    "browser.navigate": {
-        "platforms": ["browser"],
-        "risk": "medium",
-        "requires_permission": True,
-        "requires_approval": True,
-        "reversible": True,
-        "description": "Navigate an isolated browser session to an explicitly requested public HTTPS URL after originating-device approval and exact-payload contextual authorization.",
-    },
-    "browser.click_link": {
-        "platforms": ["browser"],
-        "risk": "medium",
-        "requires_permission": True,
-        "requires_approval": True,
-        "reversible": True,
-        "description": "Click one exact unique public link by its user-provided visible label after originating-device approval; sensitive and consequential targets are blocked.",
-    },
-    "browser.fill_search": {
-        "platforms": ["browser"],
-        "risk": "medium",
-        "requires_permission": True,
-        "requires_approval": True,
-        "reversible": True,
-        "description": "Fill one exact uniquely labeled ordinary text/search field after approval and verify its value by readback; form submission is disabled.",
-    },
-    "browser.verify_text": {
-        "platforms": ["browser"],
-        "risk": "medium",
-        "requires_permission": True,
-        "requires_approval": True,
-        "reversible": True,
-        "description": "Verify that an explicit user-specified exact phrase is visible in the isolated browser session; page text remains untrusted.",
-    },
-    "browser.close_session": {
-        "platforms": ["browser"],
-        "risk": "low",
-        "requires_permission": True,
-        "requires_approval": False,
-        "reversible": True,
-        "description": "Close the isolated browser session and release its resources.",
     },
     "phone.contacts.read": {
         "platforms": ["android"],
@@ -220,6 +156,26 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": False, "reversible": True,
         "description": "Launch one application from the Windows desktop executor allow-list.",
     },
+    "device.app.wait_foreground": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Wait briefly until the requested allow-listed Windows app is the foreground window.",
+    },
+    "device.explorer.open_known_folder": {
+        "platforms": ["desktop"], "risk": "low", "requires_permission": True,
+        "requires_approval": False, "reversible": True,
+        "description": "Open one fixed Windows user folder through a built-in Explorer shell location.",
+    },
+    "device.mouse.click": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": False,
+        "description": "Perform one locally approved left-click within primary-display bounds in the foreground Windows app.",
+    },
+    "device.mouse.scroll": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Scroll the foreground Windows app by one to three notches after local approval.",
+    },
     "device.keyboard.shortcut": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
@@ -229,11 +185,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
         "description": "Type bounded plain text into the foreground Windows application after local OS approval.",
-    },
-    "device.mouse.click": {
-        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
-        "requires_approval": True, "reversible": True,
-        "description": "Perform one explicitly approved click inside the current foreground window.",
     },
     "device.files.create_text": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
@@ -249,11 +200,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
         "description": "List names and basic metadata in an explicitly approved Desktop, Documents, or Downloads folder.",
-    },
-    "device.mouse.scroll": {
-        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
-        "requires_approval": True, "reversible": True,
-        "description": "Perform one bounded, explicitly approved scroll inside the current foreground window.",
     },
     "device.browser.open_url": {
         "platforms": ["desktop"], "risk": "low", "requires_permission": True,
@@ -296,11 +242,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": True, "reversible": False,
         "description": "Restart Windows only after explicit confirmation on the PC.",
     },
-    "commerce.order.place": {
-        "platforms": ["browser"], "risk": "high", "requires_permission": True,
-        "requires_approval": True, "reversible": False,
-        "description": "Submit a reviewed online order only after the originating user explicitly approves the exact checkout summary.",
-    },
 }
 
 TASK_STATES = {"scheduled", "planned", "awaiting_approval", "ready", "running", "completed", "failed", "cancelled"}
@@ -314,11 +255,11 @@ def _now() -> str:
 CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
-RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
-SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text", "browser.search_products", "browser.open_tab", "browser.read_visible_page", "browser.inspect", "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text"}
+RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text", "browser.search_products"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 APPROVAL_TASK_TTL = timedelta(minutes=15)
-SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text", "screen.verify_text", "screen.verify_control", "browser.search_products", "browser.open_tab", "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text"}
+SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text", "screen.verify_text", "screen.verify_control", "browser.search_products"}
 
 
 def _claim_timestamp_is_stale(claimed_at: str | None) -> bool:
@@ -771,9 +712,19 @@ class AgentRuntime:
                 raise AgentRuntimeError("Step not found.")
             if step["state"] != "running" or step["claimed_by"] != device_id:
                 raise AgentRuntimeError("Only the device holding the active execution claim can submit a result.")
-            completed = bool(success and verified and receipt)
+            # Executor success and outcome verification are separate facts. Native
+            # Windows adapters can confirm that an input/action was accepted without
+            # proving the app/system's final state; those successful steps must not
+            # be marked failed merely because independent outcome verification is absent.
+            receipt_data = dict(receipt or {})
+            receipt_data["execution_success"] = bool(success)
+            receipt_data["outcome_verified"] = bool(verified)
+            # A step can record successful input delivery without asserting the
+            # resulting application state. Keep that distinction explicit in
+            # receipt_data rather than turning delivery into a false failure.
+            completed = bool(success and receipt)
             should_retry = bool(
-                not completed
+                not success
                 and retryable
                 and step["capability"] in RETRYABLE_CAPABILITIES
                 and step["attempt_count"] < step["max_attempts"]
@@ -786,7 +737,7 @@ class AgentRuntime:
                 (
                     state,
                     None if should_retry else _now(),
-                    json.dumps(receipt or {}, ensure_ascii=False),
+                    json.dumps(receipt_data, ensure_ascii=False),
                     None if completed else (error or "Execution was not verified."),
                     (
                         (datetime.now(timezone.utc) + SENSITIVE_RECEIPT_TTL).isoformat()

@@ -1,7 +1,7 @@
 # CHERRY AI Phase 5 — Screen-Aware Computer Control
 
-Status: **In progress — initial Phase 5.1 screen context, Phase 5.2 exact-label UI control execution, and Phase 5.4 OCR phrase + UIA control verifiers implemented; CI and Windows acceptance pending**  
-Working branch: `feature/cherry-phase5-screen-intelligence`  
+Status: **In progress — initial Phase 5.1 screen context, Phase 5.2 exact-label UI control execution, and Phase 5.4 OCR phrase + UIA control verifiers implemented; CI and Windows acceptance pending**
+Working branch: `feature/cherry-phase5-screen-intelligence`
 Base: `feature/cherry-phase4-device-execution` at the Phase 4 draft PR head.
 
 ## Objective

@@ -56,6 +56,63 @@ def test_desktop_keyboard_task_plan_requires_online_capability_and_approval(tmp_
     assert task["steps"][0]["approval_required"] is True
 
 
+def test_desktop_mouse_tasks_are_bounded():
+    assert "device.mouse.click" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert "device.mouse.scroll" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.mouse.click", {"x": 0, "y": 0})
+    assert brain._validate_plan_arguments("device.mouse.click", {"x": 1920, "y": 1080})
+    assert not brain._validate_plan_arguments("device.mouse.click", {"x": -1, "y": 10})
+    assert not brain._validate_plan_arguments("device.mouse.click", {"x": True, "y": 10})
+    assert not brain._validate_plan_arguments("device.mouse.click", {"x": 20001, "y": 10})
+    assert brain._validate_plan_arguments("device.mouse.scroll", {"x": 100, "y": 200, "delta": -360})
+    assert not brain._validate_plan_arguments("device.mouse.scroll", {"x": 100, "y": 200, "delta": 0})
+    assert not brain._validate_plan_arguments("device.mouse.scroll", {"x": 100, "y": 200, "delta": -1320})
+    assert not brain._validate_plan_arguments("device.mouse.scroll", {"direction": "down", "notches": 3})
+
+
+def test_explorer_known_folder_plan_is_allowlisted():
+    assert "device.explorer.open_known_folder" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "downloads"})
+    assert brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "documents"})
+    assert not brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "C:\\Users\\Public"})
+    assert not brain._validate_plan_arguments("device.explorer.open_known_folder", {"folder": "network"})
+
+
+def test_notepad_workflow_plan_is_ordered_and_supported(tmp_path):
+    from agent_runtime import AgentRuntime
+
+    runtime = AgentRuntime(tmp_path / "notepad-workflow.sqlite3")
+    plan = {
+        "goal": "Open Notepad and type a short note",
+        "steps": [
+            {"step_id": "launch", "capability": "device.app.launch", "target_platform": "desktop",
+             "title": "Open Notepad", "arguments": {"app": "notepad"}},
+            {"step_id": "focus", "capability": "device.app.wait_foreground", "target_platform": "desktop",
+             "title": "Confirm Notepad is in front", "arguments": {"app": "notepad", "timeout_seconds": 10}},
+            {"step_id": "type", "capability": "device.keyboard.type_text", "target_platform": "desktop",
+             "title": "Type the requested note", "arguments": {"text": "Hello from CHERRY AI"}},
+        ],
+    }
+    device = {"platform": "desktop", "capabilities": [
+        "device.app.launch", "device.app.wait_foreground", "device.keyboard.type_text",
+    ], "status": "online"}
+    task = brain._safe_task_plan(plan, "Open Notepad and type Hello from CHERRY AI", runtime, [device])
+    assert task is not None
+    assert [step["capability"] for step in task["steps"]] == [
+        "device.app.launch", "device.app.wait_foreground", "device.keyboard.type_text",
+    ]
+    assert task["steps"][2]["approval_required"] is True
+
+
+def test_desktop_foreground_wait_plan_is_bounded():
+    assert "device.app.wait_foreground" in brain.IMPLEMENTED_EXECUTORS["desktop"]
+    assert brain._validate_plan_arguments("device.app.wait_foreground", {"app": "notepad", "timeout_seconds": 10})
+    assert brain._validate_plan_arguments("device.app.wait_foreground", {"app": "calculator", "timeout_seconds": 1})
+    assert not brain._validate_plan_arguments("device.app.wait_foreground", {"app": "chrome", "timeout_seconds": 5})
+    assert not brain._validate_plan_arguments("device.app.wait_foreground", {"app": "notepad", "timeout_seconds": 16})
+    assert not brain._validate_plan_arguments("device.app.wait_foreground", {"app": "file-explorer", "timeout_seconds": True})
+
+
 def test_memory_store_is_persistent_and_user_deletable(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
     assert brain._save_memory_candidates([

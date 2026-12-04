@@ -28,7 +28,7 @@ def test_volume_plan_requires_bounded_integer():
 def test_browser_plan_rejects_non_https_or_embedded_credentials():
     assert _validate_plan_arguments("browser.search_products", {"query": "body spray under 1000"})
     assert not _validate_plan_arguments("browser.search_products", {"query": ""})
-    assert _validate_plan_arguments("browser.open_tab", {"url": "https://example.com"})
+    assert not _validate_plan_arguments("browser.open_tab", {"url": "https://example.com"})
     assert not _validate_plan_arguments("browser.open_tab", {"url": "http://example.com"})
     assert not _validate_plan_arguments("browser.open_tab", {"url": "https://user:pass@example.com"})
 
