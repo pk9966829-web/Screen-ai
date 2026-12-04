@@ -186,11 +186,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": True, "reversible": True,
         "description": "Type bounded plain text into the foreground Windows application after local OS approval.",
     },
-    "device.mouse.click": {
-        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
-        "requires_approval": True, "reversible": True,
-        "description": "Perform one explicitly approved click inside the current foreground window.",
-    },
     "device.files.create_text": {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": False,
@@ -205,11 +200,6 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
         "requires_approval": True, "reversible": True,
         "description": "List names and basic metadata in an explicitly approved Desktop, Documents, or Downloads folder.",
-    },
-    "device.mouse.scroll": {
-        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
-        "requires_approval": True, "reversible": True,
-        "description": "Perform one bounded, explicitly approved scroll inside the current foreground window.",
     },
     "device.browser.open_url": {
         "platforms": ["desktop"], "risk": "low", "requires_permission": True,
