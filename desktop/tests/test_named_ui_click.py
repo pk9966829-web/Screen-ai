@@ -48,7 +48,7 @@ def test_control_snapshot_excludes_newline_injected_accessible_labels():
 
     class Info:
         control_type = "Button"
-        name = "Save\\nDelete"
+        name = "Save\nDelete"
         automation_id = "save"
 
         @staticmethod

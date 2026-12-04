@@ -174,3 +174,76 @@ def test_ui_control_verifier_rejects_malformed_criteria(expected_name, control_t
             expected_name,
             control_type=control_type,
         )
+
+
+def _change_observation(identity="window-1", text="Document saved", label="Save"):
+    return {
+        "application_name": "notepad.exe",
+        "window_identity_consistent": True,
+        "window_consistent": True,
+        "foreground_window": {"window_identity": identity},
+        "source_status": {"ocr": "available", "ui_automation": "available"},
+        "source_captured_at": {
+            "ocr": "2026-12-04T10:00:00+00:00",
+            "ui_automation": "2026-12-04T10:00:01+00:00",
+        },
+        "source_observations": {"ui_automation": {"truncated": False}},
+        "text_regions": [{
+            "text": text,
+            "confidence": 92.0,
+            "bounds": {"left": 10, "top": 10, "right": 150, "bottom": 30},
+        }],
+        "interactive_elements": [{
+            "name": label,
+            "control_type": "Button",
+            "enabled": True,
+            "visible": True,
+            "bounds": {"left": 10, "top": 40, "right": 80, "bottom": 60},
+        }],
+    }
+
+
+def test_screen_change_uses_ephemeral_same_window_fingerprints():
+    from desktop.screen_verification import (
+        build_screen_change_baseline,
+        verify_screen_context_change,
+    )
+
+    before = _change_observation()
+    baseline = build_screen_change_baseline(before)
+    assert baseline is not None
+    assert "Document saved" not in repr(baseline)
+    assert "Save" not in repr(baseline)
+
+    unchanged = verify_screen_context_change(baseline, before, minimum_change_score=10)
+    assert unchanged["verified"] is False
+    assert unchanged["change_score"] == 0.0
+
+    changed = verify_screen_context_change(
+        baseline,
+        _change_observation(text="Document exported", label="Open"),
+        minimum_change_score=10,
+        expected_application_name="Notepad.exe",
+    )
+    assert changed["verified"] is True
+    assert changed["change_score"] == 100.0
+    assert "not proof" in changed["detail"]
+
+
+def test_screen_change_fails_closed_for_stale_identity_or_truncated_evidence():
+    from desktop.screen_verification import (
+        build_screen_change_baseline,
+        verify_screen_context_change,
+    )
+
+    baseline = build_screen_change_baseline(_change_observation())
+    assert baseline is not None
+    changed_window = verify_screen_context_change(
+        baseline, _change_observation(identity="another-window")
+    )
+    assert changed_window["verified"] is False
+    assert "identity changed" in changed_window["detail"]
+
+    truncated = _change_observation()
+    truncated["source_observations"]["ui_automation"]["truncated"] = True
+    assert build_screen_change_baseline(truncated) is None

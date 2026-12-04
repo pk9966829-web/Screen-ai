@@ -120,7 +120,7 @@ def test_available_claim_and_result_use_actual_backend_routes(monkeypatch):
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {"verified": True, "method": "test-process-check"},
+        lambda specification, before_volume=None, local_result=None: {"verified": True, "method": "test-process-check"},
     )
 
     processed = executor.poll_once()
@@ -412,7 +412,7 @@ def test_keyboard_text_rejects_control_characters_and_oversized_input():
     with pytest.raises(UnsupportedCapability):
         executor._build_command({
             "capability": "device.keyboard.type_text",
-            "arguments": {"text": "hello\\nworld"},
+            "arguments": {"text": "hello\nworld"},
         })
     with pytest.raises(UnsupportedCapability):
         executor._build_command({
@@ -432,6 +432,7 @@ def test_keyboard_execution_uses_local_approval_bridge_not_command_router(monkey
     monkeypatch.setattr(
         executor, "_dispatch_approved_keyboard",
         lambda kind, value: called.append((kind, value)) or {
+            "success": True,
             "accepted_events": 4,
             "target_window": "Notepad",
             "method": "test-native-approval",
@@ -454,8 +455,9 @@ def test_keyboard_execution_uses_local_approval_bridge_not_command_router(monkey
     assert "not the target application's processing or saving" in outcome["receipt"]["verification"]["detail"]
 
 
-def test_keyboard_native_dispatch_rejects_non_windows_without_sending():
+def test_keyboard_native_dispatch_rejects_non_windows_without_sending(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_keyboard("shortcut", "CTRL+S")
 
@@ -488,10 +490,16 @@ def test_mouse_capabilities_are_bounded_and_require_explicit_targets():
                 "capability": "device.mouse.scroll",
                 "arguments": {"x": 2, "y": 2, "delta": delta},
             })
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.mouse.scroll",
+            "arguments": {"x": 2, "y": 2, "delta": 120, "repeat": 2},
+        })
 
 
-def test_mouse_dispatch_rejects_non_windows_without_sending():
+def test_mouse_dispatch_rejects_non_windows_without_sending(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_mouse("click", 10, 10, "left")
 
@@ -511,8 +519,9 @@ def test_screen_observation_is_advertised_and_has_no_arguments():
         })
 
 
-def test_screen_observation_dispatch_requires_windows():
+def test_screen_observation_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_screen_observation()
 
@@ -528,7 +537,7 @@ def test_screen_observation_receipt_contains_bounded_accessible_ui_only(monkeypa
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-accessible-ui",
         },
     )
@@ -567,8 +576,9 @@ def test_create_text_file_requires_known_root_relative_txt_or_markdown():
             executor._build_command({"capability": "device.files.create_text", "arguments": arguments})
 
 
-def test_create_text_file_dispatch_requires_windows():
+def test_create_text_file_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_file_create("documents", "notes.md", "hello")
 
@@ -584,7 +594,7 @@ def test_create_text_file_uses_approval_bridge_and_hash_receipt(monkeypatch):
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-created-file-hash",
         },
     )
@@ -621,8 +631,9 @@ def test_file_preview_requires_supported_relative_text_file():
             executor._build_command({"capability": "device.files.preview", "arguments": arguments})
 
 
-def test_file_preview_dispatch_requires_windows():
+def test_file_preview_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_file_preview("documents", "notes.txt")
 
@@ -638,7 +649,7 @@ def test_file_preview_uses_local_approval_and_returns_bounded_preview(monkeypatc
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-preview-readback",
         },
     )
@@ -668,8 +679,9 @@ def test_file_listing_requires_a_known_root_and_relative_path():
             executor._build_command({"capability": "device.files.list", "arguments": arguments})
 
 
-def test_file_listing_dispatch_requires_windows():
+def test_file_listing_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_file_list("documents", ".")
 
@@ -688,7 +700,7 @@ def test_file_listing_uses_approval_bridge_and_returns_metadata_only(monkeypatch
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-directory-enumeration",
         },
     )

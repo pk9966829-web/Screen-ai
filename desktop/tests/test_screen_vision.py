@@ -7,7 +7,7 @@ from desktop.screen_vision import ScreenVisionError, capture_foreground_ocr, par
 
 def test_visual_capture_is_windows_only(monkeypatch):
     monkeypatch.setattr("desktop.screen_vision.os.name", "posix")
-    with pytest.raises(ScreenVisionError, match="Windows only"):
+    with pytest.raises(ScreenVisionError, match="only on Windows"):
         capture_foreground_ocr()
 
 

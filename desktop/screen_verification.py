@@ -1,12 +1,182 @@
 """Strict OCR-based state checks for explicitly requested post-action verification."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
+import secrets
 from typing import Any
+
+
+# Change baselines stay in executor memory and contain only keyed fingerprints.
+# A process-local key prevents a retained receipt or memory dump from trivially
+# revealing common OCR words and accessible labels.
+_CHANGE_FINGERPRINT_KEY = secrets.token_bytes(32)
 
 
 def _tokens(value: str) -> list[str]:
     return re.findall(r"\w+", value.casefold(), flags=re.UNICODE)
+
+
+def _fingerprint(value: str) -> str:
+    return hmac.new(
+        _CHANGE_FINGERPRINT_KEY, value.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def _context_fingerprints(observation: Any) -> dict[str, Any] | None:
+    """Return bounded fingerprints only for a stable, identified observation."""
+    if not isinstance(observation, dict):
+        return None
+    foreground = observation.get("foreground_window")
+    identity = foreground.get("window_identity") if isinstance(foreground, dict) else None
+    app_name = observation.get("application_name")
+    if (not isinstance(identity, str) or not identity
+            or not isinstance(app_name, str) or not app_name.strip()
+            or observation.get("window_identity_consistent") is not True
+            or observation.get("window_consistent") is False):
+        return None
+
+    source_status = observation.get("source_status")
+    captured_at = observation.get("source_captured_at")
+    source_observations = observation.get("source_observations")
+    if not isinstance(source_status, dict) or not isinstance(captured_at, dict):
+        return None
+    uia_source = source_observations.get("ui_automation") if isinstance(source_observations, dict) else None
+    if isinstance(uia_source, dict) and uia_source.get("truncated") is True:
+        return None
+
+    signals: dict[str, list[str]] = {}
+    if (source_status.get("ocr") == "available"
+            and isinstance(captured_at.get("ocr"), str)
+            and isinstance(observation.get("text_regions"), list)):
+        ocr_items: set[str] = set()
+        for region in observation["text_regions"][:30]:
+            if not isinstance(region, dict) or not isinstance(region.get("text"), str):
+                continue
+            try:
+                confidence = float(region.get("confidence"))
+            except (TypeError, ValueError):
+                continue
+            if confidence < 70 or confidence > 100:
+                continue
+            tokens = _tokens(region["text"][:500])
+            if not tokens:
+                continue
+            bounds = region.get("bounds")
+            if isinstance(bounds, dict) and all(
+                isinstance(bounds.get(key), int) and not isinstance(bounds.get(key), bool)
+                for key in ("left", "top", "right", "bottom")
+            ):
+                geometry = ":".join(str(bounds[key]) for key in ("left", "top", "right", "bottom"))
+            else:
+                geometry = ""
+            ocr_items.add(_fingerprint(" ".join(tokens) + "|" + geometry))
+        if ocr_items:
+            signals["ocr"] = sorted(ocr_items)[:200]
+
+    if (source_status.get("ui_automation") == "available"
+            and isinstance(captured_at.get("ui_automation"), str)
+            and isinstance(observation.get("interactive_elements"), list)):
+        ui_items: set[str] = set()
+        for element in observation["interactive_elements"][:60]:
+            if (not isinstance(element, dict) or element.get("visible") is not True
+                    or element.get("enabled") is not True
+                    or not isinstance(element.get("name"), str)
+                    or not isinstance(element.get("control_type"), str)):
+                continue
+            bounds = element.get("bounds")
+            if isinstance(bounds, dict) and all(
+                isinstance(bounds.get(key), int) and not isinstance(bounds.get(key), bool)
+                for key in ("left", "top", "right", "bottom")
+            ):
+                geometry = ":".join(str(bounds[key]) for key in ("left", "top", "right", "bottom"))
+            else:
+                geometry = ""
+            material = "|".join((
+                element["control_type"][:40], element["name"][:160], geometry,
+            ))
+            ui_items.add(_fingerprint(material))
+        if ui_items:
+            signals["ui_automation"] = sorted(ui_items)[:60]
+
+    if not signals:
+        return None
+    return {
+        "application_name": app_name.strip(),
+        "window_identity": identity,
+        "signals": signals,
+    }
+
+
+def build_screen_change_baseline(observation: dict[str, Any]) -> dict[str, Any] | None:
+    """Create an ephemeral same-window baseline without retaining screen text."""
+    return _context_fingerprints(observation)
+
+
+def verify_screen_context_change(
+    baseline: dict[str, Any] | None,
+    observation: dict[str, Any],
+    *,
+    minimum_change_score: int = 10,
+    expected_application_name: str | None = None,
+) -> dict[str, Any]:
+    """Conservatively compare fresh OCR/UIA fingerprints for the same window."""
+    if (isinstance(minimum_change_score, bool) or not isinstance(minimum_change_score, int)
+            or not 5 <= minimum_change_score <= 100):
+        raise ValueError("Minimum screen change score must be an integer from 5 to 100.")
+    if expected_application_name is not None and (
+        not isinstance(expected_application_name, str)
+        or not 1 <= len(expected_application_name.strip()) <= 128
+        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected_application_name)
+    ):
+        raise ValueError("Expected application name must contain 1 to 128 characters without control characters.")
+
+    current = _context_fingerprints(observation)
+    common = {
+        "verified": False,
+        "method": "same_foreground_ocr_uia_fingerprint_change",
+        "minimum_change_score": minimum_change_score,
+    }
+    if not isinstance(baseline, dict) or current is None:
+        return {**common, "change_score": None, "detail": "A stable, identified screen baseline and fresh observation are required."}
+    expected_app = expected_application_name.strip() if isinstance(expected_application_name, str) else None
+    if expected_app and current["application_name"].casefold() != expected_app.casefold():
+        return {**common, "change_score": None, "detail": "The foreground executable did not match the expected application."}
+    if (baseline.get("application_name", "").casefold() != current["application_name"].casefold()
+            or baseline.get("window_identity") != current["window_identity"]):
+        return {**common, "change_score": None, "detail": "Foreground application identity changed; screen change was not verified."}
+
+    prior_signals = baseline.get("signals")
+    if not isinstance(prior_signals, dict):
+        return {**common, "change_score": None, "detail": "The screen baseline is invalid."}
+    source_scores: dict[str, float] = {}
+    for source in sorted(set(prior_signals) & set(current["signals"])):
+        before = prior_signals.get(source)
+        after = current["signals"].get(source)
+        if not isinstance(before, list) or not isinstance(after, list):
+            continue
+        before_set, after_set = set(before), set(after)
+        if not before_set or not after_set:
+            continue
+        union = before_set | after_set
+        source_scores[source] = round(100 * len(before_set ^ after_set) / len(union), 1)
+    if not source_scores:
+        return {**common, "change_score": None, "detail": "No comparable OCR or UI Automation evidence was available."}
+
+    score = round(sum(source_scores.values()) / len(source_scores), 1)
+    verified = score >= minimum_change_score
+    return {
+        **common,
+        "verified": verified,
+        "change_score": score,
+        "source_change_scores": source_scores,
+        "detail": (
+            "Fresh OCR/UI Automation fingerprints changed in the same foreground window. This is a visual-change signal only, not proof that the requested application action succeeded."
+            if verified else
+            "The observed OCR/UI Automation change did not meet the required threshold; application success remains unverified."
+        ),
+    }
 
 
 def verify_expected_screen_text(

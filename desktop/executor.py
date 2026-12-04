@@ -37,6 +37,10 @@ CREDENTIAL_SERVICE = "CHERRY_AI_DESKTOP_EXECUTOR"
 TOKEN_ACCOUNT = "device_token"
 DEVICE_ID_ACCOUNT = "device_id"
 
+
+def _is_windows_platform() -> bool:
+    return os.name == "nt"
+
 # Keep this list limited to capabilities that this adapter can execute safely.
 # Keyboard input is advertised only with fixed allow-lists, account-origin
 # approval, a second native Windows consent prompt, and delivery-only receipts.
@@ -500,7 +504,7 @@ class DesktopExecutor:
                     or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
                         or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
                 raise UnsupportedCapability("UI control verification requires an exact bounded label, an optional supported control type, and an optional executable name.")
-            return "approved exact UI Automation control presence verification", {
+            return "approved exact accessible control presence verification", {
                 "kind": "screen_verify_control",
                 "expected_name": expected.strip(),
                 "control_type": control_type,
@@ -574,6 +578,8 @@ class DesktopExecutor:
         if capability == "device.mouse.click":
             x, y = arguments.get("x"), arguments.get("y")
             button = arguments.get("button", "left")
+            if set(arguments) - {"x", "y", "button"}:
+                raise UnsupportedCapability("Mouse click arguments contain unsupported fields.")
             if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int):
                 raise UnsupportedCapability("Mouse click requires integer screen coordinates.")
             if not (0 <= x <= 32767 and 0 <= y <= 32767) or button not in {"left", "right"}:
@@ -583,6 +589,8 @@ class DesktopExecutor:
         if capability == "device.mouse.scroll":
             delta = arguments.get("delta")
             x, y = arguments.get("x"), arguments.get("y")
+            if set(arguments) != {"x", "y", "delta"}:
+                raise UnsupportedCapability("Mouse scroll requires only coordinates and a delta.")
             if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > 1200 or delta % 120:
                 raise UnsupportedCapability("Scroll delta must be a non-zero multiple of 120 between -1200 and 1200.")
             if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int) or not (0 <= x <= 32767 and 0 <= y <= 32767):
@@ -594,7 +602,7 @@ class DesktopExecutor:
     @staticmethod
     def _dispatch_approved_screen_observation() -> dict[str, Any]:
         """Read bounded accessible UI labels from the foreground window after consent."""
-        if os.name != "nt":
+        if not _is_windows_platform():
             raise UnsupportedCapability("Screen observation is available only on Windows.")
         from ctypes import wintypes
 
@@ -695,7 +703,7 @@ class DesktopExecutor:
     @staticmethod
     def _dispatch_approved_file_create(root: str, relative_path: str, content: str) -> dict[str, Any]:
         """Create one new text file after origin-device and native Windows approval."""
-        if os.name != "nt":
+        if not _is_windows_platform():
             raise UnsupportedCapability("Known-folder file creation is available only on Windows.")
         from desktop.file_access import FileAccessError, create_known_text_file
         display_target = f"{root}/{relative_path}"
@@ -723,7 +731,7 @@ class DesktopExecutor:
     @staticmethod
     def _dispatch_approved_file_preview(root: str, relative_path: str) -> dict[str, Any]:
         """Preview one bounded UTF-8 text file after two explicit approvals."""
-        if os.name != "nt":
+        if not _is_windows_platform():
             raise UnsupportedCapability("File preview is available only on Windows.")
         from desktop.file_access import FileAccessError, preview_known_file, resolve_known_file
         try:
@@ -752,7 +760,7 @@ class DesktopExecutor:
     @staticmethod
     def _dispatch_approved_file_list(root: str, relative_path: str) -> dict[str, Any]:
         """List one approved known folder after a native Windows confirmation."""
-        if os.name != "nt":
+        if not _is_windows_platform():
             raise UnsupportedCapability("Known-folder access is available only on Windows.")
         from desktop.file_access import FileAccessError, list_known_folder, resolve_known_folder
         try:
@@ -782,7 +790,7 @@ class DesktopExecutor:
     @staticmethod
     def _dispatch_approved_mouse(kind: str, x: int, y: int, value: int | str) -> dict[str, Any]:
         """Dispatch one bounded mouse action after target-bound Windows consent."""
-        if os.name != "nt":
+        if not _is_windows_platform():
             raise UnsupportedCapability("Approved mouse input is available only on Windows.")
         if not (0 <= x <= 32767 and 0 <= y <= 32767):
             raise UnsupportedCapability("Mouse coordinates are outside supported bounds.")
@@ -878,7 +886,7 @@ class DesktopExecutor:
     @staticmethod
     def _dispatch_approved_keyboard(kind: str, value: str) -> dict[str, Any]:
         """Dispatch bounded keyboard input only after a native Windows consent prompt."""
-        if os.name != "nt":
+        if not _is_windows_platform():
             raise UnsupportedCapability("Approved keyboard input is available only on Windows.")
         if kind == "shortcut":
             if value not in ALLOWED_SHORTCUTS:

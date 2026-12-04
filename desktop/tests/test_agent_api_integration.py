@@ -14,17 +14,32 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
     if backend_path not in sys.path:
         sys.path.insert(0, backend_path)
 
+    database_path = tmp_path / "agent-api-test.sqlite3"
+    monkeypatch.setenv("VOSI_AGENT_DB_PATH", str(tmp_path / "module-init.sqlite3"))
+    identity_secret = "phase4-integration-identity-secret-32-bytes"
+    monkeypatch.setenv("VOSI_IDENTITY_CHALLENGE_SECRET", identity_secret)
     import agent_api
+    import identity_api
 
     original_runtime = agent_api.runtime
     original_devices = agent_api.devices
-    database_path = tmp_path / "agent-api-test.sqlite3"
+    original_identity_store = identity_api.store
+    original_identity_devices = identity_api.devices
     agent_api.runtime = agent_api.AgentRuntime(database_path)
     agent_api.devices = agent_api.DeviceRegistry(database_path)
+    identity_api.store = identity_api.IdentityStore(database_path)
+    identity_api.devices = agent_api.devices
     monkeypatch.setenv("VOSI_AGENT_TOKEN", "test-admin-token-with-sufficient-length")
+    identity_email = "phase4-integration@example.test"
+    identity_password = "correct-horse-battery-staple"
+    _, verification_code = identity_api.store.create_account(
+        identity_email, identity_password, identity_secret
+    )
+    identity_api.store.verify_email(identity_email, verification_code, identity_secret)
 
     app = FastAPI()
     app.include_router(agent_api.router)
+    app.include_router(identity_api.router)
 
     try:
         with TestClient(app) as client:
@@ -116,7 +131,22 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 },
             )
             assert phone_complete.status_code == 200
-            phone_headers = {"Authorization": f"Bearer {phone_complete.json()['device']['device_token']}"}
+            phone_device = phone_complete.json()["device"]
+            phone_headers = {"Authorization": f"Bearer {phone_device['device_token']}"}
+            login_response = client.post("/identity/login", json={
+                "email": identity_email,
+                "password": identity_password,
+            })
+            assert login_response.status_code == 200
+            account = login_response.json()["account"]
+            account_headers = {
+                "Authorization": f"Bearer {login_response.json()['access_token']}"
+            }
+            phone_link = client.post(
+                f"/identity/devices/link?device_id={phone_device['device_id']}",
+                headers={**account_headers, "X-VOSI-Device-Token": phone_device["device_token"]},
+            )
+            assert phone_link.status_code == 200
 
             keyboard_task_response = client.post(
                 "/agent/tasks/request",
@@ -183,7 +213,13 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 },
             )
             assert desktop_complete.status_code == 200
-            desktop_headers = {"Authorization": f"Bearer {desktop_complete.json()['device']['device_token']}"}
+            desktop_device = desktop_complete.json()["device"]
+            desktop_headers = {"Authorization": f"Bearer {desktop_device['device_token']}"}
+            desktop_link = client.post(
+                f"/identity/devices/link?device_id={desktop_device['device_id']}",
+                headers={**account_headers, "X-VOSI-Device-Token": desktop_device["device_token"]},
+            )
+            assert desktop_link.status_code == 200
 
             available_after_approval = client.get(
                 "/agent/tasks/available",
@@ -250,7 +286,8 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 headers=phone_headers,
             )
             assert rejected_mouse.status_code == 200
-            assert rejected_mouse.json()["task"]["steps"][0]["state"] == "rejected"
+            assert rejected_mouse.json()["task"]["steps"][0]["state"] == "skipped"
+            assert rejected_mouse.json()["task"]["state"] == "cancelled"
             rejected_mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert not any(
                 item["task_id"] == rejected_mouse_task["task_id"]
@@ -450,7 +487,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert planned_response.status_code == 200
             planned_task = planned_response.json()["task"]
             assert planned_task["origin_device_id"] == phone_complete.json()["device"]["device_id"]
-            assert planned_task["owner_user_id"] == phone_complete.json()["device"]["user_id"]
+            assert planned_task["owner_user_id"] == account["user_id"]
             planned_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == planned_task["task_id"] for item in planned_available.json()["tasks"])
 
@@ -489,5 +526,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
     finally:
         agent_api.runtime = original_runtime
         agent_api.devices = original_devices
+        identity_api.store = original_identity_store
+        identity_api.devices = original_identity_devices
         if backend_path in sys.path:
             sys.path.remove(backend_path)

@@ -13,7 +13,7 @@ MAX_ELEMENTS = 60
 MAX_UNIQUE_SCAN_ELEMENTS = 5000
 MAX_UIA_SCAN_NODES = 10000
 BLOCKED_LABEL_PATTERN = re.compile(
-    r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|"
+    r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|confirm|"
     r"share|invite|grant|revoke|sign\s*out|log\s*out|shutdown|restart|format|"
     r"reset|install|uninstall|close\s+account|cancel\s+subscription)\b",
     re.IGNORECASE,
