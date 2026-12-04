@@ -287,6 +287,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             )
             assert rejected_mouse.status_code == 200
             assert rejected_mouse.json()["task"]["steps"][0]["state"] == "skipped"
+            assert rejected_mouse.json()["task"]["state"] == "cancelled"
             rejected_mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert not any(
                 item["task_id"] == rejected_mouse_task["task_id"]

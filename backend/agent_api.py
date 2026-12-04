@@ -357,6 +357,7 @@ def get_origin_device_task_updates(authorization: str | None = Header(default=No
             continue
         updates.append({
             "task_id": task["task_id"],
+            "origin_device_id": task.get("origin_device_id"),
             "goal": task["goal"],
             "state": task["state"],
             "updated_at": task["updated_at"],
@@ -444,7 +445,14 @@ def approve_origin_task_step(
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
     if not step or not step["approval_required"] or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This step is not awaiting approval.")
-    if step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element"}:
+    if step["capability"] not in {
+        "commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text",
+        "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview",
+        "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements",
+        "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change",
+        "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text",
+        "device.ui.click_element", "device.ui.click_named_element",
+    }:
         raise HTTPException(status_code=403, detail="This approval route does not support the requested capability.")
     if any(previous["state"] != "completed" for previous in task["steps"][:step["position"]]):
         raise HTTPException(status_code=409, detail="Complete the preceding task steps before approving this action.")
@@ -460,7 +468,14 @@ def reject_origin_task_step(task_id: str, step_id: str, authorization: str | Non
     if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device["device_id"]:
         raise HTTPException(status_code=403, detail="Only the originating device in this account can reject the task.")
     step = next((item for item in task["steps"] if item["step_id"] == step_id), None)
-    if not step or step["capability"] not in {"commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text", "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview", "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element"} or step["state"] != "awaiting_approval":
+    if not step or step["capability"] not in {
+        "commerce.order.place", "device.keyboard.shortcut", "device.keyboard.type_text",
+        "device.mouse.click", "device.mouse.scroll", "device.files.list", "device.files.preview",
+        "device.files.create_text", "screen.observe", "screen.capture_ocr", "screen.inspect_elements",
+        "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change",
+        "browser.navigate", "browser.click_link", "browser.fill_search", "browser.verify_text",
+        "device.ui.click_element", "device.ui.click_named_element",
+    } or step["state"] != "awaiting_approval":
         raise HTTPException(status_code=409, detail="This action is not awaiting your approval.")
     return {"success": True, "task": _runtime_call(runtime.reject_step, task_id, step_id)}
 
@@ -529,6 +544,15 @@ def cancel_agent_task(task_id: str, authorization: str | None = Header(default=N
     _authorize(authorization)
     task = _runtime_call(runtime.cancel_task, task_id)
     return {"success": True, "task": task}
+@router.post("/tasks/{task_id}/cancel/origin")
+def cancel_origin_agent_task(task_id: str, authorization: str | None = Header(default=None)):
+    """Allow only the authenticated origin device to cancel its own account-scoped task."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if task.get("owner_user_id") != device.get("user_id") or task.get("origin_device_id") != device.get("device_id"):
+        raise HTTPException(status_code=403, detail="Only the originating paired device may cancel this task.")
+    cancelled = _runtime_call(runtime.cancel_task, task_id)
+    return {"success": True, "task": cancelled}
 
 
 @router.post("/devices/pairing/local")
@@ -574,8 +598,29 @@ def revoke_current_device(authorization: str | None = Header(default=None)):
 
 @router.delete("/devices/{device_id}")
 def revoke_paired_device(device_id: str, authorization: str | None = Header(default=None)):
-    _authorize(authorization)
+    # Device revocation is an account-scoped security operation. A valid
+    # application/API token alone is not sufficient to revoke another user's
+    # paired device.
+    actor = _authorize_device(authorization)
+    account_id = actor.get("user_id")
+    if not account_id:
+        raise HTTPException(status_code=403, detail="An account-linked paired device is required to revoke devices.")
+    owned_devices = devices.list_devices(user_id=account_id)
+    target = next((item for item in owned_devices if item.get("device_id") == device_id), None)
+    if target is None:
+        # Do not disclose whether a device belonging to another account exists.
+        raise HTTPException(status_code=404, detail="Device not found.")
+
     result = _runtime_call(devices.revoke_device, device_id)
+
+    # Invalidate outstanding origin-device approvals and active task claims
+    # immediately; do not wait for a worker's next claim poll to notice revocation.
+    for task in runtime.list_tasks(100, user_id=account_id):
+        if (
+            task.get("origin_device_id") == device_id
+            and task.get("state") not in {"completed", "failed", "cancelled"}
+        ):
+            _runtime_call(runtime.cancel_task, task["task_id"])
     return {"success": True, **result}
 
 
@@ -607,6 +652,23 @@ def claim_agent_task_step(
     task = _runtime_call(runtime.get_task, task_id)
     if task.get("owner_user_id") != device.get("user_id"):
         raise HTTPException(status_code=403, detail="This task belongs to another VOSI account.")
+    # If the task's originating device has been revoked since it approved
+    # the plan, invalidate the still-active task before any worker can claim
+    # another step. Offline origin devices remain valid; revocation is the
+    # explicit security signal.
+    origin_device_id = task.get("origin_device_id")
+    if origin_device_id and task.get("state") not in {"completed", "failed", "cancelled"}:
+        origin_records = devices.list_devices(user_id=device.get("user_id"))
+        origin_record = next(
+            (item for item in origin_records if item.get("device_id") == origin_device_id),
+            None,
+        )
+        if origin_record and origin_record.get("status") == "revoked":
+            _runtime_call(runtime.cancel_task, task_id)
+            raise HTTPException(
+                status_code=409,
+                detail="The originating device was revoked; this task has been cancelled and cannot be claimed.",
+            )
     step = _runtime_call(
         runtime.claim_next_step,
         task_id,

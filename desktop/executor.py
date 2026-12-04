@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -59,7 +60,12 @@ SUPPORTED_CAPABILITIES = (
     "screen.observe",
     "screen.capture_ocr",
     "screen.inspect_elements",
+    "screen.inspect_context",
+    "screen.verify_text",
+    "screen.verify_control",
+    "screen.verify_change",
     "device.ui.click_element",
+    "device.ui.click_named_element",
 )
 
 ALLOWED_SHORTCUTS = {
@@ -114,7 +120,7 @@ class UnsupportedCapability(ExecutorError):
 class WindowsCredentialStore:
     """Store device credentials in Windows Credential Manager through keyring."""
 
-    def __init__(self, keyring_module: Any | None = None) -> None:
+    def __init__(self, keyring_module: Any | None = None, service_name: str = CREDENTIAL_SERVICE) -> None:
         if os.name != "nt":
             raise ExecutorError("The desktop credential store is supported on Windows only.")
         if keyring_module is None:
@@ -133,11 +139,14 @@ class WindowsCredentialStore:
                 "Refusing to store the device token: keyring is not using the "
                 "Windows Credential Manager backend."
             )
+        if not isinstance(service_name, str) or not service_name.strip() or len(service_name) > 128:
+            raise ExecutorError("Credential service name must contain 1 to 128 characters.")
+        self.service_name = service_name.strip()
         self._keyring = keyring_module
 
     def load(self) -> tuple[str | None, str | None]:
-        token = self._keyring.get_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT)
-        device_id = self._keyring.get_password(CREDENTIAL_SERVICE, DEVICE_ID_ACCOUNT)
+        token = self._keyring.get_password(self.service_name, TOKEN_ACCOUNT)
+        device_id = self._keyring.get_password(self.service_name, DEVICE_ID_ACCOUNT)
         if bool(token) != bool(device_id):
             self.clear()
             return None, None
@@ -146,23 +155,23 @@ class WindowsCredentialStore:
     def save(self, token: str, device_id: str) -> None:
         if not token or not device_id:
             raise ExecutorError("The backend returned incomplete device credentials.")
-        self._keyring.set_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT, token)
+        self._keyring.set_password(self.service_name, TOKEN_ACCOUNT, token)
         try:
-            self._keyring.set_password(CREDENTIAL_SERVICE, DEVICE_ID_ACCOUNT, device_id)
+            self._keyring.set_password(self.service_name, DEVICE_ID_ACCOUNT, device_id)
         except Exception:
             try:
-                self._keyring.delete_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT)
+                self._keyring.delete_password(self.service_name, TOKEN_ACCOUNT)
             except Exception:
                 pass
             raise
-        if self._keyring.get_password(CREDENTIAL_SERVICE, TOKEN_ACCOUNT) != token:
+        if self._keyring.get_password(self.service_name, TOKEN_ACCOUNT) != token:
             self.clear()
             raise ExecutorError("Windows Credential Manager did not verify the stored token.")
 
     def clear(self) -> None:
         for account in (TOKEN_ACCOUNT, DEVICE_ID_ACCOUNT):
             try:
-                self._keyring.delete_password(CREDENTIAL_SERVICE, account)
+                self._keyring.delete_password(self.service_name, account)
             except Exception:
                 pass
 
@@ -196,6 +205,8 @@ class DesktopExecutor:
         self.request_timeout = max(2.0, float(request_timeout))
         self.verification_timeout = max(0.5, float(verification_timeout))
         self.stop_event = stop_event or threading.Event()
+        self._active_task_id: str | None = None
+        self._screen_change_baselines: dict[str, dict[str, Any]] = {}
         self.device_token, self.device_id = self.credentials.load()
 
     @staticmethod
@@ -446,6 +457,72 @@ class DesktopExecutor:
             if arguments not in ({}, None):
                 raise UnsupportedCapability("UI element inspection does not accept arguments.")
             return "approved Windows UI Automation element inspection", {"kind": "screen_inspect_elements"}
+
+        if capability == "screen.inspect_context":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("Unified screen context inspection does not accept arguments.")
+            return "approved unified OCR and UI Automation screen context", {"kind": "screen_inspect_context"}
+        if capability == "screen.verify_text":
+            expected = arguments.get("expected_text")
+            confidence = arguments.get("minimum_confidence", 70)
+            app_name = arguments.get("expected_application_name")
+            if (set(arguments) - {"expected_text", "minimum_confidence", "expected_application_name"}
+                    or not isinstance(expected, str) or not 1 <= len(expected.strip()) <= 200
+                    or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected)
+                    or isinstance(confidence, bool) or not isinstance(confidence, int) or not 35 <= confidence <= 95
+                    or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
+                        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
+                raise UnsupportedCapability("Screen text verification requires a bounded exact phrase, a confidence floor from 35 to 95, and an optional expected executable name.")
+            return "approved fresh OCR verification of an exact expected screen phrase", {
+                "kind": "screen_verify_text",
+                "expected_text": expected.strip(),
+                "minimum_confidence": confidence,
+                "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
+            }
+        if capability == "screen.verify_change":
+            threshold = arguments.get("minimum_change_score", 10)
+            app_name = arguments.get("expected_application_name")
+            if (set(arguments) - {"minimum_change_score", "expected_application_name"}
+                    or isinstance(threshold, bool) or not isinstance(threshold, int) or not 5 <= threshold <= 100
+                    or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
+                        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
+                raise UnsupportedCapability("Screen change verification requires a threshold from 5 to 100 and an optional exact executable name.")
+            return "approved fresh OCR/UI Automation fingerprint change verification", {
+                "kind": "screen_verify_change",
+                "minimum_change_score": threshold,
+                "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
+            }
+
+        if capability == "screen.verify_control":
+            expected = arguments.get("expected_name")
+            control_type = arguments.get("control_type")
+            app_name = arguments.get("expected_application_name")
+            if (set(arguments) - {"expected_name", "control_type", "expected_application_name"}
+                    or not isinstance(expected, str) or not 1 <= len(expected.strip()) <= 160
+                    or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in expected)
+                    or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})
+                    or (app_name is not None and (not isinstance(app_name, str) or not 1 <= len(app_name.strip()) <= 128
+                        or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in app_name)))):
+                raise UnsupportedCapability("UI control verification requires an exact bounded label, an optional supported control type, and an optional executable name.")
+            return "approved exact accessible control presence verification", {
+                "kind": "screen_verify_control",
+                "expected_name": expected.strip(),
+                "control_type": control_type,
+                "expected_application_name": app_name.strip() if isinstance(app_name, str) else None,
+            }
+
+        if capability == "device.ui.click_named_element":
+            name = arguments.get("name")
+            control_type = arguments.get("control_type")
+            if (set(arguments) not in ({"name"}, {"name", "control_type"})
+                    or not isinstance(name, str) or not 1 <= len(name.strip()) <= 160
+                    or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in name)
+                    or (control_type is not None and control_type not in {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"})):
+                raise UnsupportedCapability("Named UI click requires an exact visible label and an optional supported control type.")
+            from desktop.ui_automation import is_safe_click_label
+            if not is_safe_click_label(name):
+                raise UnsupportedCapability("This control label is blocked as a consequential action.")
+            return f"approved exact UI control click ({name.strip()})", {"kind": "ui_click_named_element", "name": name.strip(), "control_type": control_type}
 
         if capability == "device.ui.click_element":
             element_id = arguments.get("element_id")
@@ -952,7 +1029,7 @@ class DesktopExecutor:
                 continue
         return False
 
-    def _verify(self, specification: dict[str, Any], before_volume: float | None = None) -> dict[str, Any]:
+    def _verify(self, specification: dict[str, Any], before_volume: float | None = None, local_result: dict[str, Any] | None = None) -> dict[str, Any]:
         kind = specification.get("kind")
         deadline = time.monotonic() + self.verification_timeout
         if kind == "process":
@@ -1030,11 +1107,36 @@ class DesktopExecutor:
                 "detail": "Enabled actionable controls were enumerated from the approved foreground window. Controls may be missing when the application does not expose Windows UI Automation metadata.",
             }
 
+        if kind == "screen_inspect_context":
+            return {
+                "verified": True,
+                "method": "separate_local_ocr_and_uia_context_composition",
+                "detail": "Available screen observations were collected and composed with source timestamps and coordinate provenance. This verifies observation collection only, not application state or subsequent actions.",
+            }
+        if kind in {"screen_verify_text", "screen_verify_control", "screen_verify_change"}:
+            observed = local_result.get("verification") if isinstance(local_result, dict) else None
+            if not isinstance(observed, dict) and isinstance(local_result, dict) and isinstance(local_result.get("method"), str) and isinstance(local_result.get("verified"), bool):
+                observed = local_result
+            if isinstance(observed, dict):
+                return observed
+            return {
+                "verified": False,
+                "method": "windows_uia_exact_unique_visible_enabled_control" if kind == "screen_verify_control" else "foreground_app_and_ocr_exact_token_phrase",
+                "detail": "The screen verifier did not return a structured verification result.",
+            }
+
         if kind == "ui_click_element":
             return {
                 "verified": True,
                 "method": "windows_uia_click_delivery",
                 "detail": "The selected control was re-identified in the live UI tree and Windows accepted the click. The application's resulting state is not verified.",
+            }
+
+        if kind == "ui_click_named_element":
+            return {
+                "verified": True,
+                "method": "windows_uia_exact_unique_label_click",
+                "detail": "Windows delivered a click to the exact, unique, freshly re-identified accessible control. The application's resulting state is not verified.",
             }
 
         if kind == "files_create_text":
@@ -1184,10 +1286,103 @@ class DesktopExecutor:
                     local_result = inspect_foreground_elements()
                 except UIAutomationError as exc:
                     raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_inspect_context":
+                from desktop.screen_context import ScreenContextError, capture_screen_context
+                from desktop.screen_verification import build_screen_change_baseline
+                try:
+                    local_result = capture_screen_context()
+                    task_id = self._active_task_id
+                    observation = local_result.get("observation", {}) if isinstance(local_result, dict) else {}
+                    baseline = build_screen_change_baseline(observation)
+                    if task_id and baseline is not None:
+                        self._screen_change_baselines[task_id] = {
+                            "baseline": baseline,
+                            "captured_monotonic": time.monotonic(),
+                        }
+                    elif task_id:
+                        self._screen_change_baselines.pop(task_id, None)
+                except ScreenContextError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_verify_change":
+                from desktop.screen_context import ScreenContextError, capture_screen_context
+                from desktop.screen_verification import verify_screen_context_change
+                try:
+                    task_id = self._active_task_id
+                    stored = self._screen_change_baselines.get(task_id or "")
+                    baseline = None
+                    if stored and time.monotonic() - float(stored.get("captured_monotonic", 0)) <= 3600:
+                        baseline = stored.get("baseline")
+                    elif task_id:
+                        self._screen_change_baselines.pop(task_id, None)
+                    context = capture_screen_context()
+                    local_result = verify_screen_context_change(
+                        baseline,
+                        context.get("observation", {}),
+                        minimum_change_score=specification["minimum_change_score"],
+                        expected_application_name=specification["expected_application_name"],
+                    )
+                    local_result["success"] = bool(local_result.get("verified"))
+                    local_result["observation_timestamp"] = context.get("observation", {}).get("source_captured_at", {}).get("ocr")
+                except (ScreenContextError, ValueError) as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_verify_text":
+                from desktop.screen_context import ScreenContextError, capture_screen_context
+                from desktop.screen_verification import verify_expected_screen_text
+                try:
+                    context = capture_screen_context()
+                    local_result = verify_expected_screen_text(
+                        context.get("observation", {}),
+                        specification["expected_text"],
+                        minimum_confidence=specification["minimum_confidence"],
+                        expected_application_name=specification["expected_application_name"],
+                    )
+                    local_result["success"] = bool(local_result.get("verified"))
+                    local_result["observation_timestamp"] = context.get("observation", {}).get("source_captured_at", {}).get("ocr")
+                except (ScreenContextError, ValueError) as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_verify_control":
+                from desktop.screen_context import ScreenContextError, _read_foreground_window_metadata
+                from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
+                from desktop.screen_verification import verify_expected_control
+                try:
+                    before = _read_foreground_window_metadata()
+                    expected_app = specification["expected_application_name"]
+                    if expected_app and before["application_name"].casefold() != expected_app.casefold():
+                        local_result = {
+                            "verified": False,
+                            "method": "windows_uia_exact_unique_visible_enabled_control",
+                            "detail": "The foreground executable did not match the expected application; UI controls were not inspected.",
+                            "expected_application_name": expected_app,
+                        }
+                    else:
+                        observed = inspect_foreground_elements(before)
+                        after = _read_foreground_window_metadata()
+                        if before["window_identity"] != after["window_identity"]:
+                            raise ScreenContextError("Foreground application changed during UI control verification; results discarded.")
+                        observation = observed.get("observation", {})
+                        observation["application_name"] = after.get("application_name")
+                        local_result = verify_expected_control(
+                            observation,
+                            specification["expected_name"],
+                            control_type=specification["control_type"],
+                            expected_application_name=expected_app,
+                        )
+                    local_result["success"] = bool(local_result.get("verified"))
+                    local_result["observation_timestamp"] = datetime.now(timezone.utc).isoformat()
+                except (ScreenContextError, UIAutomationError, ValueError) as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "ui_click_element":
                 from desktop.ui_automation import UIAutomationError, click_foreground_element
                 try:
                     local_result = click_foreground_element(specification["element_id"])
+                except UIAutomationError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "ui_click_named_element":
+                from desktop.ui_automation import UIAutomationError, click_foreground_element_by_name
+                try:
+                    local_result = click_foreground_element_by_name(
+                        specification["name"], specification["control_type"]
+                    )
                 except UIAutomationError as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "files_create_text":
@@ -1214,7 +1409,7 @@ class DesktopExecutor:
                 local_result.get("requires_confirmation")
             )
             if not success:
-                error = str(local_result.get("understanding") or "The local command did not succeed.")
+                error = str(local_result.get("understanding") or local_result.get("detail") or "The local command did not succeed.")
                 return {
                     "success": False,
                     "verified": False,
@@ -1222,7 +1417,7 @@ class DesktopExecutor:
                         "capability": capability,
                         "command": command,
                         "local_result": local_result,
-                        "verification": {"verified": False, "detail": error},
+                        "verification": (local_result.get("verification") if isinstance(local_result.get("verification"), dict) else local_result if isinstance(local_result.get("method"), str) and isinstance(local_result.get("verified"), bool) else {"verified": False, "detail": error}),
                     },
                     "error": error,
                     "retryable": capability in RETRYABLE_CAPABILITIES,
@@ -1230,7 +1425,7 @@ class DesktopExecutor:
 
             if specification.get("kind") == "volume_action":
                 self.stop_event.wait(0.3)
-            verification = self._verify(specification, before_volume)
+            verification = self._verify(specification, before_volume, local_result)
             verified = bool(verification.get("verified"))
             error = None if verified else str(
                 verification.get("detail") or "The action ran, but its resulting state was not independently verified."
@@ -1333,8 +1528,15 @@ class DesktopExecutor:
                 LOGGER.info("Stop requested after claiming task %s; leaving the unstarted claim to expire.", task_id)
                 break
 
-            outcome = self.execute_step(step)
-            self.submit_result(task_id, step_id, outcome)
+            self._active_task_id = task_id
+            try:
+                outcome = self.execute_step(step)
+            finally:
+                self._active_task_id = None
+            response = self.submit_result(task_id, step_id, outcome)
+            task_result = response.get("task") if isinstance(response, dict) else None
+            if isinstance(task_result, dict) and task_result.get("state") in {"completed", "failed", "cancelled"}:
+                self._screen_change_baselines.pop(task_id, None)
             processed += 1
             LOGGER.info(
                 "Task step processed: task=%s step=%s capability=%s success=%s verified=%s",

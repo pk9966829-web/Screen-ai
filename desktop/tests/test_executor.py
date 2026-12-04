@@ -537,7 +537,7 @@ def test_screen_observation_receipt_contains_bounded_accessible_ui_only(monkeypa
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-accessible-ui",
         },
     )
@@ -594,7 +594,7 @@ def test_create_text_file_uses_approval_bridge_and_hash_receipt(monkeypatch):
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-created-file-hash",
         },
     )
@@ -649,7 +649,7 @@ def test_file_preview_uses_local_approval_and_returns_bounded_preview(monkeypatc
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-preview-readback",
         },
     )
@@ -700,7 +700,7 @@ def test_file_listing_uses_approval_bridge_and_returns_metadata_only(monkeypatch
     )
     monkeypatch.setattr(
         executor, "_verify",
-        lambda specification, before_volume=None: {
+        lambda specification, before_volume=None, local_result=None: {
             "verified": True, "method": "test-directory-enumeration",
         },
     )

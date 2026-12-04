@@ -10,6 +10,8 @@ from typing import Any
 SAFE_CLICK_TYPES = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "RadioButton"}
 BLOCKED_TYPES = {"Edit", "Document", "Password", "Text", "Pane", "Window", "Custom"}
 MAX_ELEMENTS = 60
+MAX_UNIQUE_SCAN_ELEMENTS = 5000
+MAX_UIA_SCAN_NODES = 10000
 BLOCKED_LABEL_PATTERN = re.compile(
     r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|confirm|"
     r"share|invite|grant|revoke|sign\s*out|log\s*out|shutdown|restart|format|"
@@ -50,7 +52,9 @@ def _control_snapshot(wrapper: Any, hwnd: int) -> dict[str, Any] | None:
         if control_type in BLOCKED_TYPES or control_type not in SAFE_CLICK_TYPES:
             return None
         name = str(info.name or "").strip()
-        if not name or len(name) > 160 or not is_safe_click_label(name):
+        if (not name or len(name) > 160
+                or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in name)
+                or not is_safe_click_label(name)):
             return None
         rectangle = wrapper.rectangle()
         bounds = {
@@ -104,7 +108,7 @@ def _foreground_window() -> tuple[int, str]:
     return hwnd, title
 
 
-def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
+def _window_controls(hwnd: int, max_elements: int = MAX_ELEMENTS) -> list[tuple[Any, dict[str, Any]]]:
     try:
         import ctypes
         from ctypes import wintypes
@@ -123,7 +127,11 @@ def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
     except Exception as exc:
         raise UIAutomationError(f"Windows UI Automation could not inspect this app: {type(exc).__name__}.") from exc
     found: list[tuple[Any, dict[str, Any]]] = []
+    scanned = 0
     for wrapper in descendants:
+        scanned += 1
+        if scanned > MAX_UIA_SCAN_NODES:
+            raise UIAutomationError("The UI tree exceeds the safe scan-node limit; refusing to infer a target.")
         snapshot = _control_snapshot(wrapper, hwnd)
         if not snapshot:
             continue
@@ -135,12 +143,14 @@ def _window_controls(hwnd: int) -> list[tuple[Any, dict[str, Any]]]:
         ):
             continue
         found.append((wrapper, snapshot))
-        if len(found) >= MAX_ELEMENTS:
+        if len(found) >= max_elements:
+            if max_elements > MAX_ELEMENTS:
+                raise UIAutomationError("The UI tree exceeds the safe uniqueness-scan limit; refusing to guess a target.")
             break
     return found
 
 
-def inspect_foreground_elements() -> dict[str, Any]:
+def inspect_foreground_elements(app_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     """List actionable, enabled UIA controls in the approved foreground window."""
     import ctypes
     from ctypes import wintypes
@@ -149,11 +159,21 @@ def inspect_foreground_elements() -> dict[str, Any]:
     user32 = ctypes.windll.user32
     user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
     user32.MessageBoxW.restype = ctypes.c_int
+    metadata_disclosure = ""
+    if isinstance(app_metadata, dict) and app_metadata.get("application_name"):
+        if str(app_metadata.get("window_title") or "") != title:
+            raise UIAutomationError("Foreground application changed before UI inspection consent; inspection cancelled.")
+        metadata_disclosure = (
+            f' The app executable name "{str(app_metadata["application_name"])[:128]}" and window bounds '
+            "are also included in the returned task context."
+        )
     prompt = (
         f'CHERRY AI requests to inspect accessible button/menu/tab controls in "{title}". '
         "Text-entry fields, document contents, and screenshots are excluded. Up to 60 "
         "control labels and positions will be sent to your task service and retained "
-        "in task evidence for up to one hour. Continue?"
+        "in task evidence for up to one hour."
+        + metadata_disclosure
+        + " Continue?"
     )
     flags = 0x00000004 | 0x00000030 | 0x00040000
     if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI UI element inspection", flags) != 6:
@@ -173,6 +193,76 @@ def inspect_foreground_elements() -> dict[str, Any]:
             "method": "windows_uia_enabled_actionable_controls",
             "limitations": "Only accessible, enabled buttons, hyperlinks, menu items, tabs, checkboxes and radio buttons are listed. Canvas and inaccessible controls may be absent. Element IDs expire when the UI or window changes.",
         },
+    }
+
+
+def select_unique_named_control(
+    controls: list[tuple[Any, dict[str, Any]]],
+    target_name: str,
+    control_type: str | None = None,
+) -> tuple[Any, dict[str, Any]]:
+    """Resolve one exact, safe accessible label; never use fuzzy or positional matching."""
+    if not isinstance(target_name, str) or not 1 <= len(target_name.strip()) <= 160:
+        raise UIAutomationError("A visible control label between 1 and 160 characters is required.")
+    if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in target_name):
+        raise UIAutomationError("Control labels cannot contain control characters.")
+    if not is_safe_click_label(target_name):
+        raise UIAutomationError("That control label is blocked as a consequential action.")
+    if control_type is not None and control_type not in SAFE_CLICK_TYPES:
+        raise UIAutomationError("The requested control type is not supported for clicking.")
+    normalized = re.sub(r"\s+", " ", target_name.strip()).casefold()
+    matches = [
+        (wrapper, item) for wrapper, item in controls
+        if is_safe_click_label(str(item.get("name") or ""))
+        and re.sub(r"\s+", " ", str(item.get("name") or "").strip()).casefold() == normalized
+        and (control_type is None or item.get("control_type") == control_type)
+    ]
+    if len(matches) != 1:
+        raise UIAutomationError(
+            "The requested label did not resolve to exactly one safe visible control. "
+            "Inspect the screen or provide a more specific control type."
+        )
+    return matches[0]
+
+
+def click_foreground_element_by_name(
+    target_name: str,
+    control_type: str | None = None,
+) -> dict[str, Any]:
+    """Resolve an exact accessible label, request local consent, re-resolve, then click."""
+    import ctypes
+    from ctypes import wintypes
+
+    hwnd, title = _foreground_window()
+    _, target = select_unique_named_control(_window_controls(hwnd, MAX_UNIQUE_SCAN_ELEMENTS), target_name, control_type)
+    user32 = ctypes.windll.user32
+    user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+    user32.MessageBoxW.restype = ctypes.c_int
+    bounds = target["bounds"]
+    display_name = json.dumps(target["name"], ensure_ascii=True)
+    prompt = (
+        f'CHERRY AI requests to click the exact {target["control_type"]} named {display_name} '
+        f'in "{title}" at [{bounds["left"]}, {bounds["top"]}, {bounds["right"]}, {bounds["bottom"]}]. '
+        "Only an exact, unique accessible-label match is allowed. The target will be re-identified before clicking. Continue?"
+    )
+    flags = 0x00000004 | 0x00000030 | 0x00040000
+    if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI named UI control click", flags) != 6:
+        raise UIAutomationError("Local Windows user declined the named UI control click.")
+    if int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise UIAutomationError("Foreground window changed after approval; click cancelled.")
+    wrapper, fresh = select_unique_named_control(_window_controls(hwnd, MAX_UNIQUE_SCAN_ELEMENTS), target_name, control_type)
+    if fresh != target or int(user32.GetForegroundWindow() or 0) != hwnd:
+        raise UIAutomationError("The selected UI control changed after approval; click cancelled.")
+    try:
+        wrapper.click_input()
+    except Exception as exc:
+        raise UIAutomationError(f"Windows could not deliver the named UI click: {type(exc).__name__}.") from exc
+    return {
+        "success": True,
+        "clicked_element": target,
+        "method": "windows_uia_exact_unique_label_click",
+        "application_outcome_verified": False,
+        "detail": "Windows delivered a click to the exact, unique, freshly re-identified accessible control. The application's resulting state is not verified.",
     }
 
 
