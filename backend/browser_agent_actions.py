@@ -1,8 +1,7 @@
 """Phase 3.4 controlled browser actions: explicit per-action approval, no form submission."""
 from __future__ import annotations
-import os, secrets, time, re
+import os, secrets, time
 from browser_agent_approval import consume as consume_approval_ticket
-from urllib.parse import urlsplit
 from browser_agent_core import BrowserAgentError, validate_public_https_url, _browser, _blocked_route
 
 _SESSIONS = {}
