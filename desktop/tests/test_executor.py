@@ -455,8 +455,9 @@ def test_keyboard_execution_uses_local_approval_bridge_not_command_router(monkey
     assert "not the target application's processing or saving" in outcome["receipt"]["verification"]["detail"]
 
 
-def test_keyboard_native_dispatch_rejects_non_windows_without_sending():
+def test_keyboard_native_dispatch_rejects_non_windows_without_sending(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_keyboard("shortcut", "CTRL+S")
 
@@ -489,10 +490,16 @@ def test_mouse_capabilities_are_bounded_and_require_explicit_targets():
                 "capability": "device.mouse.scroll",
                 "arguments": {"x": 2, "y": 2, "delta": delta},
             })
+    with pytest.raises(UnsupportedCapability):
+        executor._build_command({
+            "capability": "device.mouse.scroll",
+            "arguments": {"x": 2, "y": 2, "delta": 120, "repeat": 2},
+        })
 
 
-def test_mouse_dispatch_rejects_non_windows_without_sending():
+def test_mouse_dispatch_rejects_non_windows_without_sending(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_mouse("click", 10, 10, "left")
 
@@ -512,8 +519,9 @@ def test_screen_observation_is_advertised_and_has_no_arguments():
         })
 
 
-def test_screen_observation_dispatch_requires_windows():
+def test_screen_observation_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_screen_observation()
 
@@ -568,8 +576,9 @@ def test_create_text_file_requires_known_root_relative_txt_or_markdown():
             executor._build_command({"capability": "device.files.create_text", "arguments": arguments})
 
 
-def test_create_text_file_dispatch_requires_windows():
+def test_create_text_file_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_file_create("documents", "notes.md", "hello")
 
@@ -622,8 +631,9 @@ def test_file_preview_requires_supported_relative_text_file():
             executor._build_command({"capability": "device.files.preview", "arguments": arguments})
 
 
-def test_file_preview_dispatch_requires_windows():
+def test_file_preview_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_file_preview("documents", "notes.txt")
 
@@ -669,8 +679,9 @@ def test_file_listing_requires_a_known_root_and_relative_path():
             executor._build_command({"capability": "device.files.list", "arguments": arguments})
 
 
-def test_file_listing_dispatch_requires_windows():
+def test_file_listing_dispatch_requires_windows(monkeypatch):
     executor, _, _ = make_executor()
+    monkeypatch.setattr("desktop.executor._is_windows_platform", lambda: False)
     with pytest.raises(UnsupportedCapability, match="only on Windows"):
         executor._dispatch_approved_file_list("documents", ".")
 

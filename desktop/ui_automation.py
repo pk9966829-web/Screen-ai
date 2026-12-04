@@ -11,7 +11,7 @@ SAFE_CLICK_TYPES = {"Button", "Hyperlink", "MenuItem", "TabItem", "CheckBox", "R
 BLOCKED_TYPES = {"Edit", "Document", "Password", "Text", "Pane", "Window", "Custom"}
 MAX_ELEMENTS = 60
 BLOCKED_LABEL_PATTERN = re.compile(
-    r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|"
+    r"\b(delete|remove|purchase|buy|pay|payment|checkout|place\s+order|submit|send|transfer|publish|post|confirm|"
     r"share|invite|grant|revoke|sign\s*out|log\s*out|shutdown|restart|format|"
     r"reset|install|uninstall|close\s+account|cancel\s+subscription)\b",
     re.IGNORECASE,
