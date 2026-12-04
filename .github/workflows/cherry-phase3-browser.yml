@@ -28,8 +28,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install browser foundation test dependencies
-        run: python -m pip install fastapi pydantic pytest playwright openai
+          cache-dependency-path: backend/requirements-test-lock.txt
+      - name: Install locked backend test dependencies and browser runtime
+        run: |
+          python -m pip install -r backend/requirements-test-lock.txt
+          python -m pip install playwright==1.65.3
       - name: Run browser, AgentRuntime, chat, and voice integration tests
         env:
           PYTHONPATH: backend
