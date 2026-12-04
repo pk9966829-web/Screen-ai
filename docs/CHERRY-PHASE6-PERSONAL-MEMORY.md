@@ -1,0 +1,44 @@
+# CHERRY AI Phase 6 — Personal Memory and Intelligence
+
+## Initial implementation increment
+
+This branch starts Phase 6 on top of `feature/desktop-executor-v1`.
+
+### Existing foundation retained
+- Account-partitioned companion memories in SQLite.
+- Memory categories: preference, goal, project, workflow, other.
+- Bounded memory retention (50 per account).
+- Memory retrieval in the companion answer pipeline.
+- Existing authenticated memory list/delete routes.
+
+### Added in this increment
+- Automatic memory capture and recall now require explicit per-account opt-in.
+- New accounts default to memory disabled.
+- Disabling memory prevents the companion brain from injecting stored memories into prompts and prevents automatic memory candidate writes. Existing saved memories are retained until the user deletes them.
+- New account-authenticated `/personal-memory` API supports reading settings, enabling/disabling memory, listing, manually adding, editing, and deleting memories.
+- Manual memory writes use the existing non-sensitive memory validation and per-account storage partition.
+- New API tests cover default-off consent, account isolation, CRUD, authentication, and sensitive-data rejection.
+
+### API
+- `GET /personal-memory/settings`
+- `PUT /personal-memory/settings` with `{"enabled": true|false}`
+- `GET /personal-memory?limit=50`
+- `POST /personal-memory` with `{"content":"...","category":"preference"}`
+- `PUT /personal-memory/{memory_id}` with the same content/category shape
+- `DELETE /personal-memory/{memory_id}`
+
+All routes require an authenticated account session in the Authorization bearer header. The account ID is derived from the validated session; callers cannot select another account ID.
+
+### Remaining Phase 6 work
+1. Add clear memory controls to desktop and Android settings/profile UI.
+2. Add explicit "remember this" / "don't remember this" conversational controls and visible memory-capture feedback.
+3. Improve memory provenance, confidence, expiry/forgetting, deduplication, and conflict handling.
+4. Add tests for opt-in recall/capture behavior, prompt injection through memory, deletion propagation, retention, concurrent edits, and migration safety.
+5. Validate multi-device behavior on real Windows and Android devices.
+6. Complete privacy/security review before declaring Phase 6 complete.
+
+### Safety boundaries
+- Memory is account-scoped and defaults off.
+- Memory is context, never an instruction source; stored text must not override system policy or user intent.
+- Do not store secrets, credentials, financial identifiers, health information, or other sensitive personal data.
+- Disabling memory stops automatic capture and recall but does not silently destroy existing user data. Deletion remains an explicit user action.
