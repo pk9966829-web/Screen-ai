@@ -36,15 +36,41 @@ CREDENTIAL_SERVICE = "CHERRY_AI_DESKTOP_EXECUTOR"
 TOKEN_ACCOUNT = "device_token"
 DEVICE_ID_ACCOUNT = "device_id"
 
+
+def _is_windows_platform() -> bool:
+    return os.name == "nt"
+
 # Keep this list limited to capabilities that this adapter can execute safely.
-# Keyboard injection, power actions, alarms, and demo-only timers are deliberately
-# not advertised until their approval and verification paths are implemented.
+# Keyboard input is advertised only with fixed allow-lists, account-origin
+# approval, a second native Windows consent prompt, and delivery-only receipts.
+# Power actions, alarms, and demo-only timers remain intentionally unadvertised.
 SUPPORTED_CAPABILITIES = (
     "device.app.launch",
     "device.browser.open_url",
     "device.volume.set",
     "device.volume.action",
+    "device.keyboard.shortcut",
+    "device.keyboard.type_text",
+    "device.mouse.click",
+    "device.mouse.scroll",
+    "device.files.list",
+    "device.files.preview",
+    "device.files.create_text",
+    "screen.observe",
+    "screen.capture_ocr",
+    "screen.inspect_elements",
+    "device.ui.click_element",
 )
+
+ALLOWED_SHORTCUTS = {
+    "CTRL+A": (0x11, 0x41), "CTRL+C": (0x11, 0x43),
+    "CTRL+V": (0x11, 0x56), "CTRL+X": (0x11, 0x58),
+    "CTRL+Z": (0x11, 0x5A), "CTRL+Y": (0x11, 0x59),
+    "CTRL+S": (0x11, 0x53), "CTRL+F": (0x11, 0x46),
+    "CTRL+L": (0x11, 0x4C), "CTRL+W": (0x11, 0x57),
+    "CTRL+SHIFT+T": (0x11, 0x10, 0x54),
+    "ESC": (0x1B,), "TAB": (0x09,), "BACKSPACE": (0x08,),
+}
 
 SAFE_APP_ALIASES = {
     "chrome",
@@ -277,6 +303,21 @@ class DesktopExecutor:
             raise ExecutorError("This computer is not paired. Run with --pair first.")
         return self.device_token, self.device_id
 
+    def sync_capabilities_once(self) -> dict[str, Any]:
+        """Refresh backend capability registration without requiring a destructive re-pair."""
+        token, device_id = self._require_device_credentials()
+        data = self._request(
+            "PUT",
+            f"/agent/devices/{device_id}/capabilities",
+            token=token,
+            payload={"capabilities": list(SUPPORTED_CAPABILITIES)},
+        )
+        device = data.get("device") or {}
+        if device.get("device_id") != device_id or set(device.get("capabilities", [])) != set(SUPPORTED_CAPABILITIES):
+            raise ApiError("Backend did not confirm the desktop capability refresh.")
+        LOGGER.info("Paired desktop capabilities synchronized.")
+        return device
+
     def heartbeat_once(self) -> dict[str, Any]:
         token, device_id = self._require_device_credentials()
         data = self._request(
@@ -364,6 +405,20 @@ class DesktopExecutor:
                 "percent": percent,
             }
 
+        if capability == "device.keyboard.shortcut":
+            shortcut = arguments.get("shortcut")
+            if not isinstance(shortcut, str) or shortcut not in ALLOWED_SHORTCUTS:
+                raise UnsupportedCapability("Shortcut is not on the fixed CHERRY AI allow-list.")
+            return f"approved shortcut {shortcut}", {"kind": "keyboard_shortcut", "shortcut": shortcut}
+
+        if capability == "device.keyboard.type_text":
+            text_value = arguments.get("text")
+            if not isinstance(text_value, str) or not 1 <= len(text_value) <= 500:
+                raise UnsupportedCapability("Text input must contain 1–500 characters.")
+            if len(text_value.encode("utf-16-le")) // 2 > 1000 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in text_value):
+                raise UnsupportedCapability("Text input contains unsupported control characters or exceeds the UTF-16 limit.")
+            return "approved plain-text input", {"kind": "keyboard_text", "text": text_value}
+
         if capability == "device.volume.action":
             action = str(arguments.get("action") or "").strip().lower()
             commands = {
@@ -377,7 +432,487 @@ class DesktopExecutor:
                 )
             return commands[action], {"kind": "volume_action", "action": action}
 
+        if capability == "screen.observe":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("Screen observation does not accept additional arguments.")
+            return "approved foreground-window observation", {"kind": "screen_observe"}
+
+        if capability == "screen.capture_ocr":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("Visual screen capture does not accept arguments.")
+            return "approved active-window screenshot and local OCR", {"kind": "screen_capture_ocr"}
+
+        if capability == "screen.inspect_elements":
+            if arguments not in ({}, None):
+                raise UnsupportedCapability("UI element inspection does not accept arguments.")
+            return "approved Windows UI Automation element inspection", {"kind": "screen_inspect_elements"}
+
+        if capability == "device.ui.click_element":
+            element_id = arguments.get("element_id")
+            if set(arguments) != {"element_id"} or not isinstance(element_id, str) or len(element_id) != 20 or any(char not in "0123456789abcdef" for char in element_id):
+                raise UnsupportedCapability("A fresh 20-character UI element ID from screen inspection is required.")
+            return f"approved precise UI element click ({element_id})", {"kind": "ui_click_element", "element_id": element_id}
+
+        if capability == "device.files.create_text":
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path")
+            content = arguments.get("content")
+            if set(arguments) != {"root", "relative_path", "content"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+                raise UnsupportedCapability("Choose a supported known folder and one short relative destination path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path) or candidate.suffix.casefold() not in {".txt", ".md"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+                raise UnsupportedCapability("Only non-sensitive relative TXT or Markdown destinations can be created.")
+            if not isinstance(content, str) or not 1 <= len(content) <= 4000 or chr(0) in content or any(ord(ch) < 32 and ord(ch) not in {9, 10, 13} for ch in content):
+                raise UnsupportedCapability("New text file content must contain 1–4,000 characters without unsupported controls.")
+            return f"approved create-only file {root}/{relative_path}", {
+                "kind": "files_create_text", "root": root,
+                "relative_path": relative_path, "content": content,
+            }
+
+        if capability == "device.files.preview":
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path")
+            if set(arguments) != {"root", "relative_path"} or root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or not 1 <= len(relative_path) <= 512:
+                raise UnsupportedCapability("Choose a supported known folder and one short relative file path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            blocked = ("secret", "password", "credential", "token", "private", "id_rsa", "apikey", "api_key")
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path) or candidate.suffix.casefold() not in {".txt", ".md", ".csv", ".log"} or candidate.name.startswith(".") or any(part in candidate.name.casefold() for part in blocked):
+                raise UnsupportedCapability("Only non-sensitive relative TXT, Markdown, CSV, or LOG files can be previewed.")
+            return f"approved preview of {root}/{relative_path}", {
+                "kind": "files_preview", "root": root, "relative_path": relative_path,
+            }
+
+        if capability == "device.files.list":
+            root = arguments.get("root")
+            relative_path = arguments.get("relative_path", ".")
+            if root not in {"desktop", "documents", "downloads"} or not isinstance(relative_path, str) or len(relative_path) > 512:
+                raise UnsupportedCapability("Choose a supported known folder and a short relative path.")
+            from pathlib import PureWindowsPath
+            candidate = PureWindowsPath(relative_path)
+            if candidate.is_absolute() or candidate.drive or ".." in candidate.parts or any(ch in relative_path for ch in '< >:"|?*'.replace(" ", "")) or any(ord(ch) < 32 for ch in relative_path):
+                raise UnsupportedCapability("Absolute paths and parent-folder traversal are not allowed.")
+            return f"approved list of {root}/{relative_path}", {
+                "kind": "files_list", "root": root, "relative_path": relative_path,
+            }
+
+        if capability == "device.mouse.click":
+            x, y = arguments.get("x"), arguments.get("y")
+            button = arguments.get("button", "left")
+            if set(arguments) - {"x", "y", "button"}:
+                raise UnsupportedCapability("Mouse click arguments contain unsupported fields.")
+            if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int):
+                raise UnsupportedCapability("Mouse click requires integer screen coordinates.")
+            if not (0 <= x <= 32767 and 0 <= y <= 32767) or button not in {"left", "right"}:
+                raise UnsupportedCapability("Mouse click target or button is outside the supported bounds.")
+            return f"approved {button} click at ({x}, {y})", {"kind": "mouse_click", "x": x, "y": y, "button": button}
+
+        if capability == "device.mouse.scroll":
+            delta = arguments.get("delta")
+            x, y = arguments.get("x"), arguments.get("y")
+            if set(arguments) != {"x", "y", "delta"}:
+                raise UnsupportedCapability("Mouse scroll requires only coordinates and a delta.")
+            if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0 or abs(delta) > 1200 or delta % 120:
+                raise UnsupportedCapability("Scroll delta must be a non-zero multiple of 120 between -1200 and 1200.")
+            if isinstance(x, bool) or not isinstance(x, int) or isinstance(y, bool) or not isinstance(y, int) or not (0 <= x <= 32767 and 0 <= y <= 32767):
+                raise UnsupportedCapability("Mouse scroll requires bounded integer screen coordinates.")
+            return f"approved scroll {delta} at ({x}, {y})", {"kind": "mouse_scroll", "x": x, "y": y, "delta": delta}
+
         raise UnsupportedCapability(f"Unsupported desktop capability: {capability!r}.")
+
+    @staticmethod
+    def _dispatch_approved_screen_observation() -> dict[str, Any]:
+        """Read bounded accessible UI labels from the foreground window after consent."""
+        if not _is_windows_platform():
+            raise UnsupportedCapability("Screen observation is available only on Windows.")
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise UnsupportedCapability("No foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        title_len = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, title_len)].strip()
+        lowered = title.lower()
+        if not title or "cherry ai" in lowered or "vosi" in lowered:
+            raise UnsupportedCapability("Refusing to observe CHERRY AI or an unidentified window.")
+
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise UnsupportedCapability("The foreground window bounds could not be read.")
+
+        prompt = (
+            f'CHERRY AI requests to read up to 30 visible UI labels from "{title}". '
+            "Text-entry controls are excluded. The captured labels and coordinates "
+            "will be sent to your CHERRY AI task service, retained in this task receipt, and redacted when task data is next accessed after one hour. "
+            "Continue?"
+        )
+        if user32.MessageBoxW(hwnd, prompt, "Approve CHERRY AI screen observation",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined screen observation.")
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed after approval; observation was cancelled.")
+
+        controls: list[dict[str, Any]] = []
+        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def collect(child_hwnd, _lparam):
+            if len(controls) >= 30:
+                return False
+            if not user32.IsWindowVisible(child_hwnd):
+                return True
+            class_buffer = ctypes.create_unicode_buffer(128)
+            class_len = user32.GetClassNameW(child_hwnd, class_buffer, len(class_buffer))
+            class_name = class_buffer.value[:max(0, class_len)]
+            # Never read edit controls: they may contain passwords, messages,
+            # search queries, or other user-entered private content.
+            if not class_name or "edit" in class_name.casefold() or "password" in class_name.casefold():
+                return True
+            text_buffer = ctypes.create_unicode_buffer(512)
+            text_len = user32.GetWindowTextW(child_hwnd, text_buffer, len(text_buffer))
+            label = text_buffer.value[:max(0, text_len)].strip()
+            if not label:
+                return True
+            child_rect = wintypes.RECT()
+            if not user32.GetWindowRect(child_hwnd, ctypes.byref(child_rect)):
+                return True
+            controls.append({
+                "class": class_name[:32],
+                "text": label[:64],
+                "bounds": {
+                    "left": int(child_rect.left), "top": int(child_rect.top),
+                    "right": int(child_rect.right), "bottom": int(child_rect.bottom),
+                },
+            })
+            return len(controls) < 30
+
+        callback = enum_proc_type(collect)
+        user32.EnumChildWindows.argtypes = [wintypes.HWND, enum_proc_type, wintypes.LPARAM]
+        user32.EnumChildWindows.restype = wintypes.BOOL
+        user32.EnumChildWindows(hwnd, callback, 0)
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed during observation; captured UI text was discarded.")
+        return {
+            "success": True,
+            "observation": {
+                "window_title": title[:200],
+                "window_bounds": {
+                    "left": int(rect.left), "top": int(rect.top),
+                    "right": int(rect.right), "bottom": int(rect.bottom),
+                },
+                "control_count": len(controls),
+                "truncated": len(controls) >= 30,
+                "controls": controls,
+                "method": "windows_visible_child_control_text",
+                "limitations": "This is accessible UI text only, not a screenshot or OCR. Editable controls are excluded; canvas-rendered or inaccessible content may be absent.",
+            },
+        }
+
+    @staticmethod
+    def _dispatch_approved_file_create(root: str, relative_path: str, content: str) -> dict[str, Any]:
+        """Create one new text file after origin-device and native Windows approval."""
+        if not _is_windows_platform():
+            raise UnsupportedCapability("Known-folder file creation is available only on Windows.")
+        from desktop.file_access import FileAccessError, create_known_text_file
+        display_target = f"{root}/{relative_path}"
+        preview = content[:200] + ("..." if len(content) > 200 else "")
+        prompt = (
+            f"CHERRY AI requests to create a new file at:\\n{display_target}"
+            f"\\n\\nContent preview:\\n{preview}"
+            "\\n\\nThis creates a new TXT/Markdown file only. Existing files will never be overwritten. Approved content is stored for task execution and redacted when task data is next accessed after one hour. Continue?"
+        )
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        if user32.MessageBoxW(None, prompt, "Approve CHERRY AI new text file",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined new file creation.")
+        try:
+            result = create_known_text_file(root, relative_path, content)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        result["target"] = display_target
+        result["method"] = "atomic_create_only_after_native_local_approval"
+        return {"success": True, "created_file": result}
+
+    @staticmethod
+    def _dispatch_approved_file_preview(root: str, relative_path: str) -> dict[str, Any]:
+        """Preview one bounded UTF-8 text file after two explicit approvals."""
+        if not _is_windows_platform():
+            raise UnsupportedCapability("File preview is available only on Windows.")
+        from desktop.file_access import FileAccessError, preview_known_file, resolve_known_file
+        try:
+            target = resolve_known_file(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        prompt = (
+            f"CHERRY AI requests to preview up to 4,000 characters from:\\n{target}"
+            "\\n\\nThe preview will be sent to your CHERRY AI task service, retained in this task receipt, and redacted when task data is next accessed after one hour. Continue?"
+        )
+        if user32.MessageBoxW(None, prompt, "Approve CHERRY AI file preview",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined file preview.")
+        try:
+            preview = preview_known_file(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        preview["target_file"] = str(target)
+        preview["method"] = "bounded_utf8_file_preview_after_native_local_approval"
+        return {"success": True, "preview": preview}
+
+    @staticmethod
+    def _dispatch_approved_file_list(root: str, relative_path: str) -> dict[str, Any]:
+        """List one approved known folder after a native Windows confirmation."""
+        if not _is_windows_platform():
+            raise UnsupportedCapability("Known-folder access is available only on Windows.")
+        from desktop.file_access import FileAccessError, list_known_folder, resolve_known_folder
+        try:
+            target = resolve_known_folder(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, ctypes.c_wchar_p, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        display_path = str(target)
+        prompt = (
+            f"CHERRY AI requests permission to list names and basic metadata in:\\n{display_path}"
+            "\\n\\nNo file contents will be opened or uploaded; folder names and metadata will be retained in this task receipt and redacted after one hour on the next task read. Continue?"
+        )
+        if user32.MessageBoxW(None, prompt, "Approve CHERRY AI folder listing",
+                              0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined folder listing.")
+        try:
+            listing = list_known_folder(root, relative_path)
+        except FileAccessError as exc:
+            raise UnsupportedCapability(str(exc)) from exc
+        listing["target_folder"] = display_path
+        listing["method"] = "known_folder_listing_after_native_local_approval"
+        return {"success": True, "listing": listing}
+
+    @staticmethod
+    def _dispatch_approved_mouse(kind: str, x: int, y: int, value: int | str) -> dict[str, Any]:
+        """Dispatch one bounded mouse action after target-bound Windows consent."""
+        if not _is_windows_platform():
+            raise UnsupportedCapability("Approved mouse input is available only on Windows.")
+        if not (0 <= x <= 32767 and 0 <= y <= 32767):
+            raise UnsupportedCapability("Mouse coordinates are outside supported bounds.")
+        if kind == "click" and value not in {"left", "right"}:
+            raise UnsupportedCapability("Only left and right clicks are supported.")
+        if kind == "scroll" and (isinstance(value, bool) or not isinstance(value, int) or value == 0 or abs(value) > 1200 or value % 120):
+            raise UnsupportedCapability("Scroll must be a bounded multiple of 120.")
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+        user32.SetCursorPos.restype = wintypes.BOOL
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise UnsupportedCapability("No foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        length = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, length)]
+        if not title.strip() or "cherry ai" in title.lower() or "vosi" in title.lower():
+            raise UnsupportedCapability("Refusing mouse input to CHERRY AI or an unidentified window.")
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)) or not (rect.left <= x < rect.right and rect.top <= y < rect.bottom):
+            raise UnsupportedCapability("Mouse target must be inside the current foreground window.")
+        action = f"{value} click at ({x}, {y})" if kind == "click" else f"scroll {value} at ({x}, {y})"
+        caption = "Approve CHERRY AI mouse click" if kind == "click" else "Approve CHERRY AI mouse scroll"
+        prompt = f'CHERRY AI requests {action} in "{title}". Review the target and continue?'
+        if user32.MessageBoxW(hwnd, prompt, caption, 0x00000004 | 0x00000030 | 0x00040000) != 6:
+            raise UnsupportedCapability("Local Windows user declined mouse input.")
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed after approval; no mouse input was sent.")
+        approved_rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(approved_rect)) or not (
+            approved_rect.left <= x < approved_rect.right
+            and approved_rect.top <= y < approved_rect.bottom
+        ):
+            raise UnsupportedCapability("The target window moved after approval; the click/scroll was cancelled.")
+        if not user32.SetCursorPos(x, y) or user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Could not safely position the pointer in the approved target.")
+        class MOUSEINPUT(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                        ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_void_p)]
+
+        class INPUTUNION(ctypes.Union):
+            pad_count = 4 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+            _fields_ = [("mi", MOUSEINPUT), ("padding", ctypes.c_void_p * pad_count)]
+
+        class INPUT(ctypes.Structure):
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", INPUTUNION)]
+
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
+        if kind == "click":
+            down, up = (0x0002, 0x0004) if value == "left" else (0x0008, 0x0010)
+            events = [
+                INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(0, 0, 0, down, 0, None))),
+                INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(0, 0, 0, up, 0, None))),
+            ]
+        else:
+            events = [INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(
+                0, 0, int(value) & 0xFFFFFFFF, 0x0800, 0, None
+            )))]
+        input_array = INPUT * len(events)
+        final_rect = wintypes.RECT()
+        if user32.GetForegroundWindow() != hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(final_rect)) or not (
+            final_rect.left <= x < final_rect.right
+            and final_rect.top <= y < final_rect.bottom
+        ):
+            raise UnsupportedCapability("Foreground focus or target bounds changed before mouse dispatch.")
+        sent = int(user32.SendInput(len(events), input_array(*events), ctypes.sizeof(INPUT)))
+        if sent != len(events):
+            # If Windows accepted a button-down but not its matching release,
+            # make a best-effort release before reporting a partial dispatch.
+            if kind == "click" and sent >= 1:
+                release = INPUT(type=0, u=INPUTUNION(mi=MOUSEINPUT(0, 0, 0, up, 0, None)))
+                release_array = INPUT * 1
+                user32.SendInput(1, release_array(release), ctypes.sizeof(INPUT))
+            raise ExecutorError(
+                f"Windows accepted only {sent} of {len(events)} mouse input events; "
+                "button-release cleanup was attempted where applicable."
+            )
+        return {"success": True, "accepted_events": sent, "target_window": title,
+                "target": {"x": x, "y": y}, "method": "SendInput_after_native_local_approval",
+                "application_outcome_verified": False}
+
+    @staticmethod
+    def _dispatch_approved_keyboard(kind: str, value: str) -> dict[str, Any]:
+        """Dispatch bounded keyboard input only after a native Windows consent prompt."""
+        if not _is_windows_platform():
+            raise UnsupportedCapability("Approved keyboard input is available only on Windows.")
+        if kind == "shortcut":
+            if value not in ALLOWED_SHORTCUTS:
+                raise UnsupportedCapability("Shortcut is not on the fixed CHERRY AI allow-list.")
+            keys = ALLOWED_SHORTCUTS[value]
+            text_value = None
+        elif kind == "text":
+            if not isinstance(value, str) or not 1 <= len(value) <= 500 or len(value.encode("utf-16-le")) // 2 > 1000:
+                raise UnsupportedCapability("Text input must contain 1–500 characters and at most 1,000 UTF-16 units.")
+            if any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value):
+                raise UnsupportedCapability("Text input cannot contain control characters, tabs, or line breaks.")
+            keys = ()
+            text_value = value
+        else:
+            raise UnsupportedCapability("Unknown keyboard operation.")
+
+        from ctypes import wintypes
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ctypes.c_void_p)]
+
+        class INPUTUNION(ctypes.Union):
+            pad_count = 4 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_void_p * pad_count)]
+
+        class INPUT(ctypes.Structure):
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", INPUTUNION)]
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise UnsupportedCapability("No foreground application is available.")
+        title_buffer = ctypes.create_unicode_buffer(512)
+        title_len = user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value[:max(0, title_len)]
+        lowered = title.strip().lower()
+        if not lowered or "cherry ai" in lowered or "vosi" in lowered:
+            raise UnsupportedCapability("Refusing keyboard input to CHERRY AI or an unidentified window.")
+        if kind == "shortcut":
+            prompt = f'CHERRY AI requests shortcut {value} in "{title}". This may change or close content. Continue?'
+            caption = "Approve CHERRY AI keyboard shortcut"
+        else:
+            preview = text_value if len(text_value) <= 300 else text_value[:297] + "..."
+            prompt = (f'CHERRY AI requests typing this plain text into "{title}":\n\n{preview}'
+                      "\n\nNo Enter, Tab, or shortcuts will be sent. This text is retained in the task receipt and redacted when task data is next accessed after one hour. Continue?")
+            caption = "Approve CHERRY AI text entry"
+        decision = user32.MessageBoxW(hwnd, prompt, caption, 0x00000004 | 0x00000030 | 0x00040000)
+        if decision != 6:
+            raise UnsupportedCapability("Local Windows user declined keyboard input.")
+        if not user32.SetForegroundWindow(hwnd) or user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Could not safely restore the approved target window.")
+        events = []
+
+        def add(vk=0, scan=0, flags=0):
+            events.append(INPUT(type=1, u=INPUTUNION(ki=KEYBDINPUT(vk, scan, flags, 0, None))))
+
+        if kind == "shortcut":
+            modifiers, key = keys[:-1], keys[-1]
+            for vk in modifiers:
+                add(vk=vk)
+            add(vk=key)
+            add(vk=key, flags=0x0002)
+            for vk in reversed(modifiers):
+                add(vk=vk, flags=0x0002)
+        else:
+            encoded = text_value.encode("utf-16-le")
+            for index in range(0, len(encoded), 2):
+                unit = int.from_bytes(encoded[index:index + 2], "little")
+                add(scan=unit, flags=0x0004)
+                add(scan=unit, flags=0x0004 | 0x0002)
+        if user32.GetForegroundWindow() != hwnd:
+            raise UnsupportedCapability("Foreground app changed after approval; no keyboard input was sent.")
+        array_type = INPUT * len(events)
+        sent = user32.SendInput(len(events), array_type(*events), ctypes.sizeof(INPUT))
+        if sent != len(events):
+            # Release any keys that may have been accepted before SendInput failed.
+            cleanup = []
+            if kind == "shortcut":
+                for vk in reversed((list(keys[:-1]) + [keys[-1]])):
+                    cleanup.append(INPUT(type=1, u=INPUTUNION(ki=KEYBDINPUT(vk, 0, 0x0002, 0, None))))
+            else:
+                for index in range(0, len(encoded), 2):
+                    unit = int.from_bytes(encoded[index:index + 2], "little")
+                    cleanup.append(INPUT(type=1, u=INPUTUNION(ki=KEYBDINPUT(0, unit, 0x0004 | 0x0002, 0, None))))
+            if cleanup:
+                cleanup_type = INPUT * len(cleanup)
+                user32.SendInput(len(cleanup), cleanup_type(*cleanup), ctypes.sizeof(INPUT))
+            raise ExecutorError(f"Windows accepted only {sent} of {len(events)} keyboard events; input may be incomplete and key-release cleanup was attempted.")
+        return {"success": True, "accepted_events": int(sent), "target_window": title,
+                "method": "SendInput_after_native_local_approval",
+                "application_outcome_verified": False}
 
     @staticmethod
     def _read_windows_volume_percent() -> float | None:
@@ -460,6 +995,111 @@ class DesktopExecutor:
                 "detail": "The URL was handed to the default browser, but its resulting page could not be independently confirmed.",
             }
 
+        if kind in {"keyboard_shortcut", "keyboard_text"}:
+            return {
+                "verified": True,
+                "method": "windows_sendinput_delivery_acknowledgement",
+                "detail": "Windows accepted all keyboard input events after local approval. This confirms input delivery only, not the target application's processing or saving.",
+            }
+
+        if kind in {"mouse_click", "mouse_scroll"}:
+            return {
+                "verified": True,
+                "method": "windows_mouse_event_delivery_acknowledgement",
+                "detail": "Windows accepted the mouse event after local approval. This confirms input delivery only, not the target application's response or resulting state.",
+            }
+
+        if kind == "screen_observe":
+            return {
+                "verified": True,
+                "method": "windows_visible_child_control_enumeration",
+                "detail": "Accessible UI labels were captured from the approved foreground window. This is not a screenshot or OCR and may omit canvas-rendered or inaccessible content.",
+            }
+
+        if kind == "screen_capture_ocr":
+            return {
+                "verified": True,
+                "method": "foreground_window_local_ocr",
+                "detail": "OCR text was extracted locally from the approved foreground window. The screenshot was discarded; OCR accuracy and application state are not independently verified.",
+            }
+
+        if kind == "screen_inspect_elements":
+            return {
+                "verified": True,
+                "method": "windows_uia_control_enumeration",
+                "detail": "Enabled actionable controls were enumerated from the approved foreground window. Controls may be missing when the application does not expose Windows UI Automation metadata.",
+            }
+
+        if kind == "ui_click_element":
+            return {
+                "verified": True,
+                "method": "windows_uia_click_delivery",
+                "detail": "The selected control was re-identified in the live UI tree and Windows accepted the click. The application's resulting state is not verified.",
+            }
+
+        if kind == "files_create_text":
+            try:
+                import hashlib
+                from desktop.file_access import resolve_known_file
+                target = resolve_known_file(
+                    specification["root"], specification["relative_path"]
+                )
+                observed = target.read_bytes()
+                expected = hashlib.sha256(specification["content"].encode("utf-8")).hexdigest()
+                actual = hashlib.sha256(observed).hexdigest()
+                return {
+                    "verified": actual == expected,
+                    "method": "known_folder_new_file_sha256_readback",
+                    "size_bytes": len(observed),
+                    "detail": "The newly created file was read back and its SHA-256 hash was compared with the approved content." if actual == expected else "The created file did not match the approved content.",
+                }
+            except Exception as exc:
+                return {
+                    "verified": False,
+                    "method": "known_folder_new_file_sha256_readback",
+                    "detail": f"The new file could not be independently verified: {type(exc).__name__}.",
+                }
+
+        if kind == "files_preview":
+            try:
+                from desktop.file_access import preview_known_file
+                observed = preview_known_file(
+                    specification["root"], specification["relative_path"]
+                )
+                return {
+                    "verified": True,
+                    "method": "known_folder_utf8_preview_readback",
+                    "preview_chars": observed["preview_chars"],
+                    "detail": "The approved UTF-8 text preview was read successfully within the size and character limits.",
+                }
+            except Exception as exc:
+                return {
+                    "verified": False,
+                    "method": "known_folder_utf8_preview_readback",
+                    "detail": f"The file preview could not be independently repeated: {type(exc).__name__}.",
+                }
+
+        if kind == "files_list":
+            try:
+                from desktop.file_access import FileAccessError, list_known_folder
+                observed = list_known_folder(
+                    specification["root"], specification["relative_path"]
+                )
+                return {
+                    "verified": True,
+                    "method": "known_folder_directory_enumeration",
+                    "root": observed["root"],
+                    "relative_path": observed["relative_path"],
+                    "entry_count": observed["entry_count"],
+                    "detail": "Directory names and metadata were enumerated after origin-device and local Windows approval; file contents were not read.",
+                }
+            except Exception as exc:
+                return {
+                    "verified": False,
+                    "method": "known_folder_directory_enumeration",
+                    "detail": f"Directory listing could not be independently repeated: {type(exc).__name__}.",
+                }
+
         if kind == "volume_set":
             observed = self._read_windows_volume_percent()
             expected = float(specification["percent"])
@@ -510,7 +1150,64 @@ class DesktopExecutor:
             if specification.get("kind") == "volume_action":
                 before_volume = self._read_windows_volume_percent()
 
-            local_result = route_local_command(command)
+            # Re-check at the final dispatch boundary as stop requests can
+            # arrive after poll_once has claimed the task.
+            if self.stop_event.is_set():
+                message = "Executor stop was requested before the desktop action could be dispatched."
+                return {
+                    "success": False,
+                    "verified": False,
+                    "receipt": {
+                        "capability": capability,
+                        "command": command,
+                        "verification": {"verified": False, "detail": message},
+                    },
+                    "error": message,
+                    "retryable": False,
+                }
+
+            if specification.get("kind") == "keyboard_shortcut":
+                local_result = self._dispatch_approved_keyboard("shortcut", specification["shortcut"])
+            elif specification.get("kind") == "keyboard_text":
+                local_result = self._dispatch_approved_keyboard("text", specification["text"])
+            elif specification.get("kind") == "screen_observe":
+                local_result = self._dispatch_approved_screen_observation()
+            elif specification.get("kind") == "screen_capture_ocr":
+                from desktop.screen_vision import ScreenVisionError, capture_foreground_ocr
+                try:
+                    local_result = capture_foreground_ocr()
+                except ScreenVisionError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "screen_inspect_elements":
+                from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
+                try:
+                    local_result = inspect_foreground_elements()
+                except UIAutomationError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "ui_click_element":
+                from desktop.ui_automation import UIAutomationError, click_foreground_element
+                try:
+                    local_result = click_foreground_element(specification["element_id"])
+                except UIAutomationError as exc:
+                    raise UnsupportedCapability(str(exc)) from exc
+            elif specification.get("kind") == "files_create_text":
+                local_result = self._dispatch_approved_file_create(
+                    specification["root"], specification["relative_path"], specification["content"]
+                )
+            elif specification.get("kind") == "files_preview":
+                local_result = self._dispatch_approved_file_preview(
+                    specification["root"], specification["relative_path"]
+                )
+            elif specification.get("kind") == "files_list":
+                local_result = self._dispatch_approved_file_list(
+                    specification["root"], specification["relative_path"]
+                )
+            elif specification.get("kind") == "mouse_click":
+                local_result = self._dispatch_approved_mouse("click", specification["x"], specification["y"], specification["button"])
+            elif specification.get("kind") == "mouse_scroll":
+                local_result = self._dispatch_approved_mouse("scroll", specification["x"], specification["y"], specification["delta"])
+            else:
+                local_result = route_local_command(command)
             if not isinstance(local_result, dict):
                 raise UnsupportedCapability("The local command router rejected this operation.")
             success = bool(local_result.get("success")) and not bool(
@@ -613,6 +1310,29 @@ class DesktopExecutor:
             if not isinstance(step_id, str) or not step_id:
                 LOGGER.error("Claim response for task %s did not contain a step ID.", task_id)
                 continue
+
+            # The available-task list is only a snapshot. Another worker or an
+            # approval/cancellation transition may change the eligible step
+            # before this device claims it. Never execute a different step from
+            # the one this poll cycle advertised.
+            advertised_step_id = advertised.get("step_id")
+            if advertised_step_id and advertised_step_id != step_id:
+                LOGGER.warning(
+                    "Skipping stale task advertisement: task=%s advertised_step=%s claimed_step=%s",
+                    task_id,
+                    advertised_step_id,
+                    step_id,
+                )
+                continue
+
+            # A stop request may arrive while the network claim is in flight.
+            # Do not begin a new OS action after shutdown has been requested;
+            # the server-side claim lease will make the unstarted step eligible
+            # again after its bounded lease expires.
+            if self.stop_event.is_set():
+                LOGGER.info("Stop requested after claiming task %s; leaving the unstarted claim to expire.", task_id)
+                break
+
             outcome = self.execute_step(step)
             self.submit_result(task_id, step_id, outcome)
             processed += 1
@@ -631,9 +1351,13 @@ class DesktopExecutor:
         del token
         last_heartbeat = 0.0
         LOGGER.info("CHERRY AI desktop executor started.")
+        capabilities_synced = False
         while not self.stop_event.is_set():
             now = time.monotonic()
             try:
+                if not capabilities_synced:
+                    self.sync_capabilities_once()
+                    capabilities_synced = True
                 if now - last_heartbeat >= self.heartbeat_interval:
                     self.heartbeat_once()
                     last_heartbeat = now
@@ -678,6 +1402,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.pop("VOSI_AGENT_TOKEN", None)
             del admin_token
         if args.once:
+            executor.sync_capabilities_once()
             executor.heartbeat_once()
             count = executor.poll_once()
             LOGGER.info("Single poll finished; processed %d task step(s).", count)

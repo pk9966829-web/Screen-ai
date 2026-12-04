@@ -9,7 +9,7 @@ import json
 import re
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +17,35 @@ from typing import Any
 CAPABILITIES: dict[str, dict[str, Any]] = {
     "screen.observe": {
         "platforms": ["desktop"],
-        "risk": "low",
+        "risk": "medium",
         "requires_permission": True,
-        "requires_approval": False,
+        "requires_approval": True,
         "reversible": True,
-        "description": "Read the screen currently shared with VOSI.",
+        "description": "Read bounded accessible UI text from the foreground window after explicit approval; editable text fields are excluded.",
+    },
+    "screen.capture_ocr": {
+        "platforms": ["desktop"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Capture only the active Windows window after explicit approval, run OCR locally, and return bounded text and regions without retaining the screenshot.",
+    },
+    "screen.inspect_elements": {
+        "platforms": ["desktop"],
+        "risk": "medium",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": True,
+        "description": "Enumerate enabled accessible Windows buttons, links, menus, tabs, checkboxes and radio buttons in the foreground window after local approval.",
+    },
+    "device.ui.click_element": {
+        "platforms": ["desktop"],
+        "risk": "high",
+        "requires_permission": True,
+        "requires_approval": True,
+        "reversible": False,
+        "description": "Click one freshly identified accessible UI element after paired-device approval, local confirmation and live element re-identification.",
     },
     "browser.read_visible_page": {
         "platforms": ["browser"],
@@ -118,6 +142,31 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "requires_approval": True, "reversible": True,
         "description": "Type bounded plain text into the foreground Windows application after local OS approval.",
     },
+    "device.mouse.click": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Perform one explicitly approved click inside the current foreground window.",
+    },
+    "device.files.create_text": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": False,
+        "description": "Create a new TXT or Markdown file in an existing known user folder after exact-target approval; overwriting is disabled.",
+    },
+    "device.files.preview": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Preview up to 4,000 characters from an approved UTF-8 TXT, Markdown, CSV, or LOG file in a known user folder.",
+    },
+    "device.files.list": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "List names and basic metadata in an explicitly approved Desktop, Documents, or Downloads folder.",
+    },
+    "device.mouse.scroll": {
+        "platforms": ["desktop"], "risk": "medium", "requires_permission": True,
+        "requires_approval": True, "reversible": True,
+        "description": "Perform one bounded, explicitly approved scroll inside the current foreground window.",
+    },
     "device.browser.open_url": {
         "platforms": ["desktop"], "risk": "low", "requires_permission": True,
         "requires_approval": False, "reversible": True,
@@ -178,6 +227,10 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products", "browser.read_visible_page"}
+SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "device.ui.click_element", "device.files.list", "device.files.preview", "device.keyboard.type_text"}
+SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
+APPROVAL_TASK_TTL = timedelta(minutes=15)
+SENSITIVE_ARGUMENT_CAPABILITIES = {"device.files.create_text", "device.keyboard.type_text"}
 
 
 def _claim_timestamp_is_stale(claimed_at: str | None) -> bool:
@@ -258,6 +311,8 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
             if "max_attempts" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1")
+            if "receipt_expires_at" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN receipt_expires_at TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
 
     def _connect(self):
@@ -329,14 +384,40 @@ class AgentRuntime:
 
         task_id = uuid.uuid4().hex
         now = _now()
+        schedule_datetime = None
         if scheduled_at is not None:
             try:
                 parsed_schedule = datetime.fromisoformat(str(scheduled_at).replace("Z", "+00:00"))
                 if parsed_schedule.tzinfo is None:
                     raise ValueError("timezone required")
-                scheduled_at = parsed_schedule.astimezone(timezone.utc).isoformat()
+                schedule_datetime = parsed_schedule.astimezone(timezone.utc)
+                scheduled_at = schedule_datetime.isoformat()
             except (TypeError, ValueError) as exc:
                 raise AgentRuntimeError("scheduled_at must be an ISO-8601 timestamp with a timezone.") from exc
+        has_approval = any(step["approval_required"] for step in normalized)
+        has_sensitive_arguments = any(step["capability"] in SENSITIVE_ARGUMENT_CAPABILITIES for step in normalized)
+        expiry_base = schedule_datetime or datetime.now(timezone.utc)
+        default_ttl = min(
+            ttl for enabled, ttl in (
+                (has_approval, APPROVAL_TASK_TTL),
+                (has_sensitive_arguments, SENSITIVE_RECEIPT_TTL),
+            ) if enabled
+        ) if has_approval or has_sensitive_arguments else None
+        if expires_at is not None:
+            try:
+                parsed_expiry = datetime.fromisoformat(str(expires_at).replace("Z", "+00:00"))
+                if parsed_expiry.tzinfo is None:
+                    raise ValueError("timezone required")
+                parsed_expiry = parsed_expiry.astimezone(timezone.utc)
+                if parsed_expiry <= datetime.now(timezone.utc) or (schedule_datetime and parsed_expiry <= expiry_base):
+                    raise ValueError("expiry must be in the future and after the scheduled start")
+                if default_ttl is not None and parsed_expiry > expiry_base + default_ttl:
+                    raise ValueError("approval and sensitive task data may be retained for no more than their short expiry window")
+                expires_at = parsed_expiry.isoformat()
+            except (TypeError, ValueError) as exc:
+                raise AgentRuntimeError("expires_at must be a future ISO-8601 timestamp within the permitted retention window.") from exc
+        elif default_ttl is not None:
+            expires_at = (expiry_base + default_ttl).isoformat()
         is_future = bool(scheduled_at and scheduled_at > now)
         initial_state = "scheduled" if is_future else ("awaiting_approval" if any(s["approval_required"] for s in normalized) else "planned")
         with self._connect() as db:
@@ -374,6 +455,11 @@ class AgentRuntime:
             task = db.execute("SELECT state, scheduled_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
                 raise AgentRuntimeError("Task not found.")
+            if self._task_expired(task_id, db):
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before approval.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                db.commit()
+                raise AgentRuntimeError("Task expired. Create a new request before approving.")
             step = db.execute(
                 "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
@@ -404,12 +490,22 @@ class AgentRuntime:
             db.commit()
         return self.get_task(task_id)
 
+    @staticmethod
+    def _task_expired(task_id: str, db: sqlite3.Connection) -> bool:
+        row = db.execute("SELECT expires_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+        return bool(row and row["expires_at"] and row["expires_at"] <= _now())
+
     def reject_step(self, task_id: str, step_id: str) -> dict[str, Any]:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
                 raise AgentRuntimeError("Task not found.")
+            if self._task_expired(task_id, db):
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before rejection.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                db.commit()
+                raise AgentRuntimeError("Task expired. It can no longer be approved or rejected.")
             step = db.execute(
                 "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
@@ -437,6 +533,7 @@ class AgentRuntime:
     def claim_next_step(self, task_id: str, device_id: str, device_platform: str, granted_capabilities: set[str]) -> dict[str, Any] | None:
         if not device_id or len(device_id) > 100:
             raise AgentRuntimeError("A valid device ID is required.")
+        self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute("SELECT state, expires_at, scheduled_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
@@ -491,8 +588,14 @@ class AgentRuntime:
     ) -> dict[str, Any]:
         if not isinstance(receipt or {}, dict) or len(json.dumps(receipt or {}, ensure_ascii=False)) > 10000:
             raise AgentRuntimeError("Execution receipt must be an object under 10 KB.")
+        self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            task_row = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if not task_row:
+                raise AgentRuntimeError("Task not found.")
+            if task_row["state"] in {"cancelled", "failed", "completed"}:
+                raise AgentRuntimeError("Terminal tasks cannot accept execution results.")
             step = db.execute(
                 "SELECT state, claimed_by, capability, attempt_count, max_attempts FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
@@ -501,11 +604,6 @@ class AgentRuntime:
                 raise AgentRuntimeError("Step not found.")
             if step["state"] != "running" or step["claimed_by"] != device_id:
                 raise AgentRuntimeError("Only the device holding the active execution claim can submit a result.")
-            task_row = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
-            if not task_row:
-                raise AgentRuntimeError("Task not found.")
-            if task_row["state"] == "cancelled":
-                raise AgentRuntimeError("Cancelled tasks cannot accept execution results.")
             completed = bool(success and verified and receipt)
             should_retry = bool(
                 not completed
@@ -515,13 +613,18 @@ class AgentRuntime:
             )
             state = "completed" if completed else ("pending" if should_retry else "failed")
             db.execute(
-                """UPDATE agent_steps SET state = ?, finished_at = ?, receipt_json = ?, error = ?
+                """UPDATE agent_steps
+                   SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?
                    WHERE task_id = ? AND step_id = ?""",
                 (
                     state,
                     None if should_retry else _now(),
                     json.dumps(receipt or {}, ensure_ascii=False),
                     None if completed else (error or "Execution was not verified."),
+                    (
+                        (datetime.now(timezone.utc) + SENSITIVE_RECEIPT_TTL).isoformat()
+                        if step["capability"] in SENSITIVE_RECEIPT_CAPABILITIES else None
+                    ),
                     task_id,
                     step_id,
                 ),
@@ -570,7 +673,67 @@ class AgentRuntime:
             ).fetchone()
         return self._step_dict(row) if row else None
 
+    def _purge_expired_sensitive_task_data(self) -> None:
+        """Redact sensitive receipts and task arguments after their short retention window."""
+        redacted = json.dumps({
+            "evidence_redacted": True,
+            "redaction_reason": "Sensitive screen/file evidence expired after one hour.",
+        })
+        with self._connect() as db:
+            db.execute(
+                """UPDATE agent_steps
+                   SET receipt_json = ?, receipt_expires_at = NULL
+                   WHERE receipt_expires_at IS NOT NULL AND receipt_expires_at <= ?""",
+                (redacted, _now()),
+            )
+            db.execute(
+                """UPDATE agent_steps SET arguments_json = ?
+                   WHERE capability IN (?, ?)
+                     AND task_id IN (
+                         SELECT task_id FROM agent_tasks
+                         WHERE expires_at IS NOT NULL AND expires_at <= ?
+                     )""",
+                ('{"evidence_redacted":true}', *sorted(SENSITIVE_ARGUMENT_CAPABILITIES), _now()),
+            )
+
+    def _expire_task_if_needed(self, task_id: str) -> bool:
+        """Atomically fail expired tasks and invalidate every unstarted step."""
+        now = _now()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute(
+                "SELECT state, expires_at FROM agent_tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            if not task:
+                db.commit()
+                return False
+            if task["state"] in {"completed", "failed", "cancelled"} or not task["expires_at"] or task["expires_at"] > now:
+                db.commit()
+                return False
+            db.execute(
+                """UPDATE agent_tasks SET state = 'failed', error = 'Task expired',
+                   updated_at = ? WHERE task_id = ? AND state NOT IN ('completed','failed','cancelled')""",
+                (now, task_id),
+            )
+            db.execute(
+                """UPDATE agent_steps SET state = 'skipped', finished_at = ?,
+                   error = 'Task expired before this step could start.'
+                   WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')""",
+                (now, task_id),
+            )
+            db.execute(
+                """UPDATE agent_steps SET state = 'failed', finished_at = ?,
+                   error = 'Task expired while execution was in progress; the late result will be discarded.'
+                   WHERE task_id = ? AND state = 'running'""",
+                (now, task_id),
+            )
+            db.commit()
+            return True
+
     def get_task(self, task_id: str) -> dict[str, Any]:
+        self._expire_task_if_needed(task_id)
+        self._purge_expired_sensitive_task_data()
         with self._connect() as db:
             task = db.execute("SELECT * FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:

@@ -86,6 +86,17 @@ def _system_prompt() -> str:
         "  ],\n"
         "  \"scheduled_at\": <optional ISO‑8601 timestamp>\n"
         "}\n"
+        "Desktop contracts: device.app.launch uses an allow-listed app alias; "
+        "device.keyboard.shortcut uses one fixed allow-listed shortcut; "
+        "device.keyboard.type_text uses {\"text\":\"plain text up to 500 characters\"}; "
+        "device.mouse.click uses {\"x\":0..32767,\"y\":0..32767,\"button\":\"left|right\"}; "
+        "device.mouse.scroll uses {\"x\":0..32767,\"y\":0..32767,\"delta\":-1200..1200 in nonzero multiples of 120}; "
+        "screen.observe uses an empty arguments object and reads only bounded accessible UI labels, not screenshots; "
+        "device.files.list uses {\"root\":\"desktop|documents|downloads\",\"relative_path\":\"relative folder path\"}; "
+        "device.files.preview uses the same root and a relative TXT, MD, CSV, or LOG file path. "
+        "device.files.create_text uses {\"root\":\"desktop|documents|downloads\",\"relative_path\":\"new .txt or .md path\",\"content\":\"1–4,000 characters\"}; it creates new files only and never overwrites. "
+        "Never invent absolute paths, traverse outside a known folder, request secrets, or use unsupported file types. "
+        "Screen and file observations are private data: create a step only for an explicit user request and let the approval gates run. "
         "Do not include any explanations, apologies, or additional keys.\n"
         "If the request is not an executable action, respond with an empty JSON"
         " object (i.e. {}), and let the caller handle the chat reply."
@@ -124,6 +135,7 @@ def plan_from_nl(
     runtime: Any,
     devices: List[dict[str, Any]],
     origin_device_id: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> PlannerResult:
     """Create a VOSI task from a natural‑language request.
     * ``runtime`` – an ``AgentRuntime`` instance (provides ``list_capabilities`` and ``create_task``).
@@ -147,7 +159,7 @@ def plan_from_nl(
         runtime,
         paired_devices=devices,
         origin_device_id=origin_device_id,
-        user_id=None,
+        user_id=user_id,
     )
     if not safe_task:
         return PlannerResult(error="Plan validation failed", model_response=model_output)
