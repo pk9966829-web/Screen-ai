@@ -72,6 +72,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert available_response.status_code == 200
             assert any(item["task_id"] == task_id for item in available_response.json()["tasks"])
 
+            # The backend contract is task-level claim; step_id is not in this URL.
             claim_response = client.post(
                 f"/agent/tasks/{task_id}/claim",
                 headers=device_headers,
@@ -98,6 +99,9 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert result_response.status_code == 200
             assert result_response.json()["task"]["state"] == "completed"
 
+            # Pair a phone as the originating device and a desktop as the
+            # execution device. Both account-origin approval and the executor's
+            # separate native Windows consent prompt are required.
             phone_pairing = client.post(
                 "/agent/devices/pairing",
                 headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
@@ -142,6 +146,8 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 item for item in approvals_response.json()["approvals"]
                 if item["task_id"] == keyboard_task["task_id"]
             )
+            # Approval digests are scoped to this exact task/step, not
+            # merely reusable argument hashes.
             assert approval["confirmation_digest"] == agent_api._approval_digest(
                 keyboard_task["task_id"], keyboard_task["steps"][0]
             )
@@ -221,6 +227,8 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert any(item["task_id"] == mouse_task["task_id"] for item in mouse_available.json()["tasks"])
 
+            # The originating phone can also reject a pending mouse action;
+            # rejection must prevent it from becoming available to desktop.
             rejected_mouse_response = client.post(
                 "/agent/tasks/request",
                 headers=phone_headers,
@@ -242,16 +250,242 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 headers=phone_headers,
             )
             assert rejected_mouse.status_code == 200
-            assert rejected_mouse.json()["task"]["steps"][0]["state"] == "skipped"
+            assert rejected_mouse.json()["task"]["steps"][0]["state"] == "rejected"
             rejected_mouse_available = client.get("/agent/tasks/available", headers=desktop_headers)
             assert not any(
                 item["task_id"] == rejected_mouse_task["task_id"]
                 for item in rejected_mouse_available.json()["tasks"]
             )
 
-            # The remaining part of the original test is preserved in the full restore.
-            # Additional cases (file access, screen, planner) continue below in the complete file.
-            pass
+            # Known-folder listing is medium-risk and requires origin approval
+            # plus a second native Windows confirmation at execution time.
+            file_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "List my Documents folder",
+                    "steps": [{
+                        "step_id": "step-list-documents",
+                        "title": "List approved Documents folder",
+                        "capability": "device.files.list",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": "."},
+                    }],
+                },
+            )
+            assert file_task_response.status_code == 200
+            file_task = file_task_response.json()["task"]
+            assert file_task["steps"][0]["state"] == "awaiting_approval"
+            file_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            file_approval = next(
+                item for item in file_approvals.json()["approvals"]
+                if item["task_id"] == file_task["task_id"]
+            )
+            file_approved = client.post(
+                f"/agent/tasks/{file_task['task_id']}/steps/step-list-documents/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": file_approval["confirmation_digest"]},
+            )
+            assert file_approved.status_code == 200
+            assert file_approved.json()["task"]["steps"][0]["state"] == "ready"
+            file_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == file_task["task_id"] for item in file_available.json()["tasks"])
+
+            preview_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Preview my project notes",
+                    "steps": [{
+                        "step_id": "step-preview-notes",
+                        "title": "Preview approved Markdown file",
+                        "capability": "device.files.preview",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": "project-notes.md"},
+                    }],
+                },
+            )
+            assert preview_task_response.status_code == 200
+            preview_task = preview_task_response.json()["task"]
+            assert preview_task["steps"][0]["state"] == "awaiting_approval"
+            preview_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            preview_approval = next(
+                item for item in preview_approvals.json()["approvals"]
+                if item["task_id"] == preview_task["task_id"]
+            )
+            preview_approved = client.post(
+                f"/agent/tasks/{preview_task['task_id']}/steps/step-preview-notes/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": preview_approval["confirmation_digest"]},
+            )
+            assert preview_approved.status_code == 200
+            preview_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == preview_task["task_id"] for item in preview_available.json()["tasks"])
+
+            create_file_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Create project notes",
+                    "steps": [{
+                        "step_id": "step-create-notes",
+                        "title": "Create a new Markdown notes file",
+                        "capability": "device.files.create_text",
+                        "target_platform": "desktop",
+                        "arguments": {
+                            "root": "documents",
+                            "relative_path": "CHERRY-notes.md",
+                            "content": "# CHERRY AI notes\\nNext steps",
+                        },
+                    }],
+                },
+            )
+            assert create_file_task_response.status_code == 200
+            create_file_task = create_file_task_response.json()["task"]
+            assert create_file_task["steps"][0]["state"] == "awaiting_approval"
+            create_file_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            create_file_approval = next(
+                item for item in create_file_approvals.json()["approvals"]
+                if item["task_id"] == create_file_task["task_id"]
+            )
+            create_file_approved = client.post(
+                f"/agent/tasks/{create_file_task['task_id']}/steps/step-create-notes/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": create_file_approval["confirmation_digest"]},
+            )
+            assert create_file_approved.status_code == 200
+            create_file_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == create_file_task["task_id"] for item in create_file_available.json()["tasks"])
+
+            invalid_create_file = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Try to overwrite a hidden environment file",
+                    "steps": [{
+                        "step_id": "step-create-hidden",
+                        "title": "Unsafe hidden file creation",
+                        "capability": "device.files.create_text",
+                        "target_platform": "desktop",
+                        "arguments": {
+                            "root": "documents",
+                            "relative_path": ".env",
+                            "content": "API_KEY=not-a-real-key",
+                        },
+                    }],
+                },
+            )
+            assert invalid_create_file.status_code == 422
+
+            invalid_preview = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Preview an unsafe file",
+                    "steps": [{
+                        "step_id": "step-preview-unsafe",
+                        "title": "Attempt to preview environment secrets",
+                        "capability": "device.files.preview",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": ".env"},
+                    }],
+                },
+            )
+            assert invalid_preview.status_code == 422
+
+            screen_task_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Observe the foreground application",
+                    "steps": [{
+                        "step_id": "step-screen-observe",
+                        "title": "Read visible accessible UI labels",
+                        "capability": "screen.observe",
+                        "target_platform": "desktop",
+                        "arguments": {},
+                    }],
+                },
+            )
+            assert screen_task_response.status_code == 200
+            screen_task = screen_task_response.json()["task"]
+            assert screen_task["steps"][0]["state"] == "awaiting_approval"
+            screen_approvals = client.get("/agent/tasks/pending-approvals", headers=phone_headers)
+            screen_approval = next(
+                item for item in screen_approvals.json()["approvals"]
+                if item["task_id"] == screen_task["task_id"]
+            )
+            screen_approved = client.post(
+                f"/agent/tasks/{screen_task['task_id']}/steps/step-screen-observe/approve-origin",
+                headers=phone_headers,
+                json={"confirmation_digest": screen_approval["confirmation_digest"]},
+            )
+            assert screen_approved.status_code == 200
+            screen_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == screen_task["task_id"] for item in screen_available.json()["tasks"])
+
+            # Natural-language task planning must authenticate the paired
+            # phone and preserve its account owner on the durable task.
+            import planner
+            monkeypatch.setattr(
+                planner, "_call_model",
+                lambda _request: {
+                    "plan": {
+                        "goal": "Open Notepad",
+                        "steps": [{
+                            "step_id": "plan-notepad",
+                            "capability": "device.app.launch",
+                            "target_platform": "desktop",
+                            "title": "Open Notepad",
+                            "arguments": {"app": "notepad"},
+                        }],
+                    },
+                },
+            )
+            planned_response = client.post(
+                "/agent/tasks/plan",
+                headers=phone_headers,
+                json={"request": "Open Notepad on my PC"},
+            )
+            assert planned_response.status_code == 200
+            planned_task = planned_response.json()["task"]
+            assert planned_task["origin_device_id"] == phone_complete.json()["device"]["device_id"]
+            assert planned_task["owner_user_id"] == phone_complete.json()["device"]["user_id"]
+            planned_available = client.get("/agent/tasks/available", headers=desktop_headers)
+            assert any(item["task_id"] == planned_task["task_id"] for item in planned_available.json()["tasks"])
+
+            invalid_screen_args = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Attempt screen capture with extra arguments",
+                    "steps": [{
+                        "step_id": "step-screen-invalid",
+                        "title": "Invalid screen observation",
+                        "capability": "screen.observe",
+                        "target_platform": "desktop",
+                        "arguments": {"monitor": 2},
+                    }],
+                },
+            )
+            assert invalid_screen_args.status_code == 422
+
+            traversal_response = client.post(
+                "/agent/tasks/request",
+                headers=phone_headers,
+                json={
+                    "goal": "Try to list outside Documents",
+                    "steps": [{
+                        "step_id": "step-invalid-path",
+                        "title": "Invalid folder traversal",
+                        "capability": "device.files.list",
+                        "target_platform": "desktop",
+                        "arguments": {"root": "documents", "relative_path": "../Desktop"},
+                    }],
+                },
+            )
+            assert traversal_response.status_code == 422
+
     finally:
         agent_api.runtime = original_runtime
         agent_api.devices = original_devices
