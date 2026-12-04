@@ -1,0 +1,90 @@
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import companion_brain as brain
+import personal_memory_api as api
+
+
+def _client():
+    app = FastAPI()
+    app.include_router(api.router)
+    return TestClient(app)
+
+
+def _auth(monkeypatch, user_id="account-a"):
+    monkeypatch.setattr(api.identity_api.store, "authenticate", lambda token: {
+        "user_id": user_id, "email": user_id + "@example.test"
+    })
+
+
+def test_memory_settings_default_to_disabled_and_are_account_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+
+    response = client.get("/personal-memory/settings", headers={"Authorization": "Bearer token"})
+    assert response.status_code == 200
+    assert response.json()["settings"]["enabled"] is False
+
+    response = client.put(
+        "/personal-memory/settings",
+        headers={"Authorization": "Bearer token"},
+        json={"enabled": True},
+    )
+    assert response.status_code == 200
+    assert response.json()["settings"]["enabled"] is True
+
+    _auth(monkeypatch, "account-b")
+    response = client.get("/personal-memory/settings", headers={"Authorization": "Bearer token"})
+    assert response.json()["settings"]["enabled"] is False
+
+
+def test_personal_memory_crud_is_private_to_authenticated_account(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+
+    created = client.post(
+        "/personal-memory",
+        headers=headers,
+        json={"category": "preference", "content": "Prefers concise technical explanations"},
+    )
+    assert created.status_code == 200
+    memory = created.json()["memories"][0]
+    memory_id = memory["id"]
+
+    updated = client.put(
+        f"/personal-memory/{memory_id}",
+        headers=headers,
+        json={"category": "preference", "content": "Prefers concise and practical technical explanations"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["memory"]["content"] == "Prefers concise and practical technical explanations"
+
+    _auth(monkeypatch, "account-b")
+    foreign_delete = client.delete(f"/personal-memory/{memory_id}", headers=headers)
+    assert foreign_delete.status_code == 404
+    assert client.get("/personal-memory", headers=headers).json()["memories"] == []
+
+    _auth(monkeypatch, "account-a")
+    own_delete = client.delete(f"/personal-memory/{memory_id}", headers=headers)
+    assert own_delete.status_code == 200
+    assert own_delete.json()["deleted"] is True
+
+
+def test_memory_api_requires_authenticated_account(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    response = _client().get("/personal-memory")
+    assert response.status_code == 401
+
+
+def test_sensitive_memory_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch)
+    response = _client().post(
+        "/personal-memory",
+        headers={"Authorization": "Bearer token"},
+        json={"category": "other", "content": "My password is hunter2"},
+    )
+    assert response.status_code == 422
