@@ -1,0 +1,97 @@
+import json
+from types import SimpleNamespace
+
+import companion_brain as brain
+
+
+def _fake_provider(monkeypatch, captured):
+    monkeypatch.setattr(brain, "_provider_candidates", lambda: [{
+        "name": "test", "api_key": "test-key",
+        "base_url": "https://example.invalid/v1", "model": "test-model",
+    }])
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            payload = {
+                "answer": "I will respect your memory setting.",
+                "memory_candidates": [{
+                    "key": "preferred_response_style",
+                    "category": "preference",
+                    "content": "Prefers concise, practical answers",
+                }],
+                "task_plan": None,
+            }
+            return SimpleNamespace(choices=[SimpleNamespace(
+                message=SimpleNamespace(content=json.dumps(payload))
+            )])
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.chat = SimpleNamespace(completions=FakeCompletions())
+
+    monkeypatch.setattr(brain, "OpenAI", FakeClient)
+
+
+def test_automatic_memory_capture_and_recall_are_off_by_default(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    captured = {}
+    _fake_provider(monkeypatch, captured)
+
+    result = brain.answer_companion(
+        "I prefer concise, practical answers.",
+        recent_interactions=[],
+        user_id="account-a",
+    )
+
+    assert result["success"] is True
+    assert result["memories_updated"] == 0
+    assert brain.get_companion_memories(user_id="account-a") == []
+    prompt = captured["messages"][0]["content"]
+    payload = json.loads(captured["messages"][1]["content"])
+    assert "memory_enabled is False" in prompt
+    assert payload["stored_memories"] == []
+
+
+def test_explicit_opt_in_enables_memory_capture_and_recall(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain.set_memory_enabled("account-a", True)
+    captured = {}
+    _fake_provider(monkeypatch, captured)
+
+    result = brain.answer_companion(
+        "I prefer concise, practical answers.",
+        recent_interactions=[],
+        user_id="account-a",
+    )
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert result["success"] is True
+    assert result["memories_updated"] == 1
+    assert len(memories) == 1
+    assert memories[0]["content"] == "Prefers concise, practical answers"
+    assert "memory_enabled is True" in captured["messages"][0]["content"]
+
+
+def test_disabling_memory_preserves_saved_items_but_stops_recall_and_capture(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain.set_memory_enabled("account-a", True)
+    brain._save_memory_candidates([{
+        "key": "existing_preference",
+        "category": "preference",
+        "content": "Prefers dark interface themes",
+    }], user_id="account-a")
+    brain.set_memory_enabled("account-a", False)
+
+    captured = {}
+    _fake_provider(monkeypatch, captured)
+    result = brain.answer_companion(
+        "I also prefer concise answers.",
+        recent_interactions=[],
+        user_id="account-a",
+    )
+
+    assert result["memories_updated"] == 0
+    assert len(brain.get_companion_memories(user_id="account-a")) == 1
+    payload = json.loads(captured["messages"][1]["content"])
+    assert payload["stored_memories"] == []
