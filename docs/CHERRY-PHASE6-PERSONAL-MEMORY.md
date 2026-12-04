@@ -16,6 +16,7 @@ This branch starts Phase 6 on top of `feature/desktop-executor-v1`.
 - New accounts default to memory disabled.
 - Disabling memory prevents the companion brain from injecting stored memories into prompts and prevents automatic memory candidate writes. Existing saved memories are retained until the user deletes them.
 - New account-authenticated `/personal-memory` API supports reading settings, enabling/disabling memory, listing, manually adding, editing, and deleting memories.
+- Android Settings now includes a Personal Memory manager with an opt-in switch, manual memory entry, saved-memory listing, and deletion.
 - Manual memory writes use the existing non-sensitive memory validation and per-account storage partition.
 - New API tests cover default-off consent, account isolation, CRUD, authentication, and sensitive-data rejection.
 
@@ -30,7 +31,7 @@ This branch starts Phase 6 on top of `feature/desktop-executor-v1`.
 All routes require an authenticated account session in the Authorization bearer header. The account ID is derived from the validated session; callers cannot select another account ID.
 
 ### Remaining Phase 6 work
-1. Add clear memory controls to desktop and Android settings/profile UI.
+1. Add equivalent memory controls to the desktop/web settings UI and expand Android editing/category controls.
 2. Add explicit "remember this" / "don't remember this" conversational controls and visible memory-capture feedback.
 3. Improve memory provenance, confidence, expiry/forgetting, deduplication, and conflict handling.
 4. Add tests for opt-in recall/capture behavior, prompt injection through memory, deletion propagation, retention, concurrent edits, and migration safety.
