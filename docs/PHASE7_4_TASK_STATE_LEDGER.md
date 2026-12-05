@@ -10,6 +10,7 @@ Phase 7.4 makes task progress and execution history durable, bounded to retrieve
 - Existing audit rows are migrated and hash-chained in event order before immutability triggers are installed.
 - `verify_audit_chain(task_id)` validates the complete history and reports the first invalid event.
 - `list_audit_events(task_id, limit, before_event_id, user_id)` returns bounded chronological pages, validates optional account ownership, and provides a stable older-event cursor.
+- Paired-device HTTP routes expose account-scoped history at `GET /agent/tasks/{task_id}/events` and integrity status at `GET /agent/tasks/{task_id}/events/verify`; both verify task ownership before returning data.
 - Task snapshots embed only the latest 100 audit events and expose the total count and pagination cursor, preventing an unbounded task response while preserving the full history in SQLite.
 - Progress includes completed, settled, remaining, and per-state counts for pending, awaiting approval, running, completed, failed, and skipped steps.
 - Task lifecycle state transitions are recorded separately from step-level events. Audit metadata remains allow-listed and content-minimized; raw arguments, screen text, and receipts are not copied into audit events.
