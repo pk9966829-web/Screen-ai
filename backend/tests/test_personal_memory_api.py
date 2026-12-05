@@ -270,3 +270,21 @@ def test_memory_api_rejects_malformed_authorization_headers(tmp_path, monkeypatc
         headers = {"Authorization": header} if header else {}
         response = client.get("/personal-memory", headers=headers)
         assert response.status_code == 401
+
+
+def test_remember_duplicate_returns_validation_error_not_server_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+    client.put("/personal-memory/settings", headers=headers, json={"enabled": True})
+    created = client.post("/personal-memory", headers=headers, json={
+        "category": "preference", "content": "Prefers concise technical explanations"
+    })
+    assert created.status_code == 200
+
+    duplicate = client.post("/personal-memory/command", headers=headers, json={
+        "command": "Remember that I prefer concise technical explanations"
+    })
+    assert duplicate.status_code == 422
+    assert len(client.get("/personal-memory", headers=headers).json()["memories"]) == 1
