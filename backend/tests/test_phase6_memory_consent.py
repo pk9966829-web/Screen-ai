@@ -315,3 +315,34 @@ def test_concurrent_same_key_updates_remain_account_unique(tmp_path, monkeypatch
     assert len(memories) == 1
     assert memories[0]["memory_key"] == "shared_preference"
     assert memories[0]["content"].startswith("Prefers response style number ")
+
+
+def test_concurrent_same_key_writes_are_isolated_between_accounts(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+
+    def write(args):
+        user_id, content = args
+        return brain._save_memory_candidates([{
+            "key": "shared_preference",
+            "category": "preference",
+            "content": content,
+            "source": "manual",
+            "confidence": 1.0,
+        }], user_id=user_id)
+
+    writes = [
+        ("account-a", "Account A prefers concise answers"),
+        ("account-b", "Account B prefers detailed answers"),
+    ] * 8
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(write, writes))
+
+    memories_a = brain.get_companion_memories(user_id="account-a")
+    memories_b = brain.get_companion_memories(user_id="account-b")
+    assert all(result == 1 for result in results)
+    assert len(memories_a) == len(memories_b) == 1
+    assert memories_a[0]["content"] == "Account A prefers concise answers"
+    assert memories_b[0]["content"] == "Account B prefers detailed answers"
+    assert memories_a[0]["memory_key"] == memories_b[0]["memory_key"] == "shared_preference"
