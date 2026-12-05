@@ -170,6 +170,15 @@ def list_available_device_tasks(authorization: str | None = Header(default=None)
             continue
         if task.get("scheduled_at") and task["scheduled_at"] > datetime.now(timezone.utc).isoformat():
             continue
+        # A device may hold only one live claim per task; separate paired devices
+        # can still execute independent branches concurrently.
+        if any(
+            step["state"] == "running"
+            and step.get("claimed_by") == device.get("device_id")
+            and not runtime.is_claim_stale(step)
+            for step in task["steps"]
+        ):
+            continue
         # Offer only steps whose declared predecessors have successful execution receipts.
         # Independent steps may be scheduled on different paired devices without waiting
         # for unrelated work, while dependent steps remain blocked until their receipts land.
