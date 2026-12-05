@@ -91,7 +91,17 @@ def _connect():
 
 
 def initialize_companion_memory() -> None:
+    """Create memory tables and apply additive migrations atomically.
+
+    BEGIN IMMEDIATE serializes schema initialization across threads/processes.
+    Without the write reservation, concurrent callers can both observe a
+    missing column and race to ALTER TABLE, causing a duplicate-column error.
+    """
     with _connect() as db:
+        # Acquire SQLite's reserved write lock before inspecting or changing
+        # the schema. The connection's context manager commits on success and
+        # rolls back if any schema operation fails.
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""
             CREATE TABLE IF NOT EXISTS companion_memories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
