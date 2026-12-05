@@ -1152,10 +1152,15 @@ class AgentRuntime:
                 raise AgentRuntimeError("Task not found.")
             if task["state"] != "paused" or not task["checkpoint_step_id"]:
                 raise AgentRuntimeError("Task is not waiting at an approval checkpoint.")
-            checkpoint = db.execute("SELECT state, receipt_json FROM agent_steps WHERE task_id = ? AND step_id = ?", (task_id, task["checkpoint_step_id"])).fetchone()
+            checkpoint = db.execute("SELECT state, receipt_json, verification_required FROM agent_steps WHERE task_id = ? AND step_id = ?", (task_id, task["checkpoint_step_id"])).fetchone()
             receipt = json.loads(checkpoint["receipt_json"] or "null") if checkpoint else None
-            if not checkpoint or checkpoint["state"] != "completed" or not isinstance(receipt, dict) or receipt.get("execution_success") is not True:
-                raise AgentRuntimeError("Checkpoint cannot be resumed without a successful execution receipt.")
+            if (
+                not checkpoint or checkpoint["state"] != "completed"
+                or not isinstance(receipt, dict)
+                or receipt.get("execution_success") is not True
+                or (checkpoint["verification_required"] and receipt.get("outcome_verified") is not True)
+            ):
+                raise AgentRuntimeError("Checkpoint cannot be resumed without its required successful execution and outcome verification receipts.")
             db.execute("UPDATE agent_tasks SET state = 'ready', checkpoint_step_id = NULL, updated_at = ? WHERE task_id = ?", (_now(), task_id))
             self._record_audit_event(db, task_id, "checkpoint_resumed", step_id=task["checkpoint_step_id"], actor_device_id=actor_device_id, metadata={"state": "ready", "outcome": "owner_confirmed_continue"})
             self._record_task_state_change(db, task_id, "paused", "ready", actor_device_id=actor_device_id, outcome="checkpoint_resumed")
