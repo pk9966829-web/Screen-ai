@@ -36,11 +36,14 @@ All routes require an authenticated account session in the Authorization bearer 
 - Conservative per-account normalized-content deduplication and conflict handling that protects manual entries from automatic overwrite.
 - Phase 6.4 privacy tests for untrusted-memory prompt injection boundaries, deletion propagation into subsequent prompts, per-account retention limits, additive migration compatibility, concurrent same-key writes, foreign-account read/edit/delete isolation, and API payload bounds/type validation.
 
-### Remaining Phase 6 work
-1. Add equivalent memory controls to the desktop/web settings UI and visible capture feedback.
-2. Added cross-account concurrent same-key isolation coverage, strict API category validation, malformed bearer-header tests, duplicate Remember-command handling, accurate write counts, and ISO expiry validation (invalid expiry is rejected; naive timestamps are normalized to UTC).
-3. Run the full backend tests and CI on the latest commit; validate multi-device behavior on real Windows and Android devices (manual device session required).
-4. Complete privacy/security review before declaring Phase 6 complete.
+### Phase 6 closeout status
+- Web settings include a Personal Memory entry linking to the account-scoped manager at `personal-memory.html`.
+- The web manager supports sign-in, consent toggle, manual add, list, and delete; the main chat/voice flows surface feedback when automatic capture reports saved memories.
+- Android Settings includes the Personal Memory manager with account consent, manual add, list, and delete controls.
+- Cross-account concurrent same-key isolation, strict API category validation, malformed bearer-header handling, duplicate Remember-command behavior, accurate write counts, and ISO expiry validation are covered by regression tests.
+- GitHub Actions on head `ea601fb57bd249e575a7640289c52cc55f1bdf0a` passed both reported workflows: backend tests/lint/type checks, Android debug and release builds, desktop executor packaging, frontend production build, dependency scans, and browser/AgentRuntime/chat/voice integration tests.
+- Remaining before Phase 6 can be declared complete: perform authenticated end-to-end smoke tests on real Windows and Android devices, verify opt-in/default-off behavior and account switching on-device, and complete the final privacy/security review.
+- CI success does not replace the required real-device validation. Do not mark Phase 6 complete until those closeout checks are recorded.
 
 ### Safety boundaries
 - Memory is account-scoped and defaults off.
