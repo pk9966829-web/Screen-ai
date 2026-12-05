@@ -533,6 +533,32 @@ def _safe_task_plan(
     steps = plan["steps"]
     if not goal or not 1 <= len(steps) <= 10:
         return None
+    # Backward compatibility for trusted internal callers and older planner
+    # payloads that predate Phase 7.2's explicit decomposition metadata. Only
+    # apply the legacy defaults when every step omits all three new fields;
+    # partially populated or malformed modern decompositions remain rejected.
+    legacy_decomposition = all(
+        isinstance(step, dict)
+        and not any(key in step for key in ("step_id", "depends_on", "expected_outcome"))
+        for step in steps
+    )
+    if legacy_decomposition:
+        legacy_steps = []
+        previous_step_id = None
+        for index, raw_step in enumerate(steps, start=1):
+            step_id = f"legacy-{index}"
+            title = str(raw_step.get("title") or "").strip()
+            legacy_steps.append({
+                **raw_step,
+                "step_id": step_id,
+                "depends_on": [previous_step_id] if previous_step_id else [],
+                "expected_outcome": (
+                    f"Requested action completed: {title}" if title
+                    else f"Requested action {index} completed"
+                ),
+            })
+            previous_step_id = step_id
+        steps = legacy_steps
     try:
         decomposition = decompose_goal_plan({
             "goal": goal,
