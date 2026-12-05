@@ -166,3 +166,40 @@ def test_audit_chain_detects_legacy_row_mutation_after_migration(tmp_path):
                 (row["event_id"],),
             )
     assert runtime.verify_audit_chain(task["task_id"])["valid"] is True
+
+
+def test_task_state_transitions_are_written_to_the_audit_ledger(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task("Track lifecycle changes", [_step()])
+    claimed = runtime.claim_next_step(
+        task["task_id"], "phone-a", "android", {"device.volume.set"}
+    )
+    assert claimed["state"] == "running"
+    completed = runtime.record_step_result(
+        task["task_id"], "volume", "phone-a", True, False,
+        {"executor_accepted": True},
+    )
+    assert completed["state"] == "completed"
+    transitions = [
+        event for event in completed["audit_events"]
+        if event["event_type"] == "task_state_changed"
+    ]
+    assert [event["metadata"]["state"] for event in transitions] == [
+        "running", "completed"
+    ]
+    assert runtime.verify_audit_chain(task["task_id"])["valid"] is True
+
+
+def test_idempotent_task_creation_does_not_duplicate_audit_history(tmp_path):
+    runtime = _runtime(tmp_path)
+    first = runtime.create_task(
+        "Idempotent request", [_step()], owner_user_id="account-a",
+        idempotency_key="same-request",
+    )
+    second = runtime.create_task(
+        "Different payload must not replace existing request", [_step("other")],
+        owner_user_id="account-a", idempotency_key="same-request",
+    )
+    assert second["task_id"] == first["task_id"]
+    assert second["audit_event_count"] == first["audit_event_count"] == 2
+    assert runtime.verify_audit_chain(first["task_id"])["valid"] is True
