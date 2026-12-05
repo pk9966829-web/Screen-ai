@@ -38,6 +38,7 @@ def test_task_audit_trail_records_lifecycle_without_sensitive_arguments(tmp_path
         "step_planned",
         "step_approved",
         "task_state_changed",
+        "task_state_changed",
         "step_claimed",
         "step_result_recorded",
         "task_completed",
