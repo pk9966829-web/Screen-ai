@@ -293,3 +293,25 @@ def test_additive_metadata_migration_preserves_legacy_memory_rows(tmp_path, monk
     assert memories[0]["source"] == "model"
     assert memories[0]["confidence"] == 0.7
     assert memories[0]["expires_at"] is None
+
+
+def test_concurrent_same_key_updates_remain_account_unique(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+
+    def write(index):
+        return brain._save_memory_candidates([{
+            "key": "shared_preference", "category": "preference",
+            "content": f"Prefers response style number {index:02d}",
+            "source": "model", "confidence": 0.7,
+        }], user_id="account-a")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(write, range(8)))
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert all(result == 1 for result in results)
+    assert len(memories) == 1
+    assert memories[0]["memory_key"] == "shared_preference"
+    assert memories[0]["content"].startswith("Prefers response style number ")
