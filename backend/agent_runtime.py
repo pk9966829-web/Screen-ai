@@ -286,6 +286,7 @@ class AgentRuntime:
         self.database_path = str(database_path)
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS agent_tasks (
@@ -324,6 +325,8 @@ class AgentRuntime:
                     finished_at TEXT,
                     receipt_json TEXT,
                     error TEXT,
+                    dependencies_json TEXT NOT NULL DEFAULT '[]',
+                    expected_outcome TEXT,
                     PRIMARY KEY (task_id, step_id),
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
                 )
@@ -342,6 +345,24 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1")
             if "receipt_expires_at" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN receipt_expires_at TEXT")
+            if "dependencies_json" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN dependencies_json TEXT NOT NULL DEFAULT '[]'")
+                # Existing tasks were strictly sequential before dependency graphs
+                # existed. Preserve that behavior instead of silently treating every
+                # migrated legacy step as independent.
+                legacy_steps = db.execute(
+                    "SELECT task_id, step_id, position FROM agent_steps ORDER BY task_id, position"
+                ).fetchall()
+                previous_by_task: dict[str, str] = {}
+                for legacy_step in legacy_steps:
+                    previous = previous_by_task.get(legacy_step["task_id"])
+                    db.execute(
+                        "UPDATE agent_steps SET dependencies_json = ? WHERE task_id = ? AND step_id = ?",
+                        (json.dumps([previous] if previous else []), legacy_step["task_id"], legacy_step["step_id"]),
+                    )
+                    previous_by_task[legacy_step["task_id"]] = legacy_step["step_id"]
+            if "expected_outcome" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN expected_outcome TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS agent_audit_events (
@@ -356,6 +377,7 @@ class AgentRuntime:
                 )"""
             )
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_audit_task_event ON agent_audit_events(task_id, event_id)")
+            db.commit()
 
     def _connect(self):
         db = sqlite3.connect(self.database_path, timeout=10, isolation_level=None)
@@ -444,6 +466,24 @@ class AgentRuntime:
                 raise AgentRuntimeError("Each step needs a title of 1 to 200 characters.")
             if not isinstance(arguments, dict) or len(json.dumps(arguments, ensure_ascii=False)) > 10000:
                 raise AgentRuntimeError("Step arguments must be an object under 10 KB.")
+            # Callers predating Phase 7.2 supplied only an ordered list.
+            # Preserve their sequential semantics; an explicit [] means independent.
+            dependencies = raw.get(
+                "depends_on",
+                [normalized[-1]["step_id"]] if normalized else [],
+            )
+            if (not isinstance(dependencies, list) or len(dependencies) > 5
+                    or any(not isinstance(dep, str) or not dep or len(dep) > 100 for dep in dependencies)
+                    or len(set(dependencies)) != len(dependencies)
+                    or step_id in dependencies
+                    or any(dep not in seen_ids for dep in dependencies)):
+                raise AgentRuntimeError("Step dependencies must be unique references to earlier steps (maximum 5).")
+            expected_outcome = raw.get("expected_outcome")
+            if expected_outcome is not None and (
+                not isinstance(expected_outcome, str) or not expected_outcome.strip()
+                or len(expected_outcome.strip()) > 300
+            ):
+                raise AgentRuntimeError("Expected outcome must be non-empty text up to 300 characters.")
             seen_ids.add(step_id)
             normalized.append({
                 "step_id": step_id,
@@ -452,6 +492,8 @@ class AgentRuntime:
                 "target_platform": platform,
                 "title": title,
                 "arguments": arguments,
+                "depends_on": list(dependencies),
+                "expected_outcome": expected_outcome.strip() if isinstance(expected_outcome, str) else None,
                 "approval_required": bool(metadata["requires_approval"]),
                 "max_attempts": 2 if capability in RETRYABLE_CAPABILITIES else 1,
                 "state": "awaiting_approval" if metadata["requires_approval"] else "pending",
@@ -523,13 +565,15 @@ class AgentRuntime:
                 db.execute(
                     """INSERT INTO agent_steps
                        (task_id, step_id, position, capability, target_platform, title, arguments_json,
-                        state, approval_required, idempotency_key, max_attempts)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        state, approval_required, idempotency_key, max_attempts,
+                        dependencies_json, expected_outcome)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         task_id, step["step_id"], step["position"], step["capability"],
                         step["target_platform"], step["title"],
                         json.dumps(step["arguments"], ensure_ascii=False),
                         step["state"], int(step["approval_required"]), step["idempotency_key"], step["max_attempts"],
+                        json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"],
                     ),
                 )
         return self.get_task(task_id)
@@ -546,20 +590,28 @@ class AgentRuntime:
                 db.commit()
                 raise AgentRuntimeError("Task expired. Create a new request before approving.")
             step = db.execute(
-                "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
+                "SELECT state, approval_required, dependencies_json FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
             ).fetchone()
             if not step:
                 raise AgentRuntimeError("Step not found.")
             if not step["approval_required"]:
                 raise AgentRuntimeError("This step does not require an approval override.")
-            earlier = db.execute(
-                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND position < "
-                "(SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?) AND state != 'completed'",
-                (task_id, task_id, step_id),
-            ).fetchone()["count"]
-            if earlier:
-                raise AgentRuntimeError("This action cannot be approved until all earlier task steps are completed.")
+            dependencies = json.loads(step["dependencies_json"] or "[]")
+            if dependencies:
+                placeholders = ",".join("?" for _ in dependencies)
+                predecessors = db.execute(
+                    f"SELECT step_id, state, receipt_json FROM agent_steps WHERE task_id = ? AND step_id IN ({placeholders})",
+                    (task_id, *dependencies),
+                ).fetchall()
+                predecessor_by_id = {item["step_id"]: item for item in predecessors}
+                if len(predecessor_by_id) != len(dependencies) or any(
+                    predecessor_by_id[dependency]["state"] != "completed"
+                    or not isinstance(json.loads(predecessor_by_id[dependency]["receipt_json"] or "null"), dict)
+                    or json.loads(predecessor_by_id[dependency]["receipt_json"] or "null").get("execution_success") is not True
+                    for dependency in dependencies
+                ):
+                    raise AgentRuntimeError("This action cannot be approved until its dependencies have successful execution receipts.")
             if step["state"] != "awaiting_approval":
                 raise AgentRuntimeError("This step is not awaiting approval.")
             db.execute(
@@ -574,7 +626,16 @@ class AgentRuntime:
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'",
                 (task_id,),
             ).fetchone()["count"]
-            state = "scheduled" if task["scheduled_at"] and task["scheduled_at"] > _now() else ("awaiting_approval" if remaining else "ready")
+            running = db.execute(
+                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'",
+                (task_id,),
+            ).fetchone()["count"]
+            state = (
+                "scheduled" if task["scheduled_at"] and task["scheduled_at"] > _now() else
+                "running" if running else
+                "awaiting_approval" if remaining else
+                "ready"
+            )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (state, _now(), task_id))
             db.commit()
         return self.get_task(task_id)
@@ -596,7 +657,7 @@ class AgentRuntime:
                 db.commit()
                 raise AgentRuntimeError("Task expired. It can no longer be approved or rejected.")
             step = db.execute(
-                "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
+                "SELECT state, approval_required, dependencies_json FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
             ).fetchone()
             if not step:
@@ -642,30 +703,64 @@ class AgentRuntime:
                 db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
                 db.commit()
                 return None
-            row = db.execute(
+            active_device_claim = db.execute(
+                "SELECT claimed_at FROM agent_steps WHERE task_id = ? AND claimed_by = ? AND state = 'running' LIMIT 1",
+                (task_id, device_id),
+            ).fetchone()
+            if active_device_claim and not _claim_timestamp_is_stale(active_device_claim["claimed_at"]):
+                db.commit()
+                return None
+            candidates = db.execute(
                 """SELECT * FROM agent_steps
                    WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'skipped')
-                   ORDER BY position LIMIT 1""",
+                   ORDER BY position""",
                 (task_id,),
-            ).fetchone()
-            stale_running_claim = bool(
-                row
-                and row["state"] == "running"
-                and _claim_timestamp_is_stale(row["claimed_at"])
-            )
-            if not row or (
-                row["state"] not in {"pending", "ready"}
-                and not stale_running_claim
-            ):
-                db.commit()
-                return None
-            if row["approval_required"] and row["state"] != "ready" and not (
-                stale_running_claim and row["approved_at"]
-            ):
-                db.commit()
-                return None
-            # Platform identity must come from the paired-device registry, not the model plan.
-            if row["target_platform"] != device_platform or row["capability"] not in granted_capabilities:
+            ).fetchall()
+            row = None
+            stale_running_claim = False
+            for candidate in candidates:
+                candidate_stale = (
+                    candidate["state"] == "running"
+                    and _claim_timestamp_is_stale(candidate["claimed_at"])
+                )
+                if candidate["state"] not in {"pending", "ready"} and not candidate_stale:
+                    continue
+                if candidate["approval_required"] and candidate["state"] != "ready" and not (
+                    candidate_stale and candidate["approved_at"]
+                ):
+                    continue
+                dependencies = json.loads(candidate["dependencies_json"] or "[]")
+                if dependencies:
+                    placeholders = ",".join("?" for _ in dependencies)
+                    predecessors = db.execute(
+                        f"""SELECT step_id, state, receipt_json FROM agent_steps
+                            WHERE task_id = ? AND step_id IN ({placeholders})""",
+                        (task_id, *dependencies),
+                    ).fetchall()
+                    predecessor_by_id = {item["step_id"]: item for item in predecessors}
+                    if len(predecessor_by_id) != len(dependencies):
+                        continue
+                    satisfied = True
+                    for dependency in dependencies:
+                        predecessor = predecessor_by_id[dependency]
+                        try:
+                            predecessor_receipt = json.loads(predecessor["receipt_json"] or "null")
+                        except (TypeError, ValueError):
+                            predecessor_receipt = None
+                        if (predecessor["state"] != "completed"
+                                or not isinstance(predecessor_receipt, dict)
+                                or predecessor_receipt.get("execution_success") is not True):
+                            satisfied = False
+                            break
+                    if not satisfied:
+                        continue
+                # Only a device with the exact registered platform/capability may claim it.
+                if candidate["target_platform"] != device_platform or candidate["capability"] not in granted_capabilities:
+                    continue
+                row = candidate
+                stale_running_claim = candidate_stale
+                break
+            if not row:
                 db.commit()
                 return None
             db.execute(
@@ -761,23 +856,33 @@ class AgentRuntime:
                 },
             )
             if state == "failed":
-                downstream = db.execute(
-                    """SELECT step_id, capability FROM agent_steps
-                       WHERE task_id = ? AND position > (
-                           SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?
-                       ) AND state IN ('pending', 'ready', 'awaiting_approval')
-                       ORDER BY position""",
-                    (task_id, task_id, step_id),
+                all_steps = db.execute(
+                    "SELECT step_id, capability, dependencies_json, state FROM agent_steps WHERE task_id = ? ORDER BY position",
+                    (task_id,),
                 ).fetchall()
-                db.execute(
-                    """UPDATE agent_steps
-                       SET state = 'skipped', finished_at = ?,
-                           error = 'Skipped because an earlier task step failed.'
-                       WHERE task_id = ? AND position > (
-                           SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?
-                       ) AND state IN ('pending', 'ready', 'awaiting_approval')""",
-                    (_now(), task_id, task_id, step_id),
-                )
+                failed_ids = {step_id}
+                dependent_ids: set[str] = set()
+                changed = True
+                while changed:
+                    changed = False
+                    for candidate in all_steps:
+                        if candidate["step_id"] in failed_ids or candidate["step_id"] in dependent_ids:
+                            continue
+                        dependencies = json.loads(candidate["dependencies_json"] or "[]")
+                        if any(dependency in failed_ids or dependency in dependent_ids for dependency in dependencies):
+                            if candidate["state"] in {"pending", "ready", "awaiting_approval"}:
+                                dependent_ids.add(candidate["step_id"])
+                                changed = True
+                downstream = [item for item in all_steps if item["step_id"] in dependent_ids]
+                if dependent_ids:
+                    placeholders = ",".join("?" for _ in dependent_ids)
+                    db.execute(
+                        f"""UPDATE agent_steps SET state = 'skipped', finished_at = ?,
+                            error = 'Skipped because a required dependency failed.'
+                            WHERE task_id = ? AND step_id IN ({placeholders})
+                            AND state IN ('pending', 'ready', 'awaiting_approval')""",
+                        (_now(), task_id, *sorted(dependent_ids)),
+                    )
                 for skipped in downstream:
                     self._record_audit_event(
                         db, task_id, "step_skipped", step_id=skipped["step_id"],
@@ -785,7 +890,7 @@ class AgentRuntime:
                         metadata={
                             "capability": skipped["capability"],
                             "state": "skipped",
-                            "outcome": "downstream_failure",
+                            "outcome": "dependency_failure",
                         },
                     )
             remaining = db.execute(
@@ -796,15 +901,20 @@ class AgentRuntime:
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'",
                 (task_id,),
             ).fetchone()["count"]
+            running = db.execute(
+                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'",
+                (task_id,),
+            ).fetchone()["count"]
             failed = db.execute(
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'failed'",
                 (task_id,),
             ).fetchone()["count"]
             task_state = (
-                "failed" if failed else
+                "running" if running else
                 "awaiting_approval" if waiting_approval else
-                "completed" if remaining == 0 else
-                "ready"
+                "ready" if remaining > 0 else
+                "failed" if failed else
+                "completed"
             )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (task_state, _now(), task_id))
             db.commit()
@@ -949,12 +1059,28 @@ class AgentRuntime:
                 (task_id,),
             ).fetchall()
         step_items = [self._step_dict(row) for row in steps]
+        step_by_id = {item["step_id"]: item for item in step_items}
+        for item in step_items:
+            blocked_by = [
+                dependency for dependency in item["depends_on"]
+                if dependency not in step_by_id
+                or step_by_id[dependency]["state"] != "completed"
+                or not isinstance(step_by_id[dependency].get("receipt"), dict)
+                or step_by_id[dependency]["receipt"].get("execution_success") is not True
+            ]
+            item["blocked_by"] = blocked_by
+            item["dependencies_satisfied"] = not blocked_by
         terminal = {"completed", "failed", "skipped"}
         completed_count = sum(1 for item in step_items if item["state"] == "completed")
         remaining = [item for item in step_items if item["state"] not in terminal]
         active = next((item for item in remaining if item["state"] == "running"), None)
+        runnable = [
+            item for item in remaining
+            if item["dependencies_satisfied"]
+            and item["state"] in {"pending", "ready"}
+        ]
         terminal_task = task["state"] in {"completed", "failed", "cancelled"}
-        next_item = None if terminal_task else (active or (remaining[0] if remaining else None))
+        next_item = None if terminal_task else (active or (runnable[0] if runnable else (remaining[0] if remaining else None)))
         task_error = task["error"] or next((
             item["error"] for item in step_items
             if item["state"] == "failed" and item.get("error")
@@ -1067,4 +1193,6 @@ class AgentRuntime:
             "finished_at": row["finished_at"],
             "receipt": json.loads(row["receipt_json"]) if row["receipt_json"] else None,
             "error": row["error"],
+            "depends_on": json.loads(row["dependencies_json"] or "[]"),
+            "expected_outcome": row["expected_outcome"],
         }
