@@ -703,6 +703,13 @@ class AgentRuntime:
                 db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
                 db.commit()
                 return None
+            active_device_claim = db.execute(
+                "SELECT claimed_at FROM agent_steps WHERE task_id = ? AND claimed_by = ? AND state = 'running' LIMIT 1",
+                (task_id, device_id),
+            ).fetchone()
+            if active_device_claim and not _claim_timestamp_is_stale(active_device_claim["claimed_at"]):
+                db.commit()
+                return None
             candidates = db.execute(
                 """SELECT * FROM agent_steps
                    WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'skipped')
