@@ -38,8 +38,8 @@ All routes require an authenticated account session in the Authorization bearer 
 
 ### Remaining Phase 6 work
 1. Add equivalent memory controls to the desktop/web settings UI and visible capture feedback.
-2. Added cross-account concurrent same-key isolation coverage; continue adversarial API validation.
-3. Validate multi-device behavior on real Windows and Android devices (manual device session required).
+2. Added cross-account concurrent same-key isolation coverage, strict API category validation, malformed bearer-header tests, duplicate Remember-command handling, accurate write counts, and ISO expiry validation (invalid expiry is rejected; naive timestamps are normalized to UTC).
+3. Run the full backend tests and CI on the latest commit; validate multi-device behavior on real Windows and Android devices (manual device session required).
 4. Complete privacy/security review before declaring Phase 6 complete.
 
 ### Safety boundaries
