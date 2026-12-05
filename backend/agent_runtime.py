@@ -880,11 +880,16 @@ class AgentRuntime:
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'",
                 (task_id,),
             ).fetchone()["count"]
+            running = db.execute(
+                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'",
+                (task_id,),
+            ).fetchone()["count"]
             failed = db.execute(
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'failed'",
                 (task_id,),
             ).fetchone()["count"]
             task_state = (
+                "running" if running else
                 "awaiting_approval" if waiting_approval else
                 "ready" if remaining > 0 else
                 "failed" if failed else
