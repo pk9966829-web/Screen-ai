@@ -140,7 +140,8 @@ def test_exact_content_duplicates_are_deduplicated_per_account(tmp_path, monkeyp
         "content": "Prefers concise answers",
     }], user_id="account-b")
 
-    assert first == duplicate == isolated == 1
+    assert first == isolated == 1
+    assert duplicate == 0  # deduplicated no-op is not a successful write
     assert len(brain.get_companion_memories(user_id="account-a")) == 1
     assert len(brain.get_companion_memories(user_id="account-b")) == 1
 
@@ -175,7 +176,7 @@ def test_manual_memory_is_protected_from_automatic_conflicting_candidates(tmp_pa
     }], user_id="account-a")
 
     memories = brain.get_companion_memories(user_id="account-a")
-    assert handled == 1
+    assert handled == 0  # protected manual record was not written
     assert len(memories) == 1
     assert memories[0]["content"] == "Prefers concise answers"
     assert memories[0]["source"] == "manual"
