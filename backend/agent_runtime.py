@@ -441,6 +441,23 @@ class AgentRuntime:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     @staticmethod
+    def _record_task_state_change(
+        db: sqlite3.Connection,
+        task_id: str,
+        previous_state: str,
+        new_state: str,
+        *,
+        actor_device_id: str | None = None,
+        outcome: str = "state_transition",
+    ) -> None:
+        if previous_state != new_state:
+            AgentRuntime._record_audit_event(
+                db, task_id, "task_state_changed",
+                actor_device_id=actor_device_id,
+                metadata={"state": new_state, "outcome": outcome},
+            )
+
+    @staticmethod
     def _record_audit_event(
         db: sqlite3.Connection,
         task_id: str,
@@ -700,6 +717,9 @@ class AgentRuntime:
                 "ready"
             )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (state, _now(), task_id))
+            self._record_task_state_change(
+                db, task_id, task["state"], state, outcome="step_approved"
+            )
             db.commit()
         return self.get_task(task_id)
 
@@ -735,6 +755,9 @@ class AgentRuntime:
             db.execute(
                 "UPDATE agent_tasks SET state = 'cancelled', error = ?, updated_at = ? WHERE task_id = ?",
                 ("User declined this approval request.", now, task_id),
+            )
+            self._record_task_state_change(
+                db, task_id, task["state"], "cancelled", outcome="approval_rejected"
             )
             self._record_audit_event(
                 db, task_id, "step_rejected", step_id=step_id,
@@ -833,6 +856,10 @@ class AgentRuntime:
                 (device_id, _now(), task_id, row["step_id"], row["claimed_at"]),
             )
             db.execute("UPDATE agent_tasks SET state = 'running', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+            self._record_task_state_change(
+                db, task_id, task["state"], "running", actor_device_id=device_id,
+                outcome="step_claimed",
+            )
             self._record_audit_event(
                 db, task_id, "step_claimed", step_id=row["step_id"],
                 actor_device_id=device_id,
@@ -980,6 +1007,10 @@ class AgentRuntime:
                 "completed"
             )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (task_state, _now(), task_id))
+            self._record_task_state_change(
+                db, task_id, task_row["state"], task_state, actor_device_id=device_id,
+                outcome="step_result_processed",
+            )
             db.commit()
         return self.get_task(task_id)
 
@@ -997,6 +1028,10 @@ class AgentRuntime:
                 (_now(), task_id),
             )
             if cursor.rowcount > 0:
+                self._record_task_state_change(
+                    db, task_id, task_row["state"], "cancelled",
+                    actor_device_id=task_row["origin_device_id"], outcome="owner_cancelled",
+                )
                 now = _now()
                 db.execute(
                     """UPDATE agent_steps SET state = 'skipped', finished_at = ?,
@@ -1097,6 +1132,9 @@ class AgentRuntime:
                    error = 'Task expired while execution was in progress; the late result will be discarded.'
                    WHERE task_id = ? AND state = 'running'""",
                 (now, task_id),
+            )
+            self._record_task_state_change(
+                db, task_id, task["state"], "failed", outcome="task_expired"
             )
             self._record_audit_event(
                 db, task_id, "task_expired",
