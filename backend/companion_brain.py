@@ -200,6 +200,19 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
             if sensitive:
                 continue
             if user_id:
+                # Exact normalized-content deduplication is intentionally conservative:
+                # avoid fuzzy merges that could erase distinct user facts.
+                normalized_content = re.sub(r"\\s+", " ", content).strip().casefold()
+                duplicate = db.execute(
+                    "SELECT id, memory_key FROM account_companion_memories "
+                    "WHERE user_id = ? AND lower(trim(content)) = ? LIMIT 1",
+                    (user_id, normalized_content),
+                ).fetchone()
+                if duplicate and duplicate["memory_key"] != key:
+                    # An equivalent note already exists under another key; treat this
+                    # candidate as handled without creating a second row.
+                    saved += 1
+                    continue
                 source = candidate.get("source", "model")
                 source = source if source in {"model", "manual", "conversation"} else "model"
                 confidence = candidate.get("confidence", 0.7)
