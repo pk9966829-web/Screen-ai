@@ -87,7 +87,7 @@ def test_final_completion_receipt_is_bound_to_task_and_audit_chain(tmp_path):
     completed = runtime.record_step_verification(
         task["task_id"], "launch", "pc-a",
         {
-            "method": "native_state",
+            "method": "screen.verify_text",
             "evidence": "The requested app is the foreground process.",
             "observed_at": datetime.now(timezone.utc).isoformat(),
         },
