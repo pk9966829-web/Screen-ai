@@ -493,6 +493,36 @@ class AgentRuntime:
             key: value for key, value in (metadata or {}).items()
             if key in allowed_metadata and isinstance(value, (str, int, float, bool))
         }
+        # Completion receipts retain only bounded, non-sensitive step summaries.
+        # Evidence text and action arguments never enter the audit metadata.
+        step_results = (metadata or {}).get("step_results")
+        if isinstance(step_results, list) and len(step_results) <= 30:
+            safe_results = []
+            for item in step_results:
+                if not isinstance(item, dict):
+                    safe_results = []
+                    break
+                step_id = item.get("step_id")
+                execution_success = item.get("execution_success")
+                outcome_verified = item.get("outcome_verified")
+                receipt_sha256 = item.get("receipt_sha256")
+                if (
+                    not isinstance(step_id, str) or not _ID_RE.fullmatch(step_id)
+                    or not isinstance(execution_success, bool)
+                    or not isinstance(outcome_verified, bool)
+                    or not isinstance(receipt_sha256, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", receipt_sha256)
+                ):
+                    safe_results = []
+                    break
+                safe_results.append({
+                    "step_id": step_id,
+                    "execution_success": execution_success,
+                    "outcome_verified": outcome_verified,
+                    "receipt_sha256": receipt_sha256,
+                })
+            if len(safe_results) == len(step_results):
+                safe_metadata["step_results"] = safe_results
         encoded = json.dumps(safe_metadata, ensure_ascii=False)
         if len(encoded) > 2000:
             encoded = "{}"
@@ -1128,13 +1158,13 @@ class AgentRuntime:
             raise AgentRuntimeError("Verification evidence must contain bounded observable details.")
         try:
             parsed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                raise ValueError("timezone required")
-            age_seconds = (datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
-            if age_seconds < -60 or age_seconds > 300:
-                raise ValueError("verification evidence must be fresh")
         except (TypeError, ValueError) as exc:
             raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.") from exc
+        if parsed.tzinfo is None:
+            raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.")
+        age_seconds = (datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+        if age_seconds < -60 or age_seconds > 300:
+            raise AgentRuntimeError("Verification evidence must be fresh (within five minutes).")
         self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
