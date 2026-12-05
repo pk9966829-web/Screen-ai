@@ -334,6 +334,7 @@ class AgentRuntime:
                     retry_at TEXT,
                     last_error_code TEXT,
                     checkpoint_after INTEGER NOT NULL DEFAULT 0,
+                    checkpoint_released INTEGER NOT NULL DEFAULT 0,
                     verification_required INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (task_id, step_id),
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
@@ -379,6 +380,8 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN last_error_code TEXT")
             if "checkpoint_after" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN checkpoint_after INTEGER NOT NULL DEFAULT 0")
+            if "checkpoint_released" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN checkpoint_released INTEGER NOT NULL DEFAULT 0")
             if "verification_required" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN verification_required INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
@@ -835,7 +838,7 @@ class AgentRuntime:
             # A completed checkpoint is a hard barrier: no new work may be
             # claimed after it, even while already-running independent work settles.
             checkpoint_barrier = db.execute(
-                "SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND state = 'completed' ORDER BY position DESC LIMIT 1",
+                "SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND checkpoint_released = 0 AND state = 'completed' ORDER BY position DESC LIMIT 1",
                 (task_id,),
             ).fetchone()
             unfinished_after_checkpoint = db.execute(
@@ -1197,6 +1200,7 @@ class AgentRuntime:
                 or (checkpoint["verification_required"] and receipt.get("outcome_verified") is not True)
             ):
                 raise AgentRuntimeError("Checkpoint cannot be resumed without its required successful execution and outcome verification receipts.")
+            db.execute("UPDATE agent_steps SET checkpoint_released = 1 WHERE task_id = ? AND step_id = ?", (task_id, task["checkpoint_step_id"]))
             db.execute("UPDATE agent_tasks SET state = 'ready', checkpoint_step_id = NULL, updated_at = ? WHERE task_id = ?", (_now(), task_id))
             self._record_audit_event(db, task_id, "checkpoint_resumed", step_id=task["checkpoint_step_id"], actor_device_id=actor_device_id, metadata={"state": "ready", "outcome": "owner_confirmed_continue"})
             self._record_task_state_change(db, task_id, "paused", "ready", actor_device_id=actor_device_id, outcome="checkpoint_resumed")
@@ -1594,5 +1598,6 @@ class AgentRuntime:
             "depends_on": json.loads(row["dependencies_json"] or "[]"),
             "expected_outcome": row["expected_outcome"],
             "checkpoint_after": bool(row["checkpoint_after"]),
+            "checkpoint_released": bool(row["checkpoint_released"]),
             "verification_required": bool(row["verification_required"]),
         }
