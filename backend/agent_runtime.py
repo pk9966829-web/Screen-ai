@@ -665,8 +665,11 @@ class AgentRuntime:
             if not task:
                 raise AgentRuntimeError("Task not found.")
             if self._task_expired(task_id, db):
-                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
-                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before approval.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                now = _now()
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (now, task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before approval.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (now, task_id))
+                self._record_task_state_change(db, task_id, task["state"], "failed", outcome="task_expired")
+                self._record_audit_event(db, task_id, "task_expired", metadata={"state": "failed", "outcome": "expired"})
                 db.commit()
                 raise AgentRuntimeError("Task expired. Create a new request before approving.")
             step = db.execute(
@@ -735,8 +738,11 @@ class AgentRuntime:
             if not task:
                 raise AgentRuntimeError("Task not found.")
             if self._task_expired(task_id, db):
-                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
-                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before rejection.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                now = _now()
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (now, task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before rejection.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (now, task_id))
+                self._record_task_state_change(db, task_id, task["state"], "failed", outcome="task_expired")
+                self._record_audit_event(db, task_id, "task_expired", metadata={"state": "failed", "outcome": "expired"})
                 db.commit()
                 raise AgentRuntimeError("Task expired. It can no longer be approved or rejected.")
             step = db.execute(
