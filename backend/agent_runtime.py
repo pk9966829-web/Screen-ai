@@ -1058,7 +1058,18 @@ class AgentRuntime:
             )
             db.execute("UPDATE agent_tasks SET state = ?, checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?", (task_state, step_id if pause_at_checkpoint else None, _now(), task_id))
             if task_state == "completed":
-                self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_terminal_success"})
+                receipt_rows = db.execute("SELECT step_id, receipt_json FROM agent_steps WHERE task_id = ? ORDER BY position", (task_id,)).fetchall()
+                step_results = []
+                for receipt_row in receipt_rows:
+                    receipt_data = json.loads(receipt_row["receipt_json"] or "{}")
+                    encoded_receipt = json.dumps(receipt_data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    step_results.append({
+                        "step_id": receipt_row["step_id"],
+                        "execution_success": receipt_data.get("execution_success") is True,
+                        "outcome_verified": receipt_data.get("outcome_verified") is True,
+                        "receipt_sha256": hashlib.sha256(encoded_receipt.encode("utf-8")).hexdigest(),
+                    })
+                self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_terminal_success", "step_results": step_results})
             if awaiting_verification:
                 self._record_audit_event(db, task_id, "step_awaiting_verification", step_id=step_id, actor_device_id=device_id, metadata={"state": "awaiting_verification", "outcome": "independent_evidence_required"})
             if pause_at_checkpoint:
@@ -1115,7 +1126,18 @@ class AgentRuntime:
             if pause_checkpoint:
                 self._record_audit_event(db, task_id, "checkpoint_reached", step_id=step_id, actor_device_id=device_id, metadata={"state": "paused", "outcome": "owner_confirmation_required"})
             if new_state == "completed":
-                self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_verified_or_not_required"})
+                receipt_rows = db.execute("SELECT step_id, receipt_json FROM agent_steps WHERE task_id = ? ORDER BY position", (task_id,)).fetchall()
+                step_results = []
+                for receipt_row in receipt_rows:
+                    receipt_data = json.loads(receipt_row["receipt_json"] or "{}")
+                    encoded_receipt = json.dumps(receipt_data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    step_results.append({
+                        "step_id": receipt_row["step_id"],
+                        "execution_success": receipt_data.get("execution_success") is True,
+                        "outcome_verified": receipt_data.get("outcome_verified") is True,
+                        "receipt_sha256": hashlib.sha256(encoded_receipt.encode("utf-8")).hexdigest(),
+                    })
+                self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_verified_or_not_required", "step_results": step_results})
             self._record_task_state_change(db, task_id, task["state"], new_state, actor_device_id=device_id, outcome="outcome_verified")
             db.commit()
         return self.get_task(task_id)
@@ -1351,23 +1373,15 @@ class AgentRuntime:
                 (task_id,),
             ).fetchall()
             completion_event = db.execute(
-                "SELECT occurred_at, event_hash FROM agent_audit_events WHERE task_id = ? AND event_type = 'task_completed' ORDER BY event_id DESC LIMIT 1",
+                "SELECT occurred_at, event_hash, metadata_json FROM agent_audit_events WHERE task_id = ? AND event_type = 'task_completed' ORDER BY event_id DESC LIMIT 1",
                 (task_id,),
             ).fetchone()
         audit_rows = list(reversed(audit_rows))
         step_items = [self._step_dict(row) for row in steps]
         completion_receipt = None
         if task["state"] == "completed" and completion_event:
-            step_results = []
-            for item in step_items:
-                receipt_data = item.get("receipt") if isinstance(item.get("receipt"), dict) else {}
-                encoded_receipt = json.dumps(receipt_data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                step_results.append({
-                    "step_id": item["step_id"],
-                    "execution_success": receipt_data.get("execution_success") is True,
-                    "outcome_verified": receipt_data.get("outcome_verified") is True,
-                    "receipt_sha256": hashlib.sha256(encoded_receipt.encode("utf-8")).hexdigest(),
-                })
+            completion_metadata = json.loads(completion_event["metadata_json"] or "{}")
+            step_results = completion_metadata.get("step_results", [])
             receipt_payload = {
                 "task_id": task["task_id"],
                 "goal": task["goal"],
