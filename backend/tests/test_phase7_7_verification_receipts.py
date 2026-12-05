@@ -205,3 +205,46 @@ def test_decomposition_contract_carries_checkpoint_and_verification_flags():
     payload["steps"][0]["verification_required"] = "yes"
     with pytest.raises(DecompositionValidationError, match="boolean"):
         decompose_goal_plan(payload)
+
+
+def test_verification_rejects_stale_observation(tmp_path):
+    runtime = AgentRuntime(tmp_path / "stale_evidence.db")
+    task = runtime.create_task("Reject stale verification", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    runtime.record_step_result(task["task_id"], "launch", "pc-a", True, False, {"executor_accepted": True})
+    with pytest.raises(AgentRuntimeError, match="fresh"):
+        runtime.record_step_verification(
+            task["task_id"], "launch", "pc-a",
+            {
+                "method": "screen.verify_text",
+                "evidence": "Old observation must not count.",
+                "observed_at": "2020-01-01T00:00:00+00:00",
+            },
+        )
+
+
+def test_verification_must_be_submitted_by_device_holding_claim(tmp_path):
+    runtime = AgentRuntime(tmp_path / "wrong_device.db")
+    task = runtime.create_task("Reject another device", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    runtime.record_step_result(task["task_id"], "launch", "pc-a", True, False, {"executor_accepted": True})
+    with pytest.raises(AgentRuntimeError, match="holding the step claim"):
+        runtime.record_step_verification(
+            task["task_id"], "launch", "phone-b",
+            {
+                "method": "screen.verify_text",
+                "evidence": "A different device cannot attest to the local screen.",
+                "observed_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+
+
+def test_completion_receipt_not_issued_while_verification_is_pending(tmp_path):
+    runtime = AgentRuntime(tmp_path / "pending_receipt.db")
+    task = runtime.create_task("Wait for verification", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    pending = runtime.record_step_result(
+        task["task_id"], "launch", "pc-a", True, False, {"executor_accepted": True}
+    )
+    assert pending["state"] == "awaiting_verification"
+    assert pending["completion_receipt"] is None
