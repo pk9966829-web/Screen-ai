@@ -154,7 +154,7 @@ def test_api_writes_correct_memory_provenance(tmp_path, monkeypatch):
     headers = {"Authorization": "Bearer token"}
 
     manual = client.post("/personal-memory", headers=headers, json={
-        "category": "preference", "content": "I prefer concise technical explanations"
+        "category": "preference", "content": "Prefers concise technical explanations"
     })
     assert manual.status_code == 200
     manual_memory = next(
