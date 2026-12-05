@@ -1019,12 +1019,28 @@ class AgentRuntime:
                 (task_id,),
             ).fetchall()
         step_items = [self._step_dict(row) for row in steps]
+        step_by_id = {item["step_id"]: item for item in step_items}
+        for item in step_items:
+            blocked_by = [
+                dependency for dependency in item["depends_on"]
+                if dependency not in step_by_id
+                or step_by_id[dependency]["state"] != "completed"
+                or not isinstance(step_by_id[dependency].get("receipt"), dict)
+                or step_by_id[dependency]["receipt"].get("execution_success") is not True
+            ]
+            item["blocked_by"] = blocked_by
+            item["dependencies_satisfied"] = not blocked_by
         terminal = {"completed", "failed", "skipped"}
         completed_count = sum(1 for item in step_items if item["state"] == "completed")
         remaining = [item for item in step_items if item["state"] not in terminal]
         active = next((item for item in remaining if item["state"] == "running"), None)
+        runnable = [
+            item for item in remaining
+            if item["dependencies_satisfied"]
+            and item["state"] in {"pending", "ready"}
+        ]
         terminal_task = task["state"] in {"completed", "failed", "cancelled"}
-        next_item = None if terminal_task else (active or (remaining[0] if remaining else None))
+        next_item = None if terminal_task else (active or (runnable[0] if runnable else (remaining[0] if remaining else None)))
         task_error = task["error"] or next((
             item["error"] for item in step_items
             if item["state"] == "failed" and item.get("error")
