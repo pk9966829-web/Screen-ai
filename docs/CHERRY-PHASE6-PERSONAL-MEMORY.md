@@ -34,7 +34,7 @@ All routes require an authenticated account session in the Authorization bearer 
 - Conversational exact-match Remember/Forget commands (Remember requires opt-in).
 - Memory provenance (`model`, `manual`, `conversation`), bounded confidence, optional expiry and expired-entry exclusion.
 - Conservative per-account normalized-content deduplication and conflict handling that protects manual entries from automatic overwrite.
-- Phase 6.4 privacy tests for untrusted-memory prompt injection boundaries, deletion propagation into subsequent prompts, per-account retention limits, and additive migration compatibility.
+- Phase 6.4 privacy tests for untrusted-memory prompt injection boundaries, deletion propagation into subsequent prompts, per-account retention limits, additive migration compatibility, concurrent same-key writes, foreign-account read/edit/delete isolation, and API payload bounds/type validation.
 
 ### Remaining Phase 6 work
 1. Add equivalent memory controls to the desktop/web settings UI and visible capture feedback.
