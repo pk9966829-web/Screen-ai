@@ -1032,7 +1032,7 @@ class AgentRuntime:
             ).fetchone()["count"]
             checkpoint = db.execute("SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND state = 'completed' ORDER BY position DESC LIMIT 1", (task_id,)).fetchone()
             has_unfinished = db.execute("SELECT 1 FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','running') LIMIT 1", (task_id,)).fetchone()
-            pause_at_checkpoint = bool(completed and checkpoint and checkpoint["step_id"] == step_id and has_unfinished)
+            pause_at_checkpoint = bool(checkpoint and has_unfinished and not running and not failed)
             task_state = (
                 "paused" if pause_at_checkpoint else
                 "running" if running else
@@ -1361,6 +1361,7 @@ class AgentRuntime:
             "current_step": active,
             "next_step": next_item,
             "waiting_for_approval": any(item["state"] == "awaiting_approval" for item in step_items),
+            "waiting_for_checkpoint": task["state"] == "paused",
             "audit_events": [
                 {
                     "event_id": row["event_id"],
