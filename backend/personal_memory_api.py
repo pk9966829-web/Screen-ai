@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
@@ -29,6 +30,10 @@ class MemoryWriteRequest(BaseModel):
     category: str = Field(default="other", max_length=32)
 
 
+class MemoryCommandRequest(BaseModel):
+    command: str = Field(min_length=3, max_length=500)
+
+
 def _account(authorization: str | None) -> dict[str, Any]:
     scheme, separator, token = (authorization or "").partition(" ")
     if not separator or scheme.lower() != "bearer" or not token.strip():
@@ -42,6 +47,10 @@ def _account(authorization: str | None) -> dict[str, Any]:
 def _memory_key(content: str) -> str:
     digest = hashlib.sha256(" ".join(content.split()).casefold().encode("utf-8")).hexdigest()[:24]
     return f"user_note_{digest}"
+
+
+def _normalized(content: str) -> str:
+    return " ".join(content.split()).casefold().strip()
 
 
 @router.get("/settings")
@@ -93,6 +102,65 @@ def create_personal_memory(
             detail="This memory is invalid or contains information CHERRY AI is not allowed to store.",
         )
     return {"success": True, "memories": get_companion_memories(user_id=account["user_id"])}
+
+
+@router.post("/command")
+def run_memory_command(
+    request: MemoryCommandRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Handle literal Remember/Forget commands without an LLM interpreting account data."""
+    account = _account(authorization)
+    raw = " ".join(request.command.split()).strip()
+    remember = re.fullmatch(r"(?:please\s+)?remember(?:\s+that)?\s*[:,-]?\s*(.+)", raw, re.I)
+    forget = re.fullmatch(r"(?:please\s+)?forget(?:\s+that)?\s*[:,-]?\s*(.+)", raw, re.I)
+
+    if remember:
+        if not get_memory_settings(account["user_id"])["enabled"]:
+            return {
+                "success": False,
+                "action": "remember",
+                "reason": "memory_disabled",
+                "message": "Personal Memory is off. Enable it in settings before using conversational Remember commands.",
+            }
+        content = remember.group(1).strip().rstrip(".")
+        if len(content) < 3 or len(content) > 300:
+            raise HTTPException(status_code=422, detail="Remember command content must be 3–300 characters.")
+        saved = _save_memory_candidates(
+            [{"key": _memory_key(content), "category": "other", "content": content}],
+            user_id=account["user_id"],
+        )
+        if saved != 1:
+            raise HTTPException(status_code=422, detail="This content is invalid or contains sensitive information.")
+        return {"success": True, "action": "remember", "message": "Saved that memory.", "memory": next(
+            item for item in get_companion_memories(user_id=account["user_id"])
+            if item["memory_key"] == _memory_key(content)
+        )}
+
+    if forget:
+        target = _normalized(forget.group(1).rstrip("."))
+        if len(target) < 3:
+            raise HTTPException(status_code=422, detail="Specify the memory text to forget.")
+        matches = [
+            item for item in get_companion_memories(user_id=account["user_id"])
+            if _normalized(item["content"]) == target
+        ]
+        if len(matches) != 1:
+            return {
+                "success": False,
+                "action": "forget",
+                "reason": "not_found" if not matches else "ambiguous",
+                "message": "I couldn't find one exact matching memory. Open the memory manager to review and delete it.",
+            }
+        removed = delete_companion_memory(matches[0]["id"], user_id=account["user_id"])
+        return {"success": bool(removed), "action": "forget", "deleted": bool(removed),
+                "message": "Deleted that memory." if removed else "Memory was not deleted."}
+
+    return {
+        "success": False,
+        "reason": "unsupported_command",
+        "message": "Use a direct command such as ‘Remember that I prefer concise answers’ or ‘Forget that I prefer concise answers’.",
+    }
 
 
 @router.put("/{memory_id}")
