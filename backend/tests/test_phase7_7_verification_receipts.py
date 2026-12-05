@@ -159,3 +159,27 @@ def test_completion_receipt_remains_stable_after_sensitive_step_receipt_redactio
         )
     after_redaction = runtime.get_task(task["task_id"])
     assert after_redaction["completion_receipt"]["receipt_hash"] == original
+
+
+def test_untrusted_verified_boolean_or_receipt_cannot_bypass_required_verification(tmp_path):
+    runtime = AgentRuntime(tmp_path / "verification_bypass.db")
+    task = runtime.create_task("Require independent verification", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    result = runtime.record_step_result(
+        task["task_id"], "launch", "pc-a", True, True,
+        {
+            "executor_accepted": True,
+            "verification": {"verified": True, "method": "model_guess", "evidence": "Looks good"},
+        },
+    )
+    assert result["state"] == "awaiting_verification"
+    assert result["steps"][0]["receipt"]["outcome_verified"] is False
+    with pytest.raises(AgentRuntimeError, match="holding the step claim"):
+        runtime.record_step_verification(
+            task["task_id"], "launch", "different-device",
+            {
+                "method": "native_state",
+                "evidence": "The app is foreground.",
+                "observed_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
