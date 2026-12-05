@@ -624,6 +624,7 @@ class AgentRuntime:
                     (stored_idempotency_key,),
                 ).fetchone()
                 if existing:
+                    db.commit()
                     return self.get_task(existing["task_id"])
             db.execute(
                 """INSERT INTO agent_tasks
