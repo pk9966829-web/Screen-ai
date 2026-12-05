@@ -773,3 +773,23 @@ def record_agent_step_result(
         request.retryable,
     )
     return {"success": True, "task": task}
+
+@router.post("/tasks/{task_id}/steps/{step_id}/verify")
+def verify_agent_step_outcome(
+    task_id: str,
+    step_id: str,
+    request: DeviceStepResultRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Submit independent bounded evidence for an execution step awaiting verification."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if task.get("owner_user_id") != device.get("user_id"):
+        raise HTTPException(status_code=403, detail="This task belongs to another VOSI account.")
+    if request.verified is not True:
+        raise HTTPException(status_code=422, detail="Outcome verification must explicitly be successful.")
+    verified = _runtime_call(
+        runtime.record_step_verification,
+        task_id, step_id, device["device_id"], request.receipt or {},
+    )
+    return {"success": True, "task": verified}
