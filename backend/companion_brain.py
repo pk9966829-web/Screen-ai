@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -212,7 +213,7 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
                     # count a deduplicated no-op as a successful write.
                     continue
                 source = candidate.get("source", "model")
-                source = source if source in {"model", "manual", "conversation"} else "model"
+                source = source if isinstance(source, str) and source in {"model", "manual", "conversation"} else "model"
                 # User-authored memories are authoritative: automatic model or
                 # conversational candidates must not silently overwrite them.
                 existing = db.execute(
@@ -223,7 +224,11 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
                     # Protected manual records are intentionally left unchanged.
                     continue
                 confidence = candidate.get("confidence", 0.7)
-                if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+                if (
+                    isinstance(confidence, bool)
+                    or not isinstance(confidence, (int, float))
+                    or not math.isfinite(float(confidence))
+                ):
                     confidence = 0.7
                 confidence = max(0.0, min(float(confidence), 1.0))
                 expires_at = candidate.get("expires_at")
