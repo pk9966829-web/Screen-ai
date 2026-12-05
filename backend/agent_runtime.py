@@ -347,6 +347,20 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN receipt_expires_at TEXT")
             if "dependencies_json" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN dependencies_json TEXT NOT NULL DEFAULT '[]'")
+                # Existing tasks were strictly sequential before dependency graphs
+                # existed. Preserve that behavior instead of silently treating every
+                # migrated legacy step as independent.
+                legacy_steps = db.execute(
+                    "SELECT task_id, step_id, position FROM agent_steps ORDER BY task_id, position"
+                ).fetchall()
+                previous_by_task: dict[str, str] = {}
+                for legacy_step in legacy_steps:
+                    previous = previous_by_task.get(legacy_step["task_id"])
+                    db.execute(
+                        "UPDATE agent_steps SET dependencies_json = ? WHERE task_id = ? AND step_id = ?",
+                        (json.dumps([previous] if previous else []), legacy_step["task_id"], legacy_step["step_id"]),
+                    )
+                    previous_by_task[legacy_step["task_id"]] = legacy_step["step_id"]
             if "expected_outcome" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN expected_outcome TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
