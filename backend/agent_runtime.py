@@ -466,7 +466,12 @@ class AgentRuntime:
                 raise AgentRuntimeError("Each step needs a title of 1 to 200 characters.")
             if not isinstance(arguments, dict) or len(json.dumps(arguments, ensure_ascii=False)) > 10000:
                 raise AgentRuntimeError("Step arguments must be an object under 10 KB.")
-            dependencies = raw.get("depends_on", [])
+            # Callers predating Phase 7.2 supplied only an ordered list.
+            # Preserve their sequential semantics; an explicit [] means independent.
+            dependencies = raw.get(
+                "depends_on",
+                [normalized[-1]["step_id"]] if normalized else [],
+            )
             if (not isinstance(dependencies, list) or len(dependencies) > 5
                     or any(not isinstance(dep, str) or not dep or len(dep) > 100 for dep in dependencies)
                     or len(set(dependencies)) != len(dependencies)
