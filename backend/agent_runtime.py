@@ -1078,7 +1078,7 @@ class AgentRuntime:
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'failed'",
                 (task_id,),
             ).fetchone()["count"]
-            checkpoint = db.execute("SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND state = 'completed' ORDER BY position DESC LIMIT 1", (task_id,)).fetchone()
+            checkpoint = db.execute("SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND checkpoint_released = 0 AND state = 'completed' ORDER BY position DESC LIMIT 1", (task_id,)).fetchone()
             has_unfinished = db.execute("SELECT 1 FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','awaiting_verification','running') LIMIT 1", (task_id,)).fetchone()
             pause_at_checkpoint = bool(checkpoint and has_unfinished and not running and not failed)
             task_state = (
