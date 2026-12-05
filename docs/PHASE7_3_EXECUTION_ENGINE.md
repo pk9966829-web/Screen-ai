@@ -6,7 +6,7 @@ Persist the Phase 7.2 dependency graph and expected outcomes in the durable task
 ## Runtime contract
 - Task creation validates every dependency as a unique reference to an earlier step, with at most five dependencies per step. Unknown, forward, self, duplicate, and cyclic dependencies are rejected.
 - SQLite migrations add `dependencies_json` and `expected_outcome` to existing task-step rows. Existing legacy task rows migrate to a sequential predecessor chain, preserving their pre-Phase-7.3 ordering semantics; newly created independent steps use an empty dependency list.
-- A step with no dependencies is independently runnable. A step with dependencies remains blocked until every predecessor is completed with a successful execution receipt (`execution_success=true`).
+- A step with an explicit empty dependency list is independently runnable. A step with dependencies remains blocked until every predecessor is completed with a successful execution receipt (`execution_success=true`). Older task payloads that omit `depends_on` retain their previous sequential behavior.
 - Device polling and the atomic claim operation apply the same dependency and device capability/platform checks. The database write lock prevents two devices from claiming the same step concurrently.
 - Independent steps can progress on different paired devices without waiting for unrelated work.
 - A failed step skips only its transitive dependency descendants. Independent pending steps remain eligible; the task is terminally failed only after remaining independent work is terminal.
