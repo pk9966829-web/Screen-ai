@@ -1,10 +1,11 @@
 """Phase 7.1 side-effect-free goal planner contract."""
 from __future__ import annotations
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Mapping
 
 MAX_GOAL_LENGTH = 1200
-MAX_STEP_COUNT = 20
+MAX_STEP_COUNT = 10
 
 @dataclass(frozen=True)
 class GoalStep:
@@ -20,6 +21,7 @@ class GoalPlan:
     intent: str
     steps: tuple[GoalStep, ...]
     clarification: str | None = None
+    scheduled_at: str | None = None
 
 class GoalPlanValidationError(ValueError):
     pass
@@ -36,7 +38,7 @@ def validate_goal_plan(payload: Mapping[str, Any]) -> GoalPlan:
     """Validate model interpretation only; never dispatch or authorize."""
     if not isinstance(payload, Mapping):
         raise GoalPlanValidationError("plan must be an object")
-    allowed = {"goal", "intent", "steps", "clarification"}
+    allowed = {"goal", "intent", "steps", "clarification", "scheduled_at"}
     if set(payload) - allowed:
         raise GoalPlanValidationError("unsupported plan fields")
     goal = _text(payload.get("goal"), "goal", MAX_GOAL_LENGTH)
@@ -46,8 +48,7 @@ def validate_goal_plan(payload: Mapping[str, Any]) -> GoalPlan:
     raw_steps = payload.get("steps", [])
     if not isinstance(raw_steps, list) or len(raw_steps) > MAX_STEP_COUNT:
         raise GoalPlanValidationError("steps must be a bounded list")
-    steps = []
-    seen = set()
+    steps, seen = [], set()
     expected = {"step_id", "title", "capability", "target_platform", "arguments"}
     for i, item in enumerate(raw_steps):
         if not isinstance(item, Mapping) or set(item) != expected:
@@ -72,4 +73,16 @@ def validate_goal_plan(payload: Mapping[str, Any]) -> GoalPlan:
         clarification = _text(clarification, "clarification", 500)
     elif clarification is not None:
         raise GoalPlanValidationError("clarification is only allowed for clarification_required")
-    return GoalPlan(goal, intent, tuple(steps), clarification)
+    scheduled_at = payload.get("scheduled_at")
+    if scheduled_at is not None:
+        scheduled_at = _text(scheduled_at, "scheduled_at", 64)
+        try:
+            parsed = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise GoalPlanValidationError("scheduled_at must be ISO-8601") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise GoalPlanValidationError("scheduled_at must include a timezone")
+        scheduled_at = parsed.isoformat()
+    if intent != "actionable" and scheduled_at is not None:
+        raise GoalPlanValidationError("only actionable intent may be scheduled")
+    return GoalPlan(goal, intent, tuple(steps), clarification, scheduled_at)
