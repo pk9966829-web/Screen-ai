@@ -611,7 +611,7 @@ class AgentRuntime:
                     or json.loads(predecessor_by_id[dependency]["receipt_json"] or "null").get("execution_success") is not True
                     for dependency in dependencies
                 ):
-                    raise AgentRuntimeError("This action cannot be approved until its dependencies have successful execution receipts.")
+                    raise AgentRuntimeError("This action cannot be approved until earlier task steps (its dependencies) have successful execution receipts.")
             if step["state"] != "awaiting_approval":
                 raise AgentRuntimeError("This step is not awaiting approval.")
             db.execute(
