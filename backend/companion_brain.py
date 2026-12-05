@@ -533,20 +533,23 @@ def _safe_task_plan(
     steps = plan["steps"]
     if not goal or not 1 <= len(steps) <= 10:
         return None
-    # Backward compatibility for trusted internal callers and older planner
-    # payloads that predate Phase 7.2's explicit decomposition metadata. Only
-    # apply the legacy defaults when every step omits all three new fields;
-    # partially populated or malformed modern decompositions remain rejected.
+    # Backward compatibility for trusted internal callers and planner payloads
+    # created before Phase 7.2 added dependency/outcome metadata. Older callers
+    # may already provide stable step IDs, so preserve them when present. Apply
+    # defaults only when BOTH new fields are absent from EVERY step; mixed or
+    # partially populated modern metadata remains invalid and is rejected by
+    # the decomposition contract.
     legacy_decomposition = all(
         isinstance(step, dict)
-        and not any(key in step for key in ("step_id", "depends_on", "expected_outcome"))
+        and "depends_on" not in step
+        and "expected_outcome" not in step
         for step in steps
     )
     if legacy_decomposition:
         legacy_steps = []
         previous_step_id = None
         for index, raw_step in enumerate(steps, start=1):
-            step_id = f"legacy-{index}"
+            step_id = raw_step.get("step_id") or f"legacy-{index}"
             title = str(raw_step.get("title") or "").strip()
             legacy_steps.append({
                 **raw_step,
