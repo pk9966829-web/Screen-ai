@@ -259,3 +259,14 @@ def test_memory_api_rejects_unknown_categories_on_create_and_update(tmp_path, mo
     assert len(stored) == 1
     assert stored[0]["category"] == "preference"
     assert stored[0]["content"] == "Prefers concise technical explanations"
+
+
+
+def test_memory_api_rejects_malformed_authorization_headers(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    client = _client()
+
+    for header in ("", "Basic token", "Bearer", "Bearer    ", "token"):
+        headers = {"Authorization": header} if header else {}
+        response = client.get("/personal-memory", headers=headers)
+        assert response.status_code == 401
