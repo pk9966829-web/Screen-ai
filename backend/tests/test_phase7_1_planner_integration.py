@@ -123,3 +123,14 @@ def test_scheduled_at_accepts_timezone_aware_iso8601():
     payload["scheduled_at"] = "2026-12-06T09:00:00+05:30"
     result = validate_goal_plan(payload)
     assert result.scheduled_at == "2026-12-06T09:00:00+05:30"
+
+
+def test_unexpected_top_level_model_fields_are_rejected(monkeypatch):
+    output = model_payload()
+    output["runtime_override"] = {"approved": True}
+    monkeypatch.setattr(planner, "_call_model", lambda _request: output)
+    runtime = FakeRuntime()
+    result = planner.plan_from_nl("Set phone volume to 60 percent", runtime, paired(), user_id="user-a")
+    assert result.task is None
+    assert "exactly plan and decomposition" in result.error
+    assert runtime.created is None
