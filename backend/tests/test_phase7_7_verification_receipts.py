@@ -117,7 +117,7 @@ def test_verification_api_accepts_only_authenticated_claiming_device(monkeypatch
     monkeypatch.setattr(agent_api, "runtime", runtime)
     monkeypatch.setattr(
         agent_api, "_authorize_device",
-        lambda _authorization: {"device_id": "pc-a", "user_id": "account-a"},
+        lambda _authorization: {"device_id": "pc-a", "user_id": "account-a", "capabilities": ["screen.verify_text"]},
     )
     app = FastAPI()
     app.include_router(agent_api.router)
@@ -125,13 +125,9 @@ def test_verification_api_accepts_only_authenticated_claiming_device(monkeypatch
         f"/agent/tasks/{task['task_id']}/steps/launch/verify",
         headers={"Authorization": "Bearer test"},
         json={
-            "success": True,
-            "verified": True,
-            "receipt": {
-                "method": "screen.verify_text",
-                "evidence": "Calculator title is visible in the foreground.",
-                "observed_at": datetime.now(timezone.utc).isoformat(),
-            },
+            "method": "screen.verify_text",
+            "evidence": "Calculator title is visible in the foreground.",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
         },
     )
     assert response.status_code == 200
