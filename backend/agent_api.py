@@ -541,6 +541,45 @@ def reject_desktop_task_step(task_id: str, step_id: str, authorization: str | No
     return {"success": True, "task": _runtime_call(runtime.reject_step, task_id, step_id)}
 
 
+@router.get("/tasks/{task_id}/events")
+def list_agent_task_events(
+    task_id: str,
+    limit: int = 50,
+    before_event_id: int | None = None,
+    authorization: str | None = Header(default=None),
+):
+    """Read a bounded, account-scoped page of immutable task lifecycle events."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if (
+        task.get("owner_user_id") != device.get("user_id")
+        or (not device.get("user_id") and task.get("origin_device_id") != device.get("device_id"))
+    ):
+        raise HTTPException(status_code=403, detail="This task belongs to another account or device.")
+    page = _runtime_call(
+        runtime.list_audit_events, task_id, limit, before_event_id,
+        user_id=device.get("user_id"),
+    )
+    return {"success": True, **page}
+
+
+@router.get("/tasks/{task_id}/events/verify")
+def verify_agent_task_event_ledger(
+    task_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """Verify the complete task event hash chain without returning private event content."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if (
+        task.get("owner_user_id") != device.get("user_id")
+        or (not device.get("user_id") and task.get("origin_device_id") != device.get("device_id"))
+    ):
+        raise HTTPException(status_code=403, detail="This task belongs to another account or device.")
+    integrity = _runtime_call(runtime.verify_audit_chain, task_id)
+    return {"success": True, "integrity": integrity}
+
+
 @router.get("/tasks/{task_id}")
 def get_agent_task(task_id: str, authorization: str | None = Header(default=None)):
     _authorize(authorization)

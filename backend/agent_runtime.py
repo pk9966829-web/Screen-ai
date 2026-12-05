@@ -5,6 +5,7 @@ Adapters must be registered separately and must return verified execution receip
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -376,6 +377,43 @@ class AgentRuntime:
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
                 )"""
             )
+            audit_columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_audit_events)").fetchall()}
+            if "prev_hash" not in audit_columns:
+                db.execute("ALTER TABLE agent_audit_events ADD COLUMN prev_hash TEXT NOT NULL DEFAULT ''")
+            if "event_hash" not in audit_columns:
+                db.execute("ALTER TABLE agent_audit_events ADD COLUMN event_hash TEXT NOT NULL DEFAULT ''")
+            previous_by_task: dict[str, str] = {}
+            legacy_events = db.execute(
+                """SELECT event_id, task_id, step_id, event_type, actor_device_id,
+                          occurred_at, metadata_json, prev_hash, event_hash
+                   FROM agent_audit_events ORDER BY task_id, event_id"""
+            ).fetchall()
+            for event in legacy_events:
+                previous = previous_by_task.get(event["task_id"], "")
+                if not event["event_hash"]:
+                    digest = self._audit_event_digest(
+                        event["event_id"], event["task_id"], event["step_id"],
+                        event["event_type"], event["actor_device_id"],
+                        event["occurred_at"], event["metadata_json"], previous,
+                    )
+                    db.execute(
+                        "UPDATE agent_audit_events SET prev_hash = ?, event_hash = ? WHERE event_id = ?",
+                        (previous, digest, event["event_id"]),
+                    )
+                    previous_by_task[event["task_id"]] = digest
+                else:
+                    previous_by_task[event["task_id"]] = event["event_hash"]
+            db.execute(
+                """CREATE TRIGGER IF NOT EXISTS agent_audit_events_no_update
+                   BEFORE UPDATE ON agent_audit_events
+                   WHEN OLD.event_hash != ''
+                   BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END"""
+            )
+            db.execute(
+                """CREATE TRIGGER IF NOT EXISTS agent_audit_events_no_delete
+                   BEFORE DELETE ON agent_audit_events
+                   BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END"""
+            )
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_audit_task_event ON agent_audit_events(task_id, event_id)")
             db.commit()
 
@@ -385,6 +423,39 @@ class AgentRuntime:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA busy_timeout = 10000")
         return db
+
+    @staticmethod
+    def _audit_event_digest(
+        event_id: int, task_id: str, step_id: str | None, event_type: str,
+        actor_device_id: str | None, occurred_at: str, metadata_json: str, prev_hash: str,
+    ) -> str:
+        payload = json.dumps(
+            {
+                "event_id": event_id, "task_id": task_id, "step_id": step_id,
+                "event_type": event_type, "actor_device_id": actor_device_id,
+                "occurred_at": occurred_at, "metadata_json": metadata_json,
+                "prev_hash": prev_hash,
+            },
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _record_task_state_change(
+        db: sqlite3.Connection,
+        task_id: str,
+        previous_state: str,
+        new_state: str,
+        *,
+        actor_device_id: str | None = None,
+        outcome: str = "state_transition",
+    ) -> None:
+        if previous_state != new_state:
+            AgentRuntime._record_audit_event(
+                db, task_id, "task_state_changed",
+                actor_device_id=actor_device_id,
+                metadata={"state": new_state, "outcome": outcome},
+            )
 
     @staticmethod
     def _record_audit_event(
@@ -405,19 +476,26 @@ class AgentRuntime:
         encoded = json.dumps(safe_metadata, ensure_ascii=False)
         if len(encoded) > 2000:
             encoded = "{}"
-        db.execute(
+        occurred_at = _now()
+        previous = db.execute(
+            "SELECT event_hash FROM agent_audit_events WHERE task_id = ? ORDER BY event_id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        previous_hash = previous["event_hash"] if previous else ""
+        cursor = db.execute(
             """INSERT INTO agent_audit_events
-               (task_id, step_id, event_type, actor_device_id, occurred_at, metadata_json)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (task_id, step_id, event_type[:64], actor_device_id, _now(), encoded),
+               (task_id, step_id, event_type, actor_device_id, occurred_at, metadata_json, prev_hash, event_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?, '')""",
+            (task_id, step_id, event_type[:64], actor_device_id, occurred_at, encoded, previous_hash),
         )
-        # Keep only the most recent 100 events per task. The audit records
-        # lifecycle facts and never store raw screen text, arguments, or receipts.
+        event_id = cursor.lastrowid
+        digest = AgentRuntime._audit_event_digest(
+            event_id, task_id, step_id, event_type[:64], actor_device_id,
+            occurred_at, encoded, previous_hash,
+        )
         db.execute(
-            """DELETE FROM agent_audit_events WHERE task_id = ? AND event_id NOT IN
-               (SELECT event_id FROM agent_audit_events WHERE task_id = ?
-                ORDER BY event_id DESC LIMIT 100)""",
-            (task_id, task_id),
+            "UPDATE agent_audit_events SET event_hash = ? WHERE event_id = ? AND event_hash = ''",
+            (digest, event_id),
         )
 
     @staticmethod
@@ -539,12 +617,14 @@ class AgentRuntime:
         is_future = bool(scheduled_at and scheduled_at > now)
         initial_state = "scheduled" if is_future else ("awaiting_approval" if any(s["approval_required"] for s in normalized) else "planned")
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             if idempotency_key:
                 existing = db.execute(
                     "SELECT task_id FROM agent_tasks WHERE idempotency_key = ?",
                     (stored_idempotency_key,),
                 ).fetchone()
                 if existing:
+                    db.commit()
                     return self.get_task(existing["task_id"])
             db.execute(
                 """INSERT INTO agent_tasks
@@ -576,6 +656,7 @@ class AgentRuntime:
                         json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"],
                     ),
                 )
+            db.commit()
         return self.get_task(task_id)
 
     def approve_step(self, task_id: str, step_id: str) -> dict[str, Any]:
@@ -585,8 +666,11 @@ class AgentRuntime:
             if not task:
                 raise AgentRuntimeError("Task not found.")
             if self._task_expired(task_id, db):
-                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
-                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before approval.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                now = _now()
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (now, task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before approval.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (now, task_id))
+                self._record_task_state_change(db, task_id, task["state"], "failed", outcome="task_expired")
+                self._record_audit_event(db, task_id, "task_expired", metadata={"state": "failed", "outcome": "expired"})
                 db.commit()
                 raise AgentRuntimeError("Task expired. Create a new request before approving.")
             step = db.execute(
@@ -637,6 +721,9 @@ class AgentRuntime:
                 "ready"
             )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (state, _now(), task_id))
+            self._record_task_state_change(
+                db, task_id, task["state"], state, outcome="step_approved"
+            )
             db.commit()
         return self.get_task(task_id)
 
@@ -652,8 +739,11 @@ class AgentRuntime:
             if not task:
                 raise AgentRuntimeError("Task not found.")
             if self._task_expired(task_id, db):
-                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
-                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before rejection.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (_now(), task_id))
+                now = _now()
+                db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (now, task_id))
+                db.execute("UPDATE agent_steps SET state = 'skipped', finished_at = ?, error = 'Task expired before rejection.' WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval')", (now, task_id))
+                self._record_task_state_change(db, task_id, task["state"], "failed", outcome="task_expired")
+                self._record_audit_event(db, task_id, "task_expired", metadata={"state": "failed", "outcome": "expired"})
                 db.commit()
                 raise AgentRuntimeError("Task expired. It can no longer be approved or rejected.")
             step = db.execute(
@@ -672,6 +762,9 @@ class AgentRuntime:
             db.execute(
                 "UPDATE agent_tasks SET state = 'cancelled', error = ?, updated_at = ? WHERE task_id = ?",
                 ("User declined this approval request.", now, task_id),
+            )
+            self._record_task_state_change(
+                db, task_id, task["state"], "cancelled", outcome="approval_rejected"
             )
             self._record_audit_event(
                 db, task_id, "step_rejected", step_id=step_id,
@@ -770,6 +863,10 @@ class AgentRuntime:
                 (device_id, _now(), task_id, row["step_id"], row["claimed_at"]),
             )
             db.execute("UPDATE agent_tasks SET state = 'running', updated_at = ? WHERE task_id = ?", (_now(), task_id))
+            self._record_task_state_change(
+                db, task_id, task["state"], "running", actor_device_id=device_id,
+                outcome="step_claimed",
+            )
             self._record_audit_event(
                 db, task_id, "step_claimed", step_id=row["step_id"],
                 actor_device_id=device_id,
@@ -917,6 +1014,10 @@ class AgentRuntime:
                 "completed"
             )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (task_state, _now(), task_id))
+            self._record_task_state_change(
+                db, task_id, task_row["state"], task_state, actor_device_id=device_id,
+                outcome="step_result_processed",
+            )
             db.commit()
         return self.get_task(task_id)
 
@@ -934,6 +1035,10 @@ class AgentRuntime:
                 (_now(), task_id),
             )
             if cursor.rowcount > 0:
+                self._record_task_state_change(
+                    db, task_id, task_row["state"], "cancelled",
+                    actor_device_id=task_row["origin_device_id"], outcome="owner_cancelled",
+                )
                 now = _now()
                 db.execute(
                     """UPDATE agent_steps SET state = 'skipped', finished_at = ?,
@@ -1035,12 +1140,76 @@ class AgentRuntime:
                    WHERE task_id = ? AND state = 'running'""",
                 (now, task_id),
             )
+            self._record_task_state_change(
+                db, task_id, task["state"], "failed", outcome="task_expired"
+            )
             self._record_audit_event(
                 db, task_id, "task_expired",
                 metadata={"state": "failed", "outcome": "expired"},
             )
             db.commit()
             return True
+
+    def verify_audit_chain(self, task_id: str) -> dict[str, Any]:
+        """Verify the append-only hash chain for one task's complete event history."""
+        with self._connect() as db:
+            if not db.execute("SELECT 1 FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone():
+                raise AgentRuntimeError("Task not found.")
+            rows = db.execute(
+                """SELECT event_id, task_id, step_id, event_type, actor_device_id,
+                          occurred_at, metadata_json, prev_hash, event_hash
+                   FROM agent_audit_events WHERE task_id = ? ORDER BY event_id""",
+                (task_id,),
+            ).fetchall()
+        previous = ""
+        for row in rows:
+            expected = self._audit_event_digest(
+                row["event_id"], row["task_id"], row["step_id"], row["event_type"],
+                row["actor_device_id"], row["occurred_at"], row["metadata_json"], previous,
+            )
+            if row["prev_hash"] != previous or row["event_hash"] != expected:
+                return {"valid": False, "event_count": len(rows), "invalid_event_id": row["event_id"]}
+            previous = row["event_hash"]
+        return {"valid": True, "event_count": len(rows), "invalid_event_id": None}
+
+    def list_audit_events(
+        self, task_id: str, limit: int = 50, before_event_id: int | None = None,
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return a bounded chronological page from the durable audit ledger."""
+        limit = max(1, min(int(limit), 100))
+        with self._connect() as db:
+            task = db.execute("SELECT owner_user_id FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if not task or (user_id is not None and task["owner_user_id"] != user_id):
+                raise AgentRuntimeError("Task not found.")
+            total = db.execute(
+                "SELECT COUNT(*) AS count FROM agent_audit_events WHERE task_id = ?", (task_id,)
+            ).fetchone()["count"]
+            if before_event_id is None:
+                rows = db.execute(
+                    "SELECT * FROM agent_audit_events WHERE task_id = ? ORDER BY event_id DESC LIMIT ?",
+                    (task_id, limit + 1),
+                ).fetchall()
+            else:
+                if not isinstance(before_event_id, int) or before_event_id < 1:
+                    raise AgentRuntimeError("before_event_id must be a positive event ID.")
+                rows = db.execute(
+                    """SELECT * FROM agent_audit_events WHERE task_id = ? AND event_id < ?
+                       ORDER BY event_id DESC LIMIT ?""",
+                    (task_id, before_event_id, limit + 1),
+                ).fetchall()
+        has_more = len(rows) > limit
+        page = list(reversed(rows[:limit]))
+        events = [{
+            "event_id": row["event_id"], "event_type": row["event_type"],
+            "step_id": row["step_id"], "actor_device_id": row["actor_device_id"],
+            "occurred_at": row["occurred_at"], "metadata": json.loads(row["metadata_json"]),
+            "prev_hash": row["prev_hash"], "event_hash": row["event_hash"],
+        } for row in page]
+        return {
+            "events": events, "total": total, "has_more": has_more,
+            "next_before_event_id": events[0]["event_id"] if has_more and events else None,
+        }
 
     def get_task(self, task_id: str) -> dict[str, Any]:
         self._expire_task_if_needed(task_id)
@@ -1053,11 +1222,17 @@ class AgentRuntime:
                 "SELECT * FROM agent_steps WHERE task_id = ? ORDER BY position",
                 (task_id,),
             ).fetchall()
+            audit_event_count = db.execute(
+                "SELECT COUNT(*) AS count FROM agent_audit_events WHERE task_id = ?", (task_id,)
+            ).fetchone()["count"]
             audit_rows = db.execute(
-                """SELECT event_id, event_type, step_id, actor_device_id, occurred_at, metadata_json
-                   FROM agent_audit_events WHERE task_id = ? ORDER BY event_id""",
+                """SELECT event_id, event_type, step_id, actor_device_id, occurred_at,
+                          metadata_json, prev_hash, event_hash
+                   FROM agent_audit_events WHERE task_id = ?
+                   ORDER BY event_id DESC LIMIT 100""",
                 (task_id,),
             ).fetchall()
+        audit_rows = list(reversed(audit_rows))
         step_items = [self._step_dict(row) for row in steps]
         step_by_id = {item["step_id"]: item for item in step_items}
         for item in step_items:
@@ -1125,7 +1300,13 @@ class AgentRuntime:
                 "completed": completed_count,
                 "total": total,
                 "percent": int(completed_count * 100 / total) if total else 0,
+                "settled": total - len(remaining),
                 "remaining": len(remaining),
+                "state_counts": {
+                    "pending": len(pending_items), "awaiting_approval": len(approval_items),
+                    "running": len(running_items), "completed": len(completed_items),
+                    "failed": len(failed_items), "skipped": len(skipped_items),
+                },
             },
             "current_step": active,
             "next_step": next_item,
@@ -1138,9 +1319,14 @@ class AgentRuntime:
                     "actor_device_id": row["actor_device_id"],
                     "occurred_at": row["occurred_at"],
                     "metadata": json.loads(row["metadata_json"]),
+                    "prev_hash": row["prev_hash"],
+                    "event_hash": row["event_hash"],
                 }
                 for row in audit_rows
             ],
+            "audit_event_count": audit_event_count,
+            "audit_events_has_more": audit_event_count > len(audit_rows),
+            "audit_events_next_before_id": audit_rows[0]["event_id"] if audit_event_count > len(audit_rows) and audit_rows else None,
             "summary": {
                 "outcome": outcome,
                 "total": total,
