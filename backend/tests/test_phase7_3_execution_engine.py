@@ -1,4 +1,6 @@
 """Phase 7.3 dependency-aware execution and step sequencing tests."""
+import sqlite3
+
 import pytest
 
 from agent_runtime import AgentRuntime, AgentRuntimeError
@@ -195,3 +197,27 @@ def test_failure_propagates_transitively_but_not_to_independent_steps(tmp_path):
         "third": "skipped",
         "independent": "pending",
     }
+
+
+def test_legacy_tasks_migrate_to_sequential_dependencies(tmp_path):
+    database = tmp_path / "legacy.db"
+    runtime = AgentRuntime(database)
+    task = runtime.create_task(
+        "Legacy sequential task",
+        [
+            _step("first", "device.volume.set", "android"),
+            _step("second", "device.alarm.create", "android"),
+        ],
+    )
+    with sqlite3.connect(database) as db:
+        db.execute("ALTER TABLE agent_steps DROP COLUMN dependencies_json")
+        db.execute("ALTER TABLE agent_steps DROP COLUMN expected_outcome")
+
+    migrated = AgentRuntime(database)
+    restored = migrated.get_task(task["task_id"])
+    by_id = {item["step_id"]: item for item in restored["steps"]}
+    assert by_id["first"]["depends_on"] == []
+    assert by_id["second"]["depends_on"] == ["first"]
+    assert migrated.claim_next_step(
+        task["task_id"], "phone", "android", {"device.alarm.create"}
+    ) is None
