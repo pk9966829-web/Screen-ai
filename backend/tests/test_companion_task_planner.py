@@ -47,6 +47,8 @@ def test_plan_requires_a_registered_matching_executor():
             "step_id": "step-1", "capability": "device.volume.set",
             "target_platform": "android", "title": "Set media volume",
             "arguments": {"volume": 70},
+            "depends_on": [],
+            "expected_outcome": "The phone volume is set to 70 percent",
         }],
     }
     devices = [{"device_id": "phone-1", "platform": "android", "status": "paired",
@@ -64,14 +66,16 @@ def test_plan_rejects_platform_and_argument_mismatch():
                 "capabilities": ["device.volume.set"]}]
     invalid_platform = {
         "goal": "Set volume", "steps": [{
-            "capability": "device.volume.set", "target_platform": "browser",
+            "step_id": "step-1", "capability": "device.volume.set", "target_platform": "browser",
             "title": "Set volume", "arguments": {"volume": 50},
+            "depends_on": [], "expected_outcome": "Volume is set",
         }],
     }
     invalid_args = {
         "goal": "Set volume", "steps": [{
-            "capability": "device.volume.set", "target_platform": "android",
+            "step_id": "step-1", "capability": "device.volume.set", "target_platform": "android",
             "title": "Set volume", "arguments": {"volume": 500},
+            "depends_on": [], "expected_outcome": "Volume is set",
         }],
     }
     assert _safe_task_plan(invalid_platform, "Set volume", runtime, devices, "phone-1") is None
