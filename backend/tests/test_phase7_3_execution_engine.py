@@ -1,0 +1,139 @@
+"""Phase 7.3 dependency-aware execution and step sequencing tests."""
+import pytest
+
+from agent_runtime import AgentRuntime, AgentRuntimeError
+
+
+def _step(step_id, capability, platform, depends_on=None):
+    args = {"volume": 45} if capability == "device.volume.set" else (
+        {"app": "calculator"} if capability == "device.app.launch" else
+        {"hour": 8, "minute": 30}
+    )
+    return {
+        "step_id": step_id,
+        "capability": capability,
+        "target_platform": platform,
+        "title": f"Run {step_id}",
+        "arguments": args,
+        "depends_on": list(depends_on or []),
+        "expected_outcome": f"{step_id} has completed its requested action",
+    }
+
+
+def _runtime(tmp_path):
+    return AgentRuntime(tmp_path / "phase7_3.db")
+
+
+def test_dependencies_and_expected_outcomes_are_persisted(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Set volume before creating alarm",
+        [
+            _step("volume", "device.volume.set", "android"),
+            _step("alarm", "device.alarm.create", "android", ["volume"]),
+        ],
+    )
+    alarm = next(item for item in task["steps"] if item["step_id"] == "alarm")
+    assert alarm["depends_on"] == ["volume"]
+    assert alarm["expected_outcome"].startswith("alarm has completed")
+    assert alarm["blocked_by"] == ["volume"]
+    assert alarm["dependencies_satisfied"] is False
+
+
+def test_dependent_step_waits_for_successful_predecessor_receipt(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Set volume then create alarm",
+        [
+            _step("volume", "device.volume.set", "android"),
+            _step("alarm", "device.alarm.create", "android", ["volume"]),
+        ],
+    )
+    assert runtime.claim_next_step(task["task_id"], "phone", "android", {"device.alarm.create"}) is None
+
+    first = runtime.claim_next_step(task["task_id"], "phone", "android", {"device.volume.set"})
+    assert first["step_id"] == "volume"
+    runtime.record_step_result(
+        task["task_id"], "volume", "phone", True, False,
+        {"executor_accepted": True},
+    )
+
+    second = runtime.claim_next_step(task["task_id"], "phone", "android", {"device.alarm.create"})
+    assert second["step_id"] == "alarm"
+
+
+def test_independent_step_can_run_on_its_own_device_without_waiting(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Launch desktop calculator and set phone volume",
+        [
+            _step("desktop", "device.app.launch", "desktop"),
+            _step("phone", "device.volume.set", "android"),
+        ],
+    )
+    phone_step = runtime.claim_next_step(task["task_id"], "phone-a", "android", {"device.volume.set"})
+    assert phone_step["step_id"] == "phone"
+    desktop_step = runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    assert desktop_step["step_id"] == "desktop"
+
+
+def test_failure_skips_only_dependency_descendants_and_keeps_independent_work_runnable(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Set volume, then create alarm, and launch calculator independently",
+        [
+            _step("volume", "device.volume.set", "android"),
+            _step("alarm", "device.alarm.create", "android", ["volume"]),
+            _step("calculator", "device.app.launch", "desktop"),
+        ],
+    )
+    first = runtime.claim_next_step(task["task_id"], "phone", "android", {"device.volume.set"})
+    assert first["step_id"] == "volume"
+    runtime.record_step_result(
+        task["task_id"], "volume", "phone", False, False, {},
+        "The phone rejected the volume action.",
+    )
+
+    after_failure = runtime.get_task(task["task_id"])
+    states = {item["step_id"]: item["state"] for item in after_failure["steps"]}
+    assert states == {"volume": "failed", "alarm": "skipped", "calculator": "pending"}
+    assert after_failure["state"] == "ready"
+
+    independent = runtime.claim_next_step(task["task_id"], "pc", "desktop", {"device.app.launch"})
+    assert independent["step_id"] == "calculator"
+    runtime.record_step_result(
+        task["task_id"], "calculator", "pc", True, False,
+        {"executor_accepted": True},
+    )
+    final = runtime.get_task(task["task_id"])
+    assert final["state"] == "failed"
+    assert final["summary"]["completed"] == 1
+    assert final["summary"]["skipped"] == 1
+
+
+@pytest.mark.parametrize("steps", [
+    [
+        _step("first", "device.volume.set", "android", ["second"]),
+        _step("second", "device.alarm.create", "android"),
+    ],
+    [
+        _step("first", "device.volume.set", "android"),
+        _step("second", "device.alarm.create", "android", ["missing"]),
+    ],
+    [
+        _step("first", "device.volume.set", "android"),
+        _step("second", "device.alarm.create", "android", ["first", "first"]),
+    ],
+])
+def test_unknown_forward_and_duplicate_dependencies_are_rejected(tmp_path, steps):
+    runtime = _runtime(tmp_path)
+    with pytest.raises(AgentRuntimeError, match="dependencies"):
+        runtime.create_task("Invalid dependency graph", steps)
+
+
+def test_more_than_five_dependencies_are_rejected(tmp_path):
+    runtime = _runtime(tmp_path)
+    steps = [_step(f"s{i}", "device.volume.set", "android") for i in range(6)]
+    steps.append(_step("last", "device.alarm.create", "android", [f"s{i}" for i in range(6)]))
+    with pytest.raises(AgentRuntimeError, match="dependencies"):
+        runtime.create_task("Too many dependencies", steps)
