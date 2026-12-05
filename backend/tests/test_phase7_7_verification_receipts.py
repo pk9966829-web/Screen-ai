@@ -1,0 +1,99 @@
+"""Phase 7.7 independent outcome verification and completion receipt tests."""
+from datetime import datetime, timezone
+
+import pytest
+
+from agent_runtime import AgentRuntime, AgentRuntimeError
+
+
+def _steps():
+    return [
+        {
+            "step_id": "launch", "capability": "device.app.launch",
+            "target_platform": "desktop", "title": "Launch calculator",
+            "arguments": {"app": "calculator"}, "depends_on": [],
+            "expected_outcome": "Calculator is visible in the foreground",
+            "verification_required": True,
+        },
+        {
+            "step_id": "type", "capability": "device.keyboard.type_text",
+            "target_platform": "desktop", "title": "Type 42",
+            "arguments": {"text": "42"}, "depends_on": ["launch"],
+            "expected_outcome": "The text 42 is visible",
+        },
+    ]
+
+
+def test_dependent_step_waits_until_required_outcome_is_independently_verified(tmp_path):
+    runtime = AgentRuntime(tmp_path / "verification.db")
+    task = runtime.create_task(
+        "Launch calculator and type 42", _steps(),
+        origin_device_id="pc-a", owner_user_id="account-a",
+    )
+    claimed = runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    assert claimed["step_id"] == "launch"
+    awaiting = runtime.record_step_result(
+        task["task_id"], "launch", "pc-a", True, False,
+        {"executor_accepted": True},
+    )
+    assert awaiting["state"] == "awaiting_verification"
+    assert awaiting["steps"][0]["state"] == "awaiting_verification"
+    assert runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.keyboard.type_text"}) is None
+
+    verified = runtime.record_step_verification(
+        task["task_id"], "launch", "pc-a",
+        {
+            "method": "screen.verify_text",
+            "evidence": "Calculator foreground contains the expected application title.",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    assert verified["steps"][0]["state"] == "completed"
+    next_step = runtime.claim_next_step(
+        task["task_id"], "pc-a", "desktop", {"device.keyboard.type_text"}
+    )
+    assert next_step["step_id"] == "type"
+
+
+def test_verification_rejects_unapproved_method_or_missing_evidence(tmp_path):
+    runtime = AgentRuntime(tmp_path / "bad_evidence.db")
+    task = runtime.create_task("Verify an observable outcome", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    runtime.record_step_result(task["task_id"], "launch", "pc-a", True, False, {"executor_accepted": True})
+    with pytest.raises(AgentRuntimeError, match="not allow-listed"):
+        runtime.record_step_verification(
+            task["task_id"], "launch", "pc-a",
+            {"method": "model_guess", "evidence": "Looks done", "observed_at": datetime.now(timezone.utc).isoformat()},
+        )
+
+
+def test_required_verification_needs_expected_outcome_and_boolean_flag(tmp_path):
+    runtime = AgentRuntime(tmp_path / "invalid_contract.db")
+    invalid = dict(_steps()[0])
+    invalid["expected_outcome"] = None
+    with pytest.raises(AgentRuntimeError, match="expected_outcome"):
+        runtime.create_task("Invalid verification contract", [invalid])
+    invalid = dict(_steps()[0])
+    invalid["verification_required"] = "yes"
+    with pytest.raises(AgentRuntimeError, match="boolean"):
+        runtime.create_task("Invalid verification flag", [invalid])
+
+
+def test_final_completion_receipt_is_bound_to_task_and_audit_chain(tmp_path):
+    runtime = AgentRuntime(tmp_path / "completion_receipt.db")
+    task = runtime.create_task("Complete with a receipt", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    runtime.record_step_result(task["task_id"], "launch", "pc-a", True, False, {"executor_accepted": True})
+    completed = runtime.record_step_verification(
+        task["task_id"], "launch", "pc-a",
+        {
+            "method": "native_state",
+            "evidence": "The requested app is the foreground process.",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    receipt = completed["completion_receipt"]
+    assert receipt["task_id"] == task["task_id"]
+    assert receipt["step_results"][0]["outcome_verified"] is True
+    assert len(receipt["receipt_hash"]) == 64
+    assert runtime.verify_audit_chain(task["task_id"])["valid"] is True
