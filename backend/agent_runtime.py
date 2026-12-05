@@ -939,15 +939,13 @@ class AgentRuntime:
             # be marked failed merely because independent outcome verification is absent.
             receipt_data = dict(receipt or {})
             receipt_data["execution_success"] = bool(success)
-            receipt_data["outcome_verified"] = bool(verified)
+            receipt_data["outcome_verified"] = bool(verified and not step["verification_required"])
             # A step can record successful input delivery without asserting the
             # resulting application state. Keep that distinction explicit in
             # receipt_data rather than turning delivery into a false failure.
             execution_completed = bool(success and receipt)
-            verification = receipt_data.get("verification") if isinstance(receipt_data.get("verification"), dict) else None
-            verified_evidence = bool(verified and verification and verification.get("verified") is True)
-            completed = bool(execution_completed and (not step["verification_required"] or verified_evidence))
-            awaiting_verification = bool(execution_completed and step["verification_required"] and not verified_evidence)
+            completed = bool(execution_completed and not step["verification_required"])
+            awaiting_verification = bool(execution_completed and step["verification_required"])
             error_code = str(receipt_data.get("error_code") or "").strip().lower()
             # The server, not the device-supplied retryable flag, decides retry eligibility.
             should_retry = bool(not success and step["capability"] in RETRYABLE_CAPABILITIES and error_code in RETRYABLE_ERROR_CODES and step["attempt_count"] < step["max_attempts"])
@@ -1088,7 +1086,7 @@ class AgentRuntime:
         method = evidence.get("method")
         detail = evidence.get("evidence")
         observed_at = evidence.get("observed_at")
-        if method not in {"screen.verify_text", "screen.verify_control", "screen.verify_change", "native_state", "executor_postcondition"}:
+        if method not in {"screen.verify_text", "screen.verify_control", "screen.verify_change", "native_state"}:
             raise AgentRuntimeError("Verification method is not allow-listed.")
         if not isinstance(detail, str) or not detail.strip() or len(detail) > 1000:
             raise AgentRuntimeError("Verification evidence must contain bounded observable details.")
@@ -1096,6 +1094,9 @@ class AgentRuntime:
             parsed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
             if parsed.tzinfo is None:
                 raise ValueError("timezone required")
+            age_seconds = (datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
+            if age_seconds < -60 or age_seconds > 300:
+                raise ValueError("verification evidence must be fresh")
         except (TypeError, ValueError) as exc:
             raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.") from exc
         with self._connect() as db:
@@ -1426,6 +1427,8 @@ class AgentRuntime:
         running_items = [item for item in step_items if item["state"] == "running"]
         pending_items = [item for item in step_items if item["state"] == "pending"]
         unverified_items = [
+            item for item in step_items if item["state"] == "awaiting_verification"
+        ] + [
             item for item in failed_items
             if isinstance(item.get("receipt"), dict)
             and isinstance(item["receipt"].get("verification"), dict)
@@ -1439,6 +1442,8 @@ class AgentRuntime:
             outcome = "failed"
         elif task["state"] == "cancelled":
             outcome = "cancelled"
+        elif verification_items:
+            outcome = "awaiting_verification"
         elif approval_items:
             outcome = "awaiting_approval"
         else:
