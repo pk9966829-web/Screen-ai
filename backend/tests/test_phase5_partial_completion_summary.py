@@ -64,6 +64,7 @@ def test_failed_step_marks_downstream_unstarted_steps_skipped(tmp_path):
         "skipped": 2,
         "unverified": 1,
         "awaiting_approval": 0,
+        "awaiting_verification": 0,
         "running": 0,
         "pending": 0,
         "remaining": 0,
