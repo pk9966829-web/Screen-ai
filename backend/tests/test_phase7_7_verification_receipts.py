@@ -49,6 +49,8 @@ def test_dependent_step_waits_until_required_outcome_is_independently_verified(t
         },
     )
     assert verified["steps"][0]["state"] == "completed"
+    # Text entry remains approval-gated even after its dependency is verified.
+    runtime.approve_step(task["task_id"], "type")
     next_step = runtime.claim_next_step(
         task["task_id"], "pc-a", "desktop", {"device.keyboard.type_text"}
     )
