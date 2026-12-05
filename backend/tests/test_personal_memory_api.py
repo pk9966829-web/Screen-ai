@@ -145,3 +145,29 @@ def test_conversational_forget_does_not_delete_partial_or_foreign_match(tmp_path
     })
     assert foreign.json()["success"] is False
     assert foreign.json()["reason"] == "not_found"
+
+
+def test_api_writes_correct_memory_provenance(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+
+    manual = client.post("/personal-memory", headers=headers, json={
+        "category": "preference", "content": "Prefers concise technical explanations"
+    })
+    assert manual.status_code == 200
+    manual_memory = next(
+        item for item in manual.json()["memories"]
+        if item["content"] == "Prefers concise technical explanations"
+    )
+    assert manual_memory["source"] == "manual"
+    assert manual_memory["confidence"] == 1.0
+
+    client.put("/personal-memory/settings", headers=headers, json={"enabled": True})
+    conversational = client.post("/personal-memory/command", headers=headers, json={
+        "command": "Remember that I prefer practical examples"
+    })
+    assert conversational.status_code == 200
+    assert conversational.json()["memory"]["source"] == "conversation"
+    assert conversational.json()["memory"]["confidence"] == 0.95
