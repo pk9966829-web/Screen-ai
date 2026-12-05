@@ -98,6 +98,9 @@ def plan_from_nl(request: str, runtime: Any, devices: List[dict[str, Any]],
     model_output = _call_model(request.strip())
     if not isinstance(model_output, Mapping):
         return PlannerResult(error="LLM failed to produce a valid JSON object.")
+    if set(model_output) != {"plan", "decomposition"}:
+        return PlannerResult(error="Model response must contain exactly plan and decomposition.",
+                             model_response=model_output)
     raw_plan = model_output.get("plan")
     if not isinstance(raw_plan, Mapping):
         return PlannerResult(error="Model did not return a plan object.", model_response=model_output)
