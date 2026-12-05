@@ -26,6 +26,7 @@ class DecomposedStep:
     depends_on: tuple[str, ...]
     expected_outcome: str
     checkpoint_after: bool = False
+    verification_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,11 +74,14 @@ def decompose_goal_plan(payload: Mapping[str, Any]) -> DecomposedPlan:
             "step_id", "title", "capability", "target_platform", "arguments",
             "depends_on", "expected_outcome",
         }
-        if not isinstance(raw, Mapping) or set(raw) not in (expected_fields, expected_fields | {"checkpoint_after"}):
+        if not isinstance(raw, Mapping) or set(raw) not in (expected_fields, expected_fields | {"checkpoint_after"}, expected_fields | {"verification_required"}, expected_fields | {"checkpoint_after", "verification_required"}):
             raise DecompositionValidationError(f"steps[{index}] has invalid shape")
         checkpoint_after = raw.get("checkpoint_after", False)
         if not isinstance(checkpoint_after, bool):
             raise DecompositionValidationError(f"steps[{index}].checkpoint_after must be a boolean")
+        verification_required = raw.get("verification_required", False)
+        if not isinstance(verification_required, bool):
+            raise DecompositionValidationError(f"steps[{index}].verification_required must be a boolean")
         step_id = _bounded_text(raw["step_id"], f"steps[{index}].step_id", 64)
         if step_id in seen:
             raise DecompositionValidationError("step IDs must be unique")
@@ -112,5 +116,6 @@ def decompose_goal_plan(payload: Mapping[str, Any]) -> DecomposedPlan:
             depends_on=tuple(dependencies),
             expected_outcome=expected_outcome,
             checkpoint_after=checkpoint_after,
+            verification_required=verification_required,
         ))
     return DecomposedPlan(goal=goal, steps=tuple(normalized))
