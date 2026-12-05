@@ -214,6 +214,15 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
                     continue
                 source = candidate.get("source", "model")
                 source = source if source in {"model", "manual", "conversation"} else "model"
+                # User-authored memories are authoritative: automatic model or
+                # conversational candidates must not silently overwrite them.
+                existing = db.execute(
+                    "SELECT source FROM account_companion_memories WHERE user_id = ? AND memory_key = ?",
+                    (user_id, key),
+                ).fetchone()
+                if existing and existing["source"] == "manual" and source != "manual":
+                    saved += 1
+                    continue
                 confidence = candidate.get("confidence", 0.7)
                 if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
                     confidence = 0.7
