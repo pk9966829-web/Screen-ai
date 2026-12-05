@@ -730,3 +730,46 @@ def claim_agent_task_step(
     origin_device_id = task.get("origin_device_id")
     if origin_device_id and task.get("state") not in {"completed", "failed", "cancelled"}:
         origin_records = devices.list_devices(user_id=device.get("user_id"))
+        origin_record = next(
+            (item for item in origin_records if item.get("device_id") == origin_device_id),
+            None,
+        )
+        if origin_record and origin_record.get("status") == "revoked":
+            _runtime_call(runtime.cancel_task, task_id)
+            raise HTTPException(
+                status_code=409,
+                detail="The originating device was revoked; this task has been cancelled and cannot be claimed.",
+            )
+    step = _runtime_call(
+        runtime.claim_next_step,
+        task_id,
+        device["device_id"],
+        device["platform"],
+        set(device["capabilities"]),
+    )
+    return {"success": True, "step": step}
+
+
+@router.post("/tasks/{task_id}/steps/{step_id}/result")
+def record_agent_step_result(
+    task_id: str,
+    step_id: str,
+    request: DeviceStepResultRequest,
+    authorization: str | None = Header(default=None),
+):
+    device = _authorize_device(authorization)
+    existing_task = _runtime_call(runtime.get_task, task_id)
+    if existing_task.get("owner_user_id") != device.get("user_id"):
+        raise HTTPException(status_code=403, detail="This task belongs to another VOSI account.")
+    task = _runtime_call(
+        runtime.record_step_result,
+        task_id,
+        step_id,
+        device["device_id"],
+        request.success,
+        request.verified,
+        request.receipt,
+        request.error,
+        request.retryable,
+    )
+    return {"success": True, "task": task}
