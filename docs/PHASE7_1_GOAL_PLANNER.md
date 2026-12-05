@@ -1,15 +1,20 @@
 # CHERRY AI Phase 7.1 — Task Planner & Goal Understanding
 
-Phase 7.1 establishes a pure, side-effect-free model interpretation contract in backend/goal_planner_contract.py.
+Phase 7.1 integrates a strict intent contract with the existing natural-language planner entry point (`backend/planner.py`).
 
-Supported intent types:
-- actionable: bounded proposed steps.
-- informational: no execution steps.
-- clarification_required: no steps and a user-facing clarification.
+## Intent handling
+- `actionable`: a bounded list of 1–10 ordered proposal steps.
+- `informational`: explicit no-task outcome.
+- `clarification_required`: no task is created; returns a focused question.
 
-Validation bounds goal text to 1,200 chars, step count to 20, step titles to 240 chars, IDs to 64 chars, capability names to 120 chars, platform names to 40 chars, and clarification text to 500 chars. IDs must be unique and each step must have exactly the contract fields.
+The planner prompt instructs the model not to guess material missing details. Goal text is bounded to 1,200 characters, each step has exact required fields, step IDs are unique, and title/ID/capability/platform/clarification fields are length bounded. Optional scheduling accepts ISO-8601 only when timezone-aware.
 
-**Safety boundary:** This contract only normalizes and validates a proposal. It does not call an LLM, create AgentRuntime tasks, dispatch capabilities, interact with devices, or grant approvals. Runtime capability allowlists, schema validation, owner/device scoping and approval checks remain downstream.
+## Runtime integration
+Actionable intent is normalized and handed to the existing `_safe_task_plan` boundary. This continues to enforce the runtime capability allowlist, argument contracts, implemented executor availability, paired device capability and platform match, user/device scoping, and task creation path. The planner does not itself dispatch steps or bypass approvals. Informational and clarification outcomes do not create runtime tasks.
 
-Focused tests: backend/tests/test_phase7_1_goal_planner_contract.py. Run from backend with:
-`py -3.12 -m pytest tests/test_phase7_1_goal_planner_contract.py -q`
+## Validation
+- `backend/tests/test_phase7_1_goal_planner_contract.py` — contract shape, bounds, duplicate IDs, intent checks.
+- `backend/tests/test_phase7_1_planner_integration.py` — actionable, informational, clarification, unsupported intent, user/device scope, and timezone schedule paths.
+
+Run focused tests from the backend directory:
+`py -3.12 -m pytest tests/test_phase7_1_goal_planner_contract.py tests/test_phase7_1_planner_integration.py -q`
