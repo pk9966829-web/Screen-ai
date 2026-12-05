@@ -115,6 +115,13 @@ def initialize_companion_memory() -> None:
             )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_account_companion_memories_user_updated ON account_companion_memories(user_id, updated_at)")
+        # Additive metadata migration keeps existing SQLite databases compatible.
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(account_companion_memories)").fetchall()}
+        for name, declaration in (("source", "TEXT NOT NULL DEFAULT 'model'"),
+                                  ("confidence", "REAL NOT NULL DEFAULT 0.7"),
+                                  ("expires_at", "TEXT")):
+            if name not in columns:
+                db.execute(f"ALTER TABLE account_companion_memories ADD COLUMN {name} {declaration}")
 
 
 def get_companion_memories(limit: int = 50, user_id: str | None = None) -> list[dict[str, Any]]:
@@ -123,9 +130,10 @@ def get_companion_memories(limit: int = 50, user_id: str | None = None) -> list[
     with _connect() as db:
         if user_id:
             rows = db.execute(
-                "SELECT id, memory_key, category, content, created_at, updated_at "
-                "FROM account_companion_memories WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
-                (user_id, safe_limit),
+                "SELECT id, memory_key, category, content, created_at, updated_at, source, confidence, expires_at "
+                "FROM account_companion_memories WHERE user_id = ? "
+                "AND (expires_at IS NULL OR expires_at > ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
+                (user_id, datetime.now(timezone.utc).isoformat(), safe_limit),
             ).fetchall()
         else:
             rows = db.execute(
@@ -192,14 +200,24 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
             if sensitive:
                 continue
             if user_id:
+                source = candidate.get("source", "model")
+                source = source if source in {"model", "manual", "conversation"} else "model"
+                confidence = candidate.get("confidence", 0.7)
+                if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+                    confidence = 0.7
+                confidence = max(0.0, min(float(confidence), 1.0))
+                expires_at = candidate.get("expires_at")
+                if not isinstance(expires_at, str) or not expires_at.strip():
+                    expires_at = None
                 db.execute(
                     """INSERT INTO account_companion_memories
-                       (user_id, memory_key, category, content, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?)
+                       (user_id, memory_key, category, content, created_at, updated_at, source, confidence, expires_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(user_id, memory_key) DO UPDATE SET
                          category=excluded.category, content=excluded.content,
-                         updated_at=excluded.updated_at""",
-                    (user_id, key, category, content, now, now),
+                         updated_at=excluded.updated_at, source=excluded.source,
+                         confidence=excluded.confidence, expires_at=excluded.expires_at""",
+                    (user_id, key, category, content, now, now, source, confidence, expires_at),
                 )
             else:
                 db.execute(
