@@ -90,6 +90,12 @@ class DeviceTaskRequest(BaseModel):
     scheduled_at: str | None = Field(default=None, max_length=64)
 
 
+class StepOutcomeVerificationRequest(BaseModel):
+    method: str = Field(min_length=1, max_length=64)
+    evidence: str = Field(min_length=1, max_length=1000)
+    observed_at: str = Field(min_length=20, max_length=64)
+
+
 class StepApprovalRequest(BaseModel):
     confirmation_digest: str = Field(min_length=64, max_length=64)
 
@@ -773,3 +779,27 @@ def record_agent_step_result(
         request.retryable,
     )
     return {"success": True, "task": task}
+
+@router.post("/tasks/{task_id}/steps/{step_id}/verify")
+def verify_agent_step_outcome(
+    task_id: str,
+    step_id: str,
+    request: StepOutcomeVerificationRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Submit a fresh local observation from the paired device holding this step."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if (
+        task.get("owner_user_id") != device.get("user_id")
+        or (not device.get("user_id") and task.get("origin_device_id") != device.get("device_id"))
+    ):
+        raise HTTPException(status_code=403, detail="This task belongs to another account or device.")
+    capability = request.method
+    if capability not in {"screen.verify_text", "screen.verify_control", "screen.verify_change"}:
+        raise HTTPException(status_code=422, detail="Verification method is not supported.")
+    if capability not in device.get("capabilities", []):
+        raise HTTPException(status_code=403, detail="This paired device has not been granted the requested verification capability.")
+    evidence = {"method": capability, "evidence": request.evidence, "observed_at": request.observed_at}
+    verified = _runtime_call(runtime.record_step_verification, task_id, step_id, device["device_id"], evidence)
+    return {"success": True, "task": verified}

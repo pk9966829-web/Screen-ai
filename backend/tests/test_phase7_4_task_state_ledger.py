@@ -120,6 +120,7 @@ def test_task_progress_exposes_counts_for_every_step_state(tmp_path):
     assert progress["state_counts"] == {
         "pending": 1,
         "awaiting_approval": 1,
+        "awaiting_verification": 0,
         "running": 0,
         "completed": 0,
         "failed": 0,
