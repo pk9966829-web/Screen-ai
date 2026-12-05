@@ -183,3 +183,25 @@ def test_untrusted_verified_boolean_or_receipt_cannot_bypass_required_verificati
                 "observed_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+
+
+def test_decomposition_contract_carries_checkpoint_and_verification_flags():
+    from task_decomposition import decompose_goal_plan, DecompositionValidationError
+
+    payload = {
+        "goal": "Open and verify calculator",
+        "intent": "actionable",
+        "steps": [{
+            "step_id": "launch", "title": "Launch calculator",
+            "capability": "device.app.launch", "target_platform": "desktop",
+            "arguments": {"app": "calculator"}, "depends_on": [],
+            "expected_outcome": "Calculator is visible",
+            "checkpoint_after": True, "verification_required": True,
+        }],
+    }
+    step = decompose_goal_plan(payload).steps[0]
+    assert step.checkpoint_after is True
+    assert step.verification_required is True
+    payload["steps"][0]["verification_required"] = "yes"
+    with pytest.raises(DecompositionValidationError, match="boolean"):
+        decompose_goal_plan(payload)
