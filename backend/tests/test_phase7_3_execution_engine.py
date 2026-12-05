@@ -222,3 +222,24 @@ def test_legacy_tasks_migrate_to_sequential_dependencies(tmp_path):
     assert migrated.claim_next_step(
         task["task_id"], "phone", "android", {"device.alarm.create"}
     ) is None
+
+
+def test_legacy_new_task_payload_without_dependency_fields_stays_sequential(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Legacy ordered payload",
+        [
+            {
+                "step_id": "first", "capability": "device.volume.set",
+                "target_platform": "android", "title": "Set volume",
+                "arguments": {"volume": 40},
+            },
+            {
+                "step_id": "second", "capability": "device.alarm.create",
+                "target_platform": "android", "title": "Create alarm",
+                "arguments": {"hour": 7, "minute": 0},
+            },
+        ],
+    )
+    second = next(item for item in task["steps"] if item["step_id"] == "second")
+    assert second["depends_on"] == ["first"]
