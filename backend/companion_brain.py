@@ -561,6 +561,8 @@ def _safe_task_plan(
             "target_platform": platform,
             "title": title,
             "arguments": arguments,
+            "depends_on": step.get("depends_on", []),
+            "expected_outcome": step.get("expected_outcome"),
         })
     try:
         return runtime.create_task(
