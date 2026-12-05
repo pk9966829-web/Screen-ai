@@ -134,3 +134,24 @@ def test_unexpected_top_level_model_fields_are_rejected(monkeypatch):
     assert result.task is None
     assert "exactly plan and decomposition" in result.error
     assert runtime.created is None
+
+
+def test_multi_step_decomposition_reaches_runtime_in_declared_order(monkeypatch):
+    output = model_payload()
+    first = output["plan"]["steps"][0]
+    second = {
+        "step_id": "volume-verify", "title": "Recheck requested volume",
+        "capability": "device.volume.set", "target_platform": "android",
+        "arguments": {"volume": 60},
+    }
+    output["plan"]["steps"].append(second)
+    output["decomposition"]["steps"].append({
+        **second, "depends_on": [first["step_id"]],
+        "expected_outcome": "The requested volume setting has been applied",
+    })
+    monkeypatch.setattr(planner, "_call_model", lambda _request: output)
+    runtime = FakeRuntime()
+    result = planner.plan_from_nl("Set phone volume to 60 percent", runtime, paired(), user_id="user-a")
+    assert result.task is not None
+    assert result.decomposition.steps[1].depends_on == ("volume-1",)
+    assert [step["step_id"] for step in runtime.created["steps"]] == ["volume-1", "volume-verify"]
