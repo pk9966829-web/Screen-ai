@@ -88,3 +88,60 @@ def test_sensitive_memory_is_rejected(tmp_path, monkeypatch):
         json={"category": "other", "content": "My password is hunter2"},
     )
     assert response.status_code == 422
+
+
+def test_conversational_remember_requires_opt_in_and_forget_is_exact(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+
+    disabled = client.post(
+        "/personal-memory/command", headers=headers,
+        json={"command": "Remember that I prefer concise answers"},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["reason"] == "memory_disabled"
+    assert client.get("/personal-memory", headers=headers).json()["memories"] == []
+
+    client.put("/personal-memory/settings", headers=headers, json={"enabled": True})
+    remembered = client.post(
+        "/personal-memory/command", headers=headers,
+        json={"command": "Remember that I prefer concise answers"},
+    )
+    assert remembered.status_code == 200
+    assert remembered.json()["success"] is True
+    assert remembered.json()["memory"]["content"] == "I prefer concise answers"
+
+    forgotten = client.post(
+        "/personal-memory/command", headers=headers,
+        json={"command": "Forget that I prefer concise answers"},
+    )
+    assert forgotten.status_code == 200
+    assert forgotten.json()["deleted"] is True
+    assert client.get("/personal-memory", headers=headers).json()["memories"] == []
+
+
+def test_conversational_forget_does_not_delete_partial_or_foreign_match(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+    client.post("/personal-memory", headers=headers, json={
+        "category": "preference", "content": "I prefer concise answers"
+    })
+
+    response = client.post("/personal-memory/command", headers=headers, json={
+        "command": "Forget that I prefer answers"
+    })
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+    assert response.json()["reason"] == "not_found"
+    assert len(client.get("/personal-memory", headers=headers).json()["memories"]) == 1
+
+    _auth(monkeypatch, "account-b")
+    foreign = client.post("/personal-memory/command", headers=headers, json={
+        "command": "Forget that I prefer concise answers"
+    })
+    assert foreign.json()["success"] is False
+    assert foreign.json()["reason"] == "not_found"
