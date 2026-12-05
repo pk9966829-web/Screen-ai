@@ -123,3 +123,39 @@ def test_memory_metadata_and_expiry_are_account_scoped_and_applied(tmp_path, mon
     active = brain.get_companion_memories(user_id="account-a")
     assert {item["memory_key"] for item in active} == {"manual_note"}
     assert brain.get_companion_memories(user_id="account-b") == []
+
+
+def test_exact_content_duplicates_are_deduplicated_per_account(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    first = brain._save_memory_candidates([{
+        "key": "pref_a", "category": "preference",
+        "content": "Prefers concise answers",
+    }], user_id="account-a")
+    duplicate = brain._save_memory_candidates([{
+        "key": "model_generated_other_key", "category": "preference",
+        "content": "  PREFERS   concise answers  ",
+    }], user_id="account-a")
+    isolated = brain._save_memory_candidates([{
+        "key": "pref_b", "category": "preference",
+        "content": "Prefers concise answers",
+    }], user_id="account-b")
+
+    assert first == duplicate == isolated == 1
+    assert len(brain.get_companion_memories(user_id="account-a")) == 1
+    assert len(brain.get_companion_memories(user_id="account-b")) == 1
+
+
+def test_same_stable_key_updates_existing_memory_without_duplicate(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain._save_memory_candidates([{
+        "key": "preferred_response_style", "category": "preference",
+        "content": "Prefers concise answers",
+    }], user_id="account-a")
+    brain._save_memory_candidates([{
+        "key": "preferred_response_style", "category": "preference",
+        "content": "Prefers detailed explanations",
+    }], user_id="account-a")
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert len(memories) == 1
+    assert memories[0]["content"] == "Prefers detailed explanations"
