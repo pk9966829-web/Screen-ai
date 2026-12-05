@@ -571,20 +571,28 @@ class AgentRuntime:
                 db.commit()
                 raise AgentRuntimeError("Task expired. Create a new request before approving.")
             step = db.execute(
-                "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
+                "SELECT state, approval_required, dependencies_json FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
             ).fetchone()
             if not step:
                 raise AgentRuntimeError("Step not found.")
             if not step["approval_required"]:
                 raise AgentRuntimeError("This step does not require an approval override.")
-            earlier = db.execute(
-                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND position < "
-                "(SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?) AND state != 'completed'",
-                (task_id, task_id, step_id),
-            ).fetchone()["count"]
-            if earlier:
-                raise AgentRuntimeError("This action cannot be approved until all earlier task steps are completed.")
+            dependencies = json.loads(step["dependencies_json"] or "[]")
+            if dependencies:
+                placeholders = ",".join("?" for _ in dependencies)
+                predecessors = db.execute(
+                    f"SELECT step_id, state, receipt_json FROM agent_steps WHERE task_id = ? AND step_id IN ({placeholders})",
+                    (task_id, *dependencies),
+                ).fetchall()
+                predecessor_by_id = {item["step_id"]: item for item in predecessors}
+                if len(predecessor_by_id) != len(dependencies) or any(
+                    predecessor_by_id[dependency]["state"] != "completed"
+                    or not isinstance(json.loads(predecessor_by_id[dependency]["receipt_json"] or "null"), dict)
+                    or json.loads(predecessor_by_id[dependency]["receipt_json"] or "null").get("execution_success") is not True
+                    for dependency in dependencies
+                ):
+                    raise AgentRuntimeError("This action cannot be approved until its dependencies have successful execution receipts.")
             if step["state"] != "awaiting_approval":
                 raise AgentRuntimeError("This step is not awaiting approval.")
             db.execute(
@@ -621,7 +629,7 @@ class AgentRuntime:
                 db.commit()
                 raise AgentRuntimeError("Task expired. It can no longer be approved or rejected.")
             step = db.execute(
-                "SELECT state, approval_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
+                "SELECT state, approval_required, dependencies_json FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
             ).fetchone()
             if not step:
@@ -813,23 +821,33 @@ class AgentRuntime:
                 },
             )
             if state == "failed":
-                downstream = db.execute(
-                    """SELECT step_id, capability FROM agent_steps
-                       WHERE task_id = ? AND position > (
-                           SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?
-                       ) AND state IN ('pending', 'ready', 'awaiting_approval')
-                       ORDER BY position""",
-                    (task_id, task_id, step_id),
+                all_steps = db.execute(
+                    "SELECT step_id, capability, dependencies_json, state FROM agent_steps WHERE task_id = ? ORDER BY position",
+                    (task_id,),
                 ).fetchall()
-                db.execute(
-                    """UPDATE agent_steps
-                       SET state = 'skipped', finished_at = ?,
-                           error = 'Skipped because an earlier task step failed.'
-                       WHERE task_id = ? AND position > (
-                           SELECT position FROM agent_steps WHERE task_id = ? AND step_id = ?
-                       ) AND state IN ('pending', 'ready', 'awaiting_approval')""",
-                    (_now(), task_id, task_id, step_id),
-                )
+                failed_ids = {step_id}
+                dependent_ids: set[str] = set()
+                changed = True
+                while changed:
+                    changed = False
+                    for candidate in all_steps:
+                        if candidate["step_id"] in failed_ids or candidate["step_id"] in dependent_ids:
+                            continue
+                        dependencies = json.loads(candidate["dependencies_json"] or "[]")
+                        if any(dependency in failed_ids or dependency in dependent_ids for dependency in dependencies):
+                            if candidate["state"] in {"pending", "ready", "awaiting_approval"}:
+                                dependent_ids.add(candidate["step_id"])
+                                changed = True
+                downstream = [item for item in all_steps if item["step_id"] in dependent_ids]
+                if dependent_ids:
+                    placeholders = ",".join("?" for _ in dependent_ids)
+                    db.execute(
+                        f"""UPDATE agent_steps SET state = 'skipped', finished_at = ?,
+                            error = 'Skipped because a required dependency failed.'
+                            WHERE task_id = ? AND step_id IN ({placeholders})
+                            AND state IN ('pending', 'ready', 'awaiting_approval')""",
+                        (_now(), task_id, *sorted(dependent_ids)),
+                    )
                 for skipped in downstream:
                     self._record_audit_event(
                         db, task_id, "step_skipped", step_id=skipped["step_id"],
@@ -837,7 +855,7 @@ class AgentRuntime:
                         metadata={
                             "capability": skipped["capability"],
                             "state": "skipped",
-                            "outcome": "downstream_failure",
+                            "outcome": "dependency_failure",
                         },
                     )
             remaining = db.execute(
@@ -853,10 +871,10 @@ class AgentRuntime:
                 (task_id,),
             ).fetchone()["count"]
             task_state = (
-                "failed" if failed else
                 "awaiting_approval" if waiting_approval else
-                "completed" if remaining == 0 else
-                "ready"
+                "ready" if remaining > 0 else
+                "failed" if failed else
+                "completed"
             )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (task_state, _now(), task_id))
             db.commit()
