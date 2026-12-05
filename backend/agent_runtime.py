@@ -852,6 +852,10 @@ class AgentRuntime:
                         "UPDATE agent_tasks SET state = 'paused', checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?",
                         (checkpoint_barrier["step_id"], _now(), task_id),
                     )
+                    self._record_task_state_change(
+                        db, task_id, task["state"], "paused", actor_device_id=device_id,
+                        outcome="checkpoint_reached",
+                    )
                     self._record_audit_event(
                         db, task_id, "checkpoint_reached", step_id=checkpoint_barrier["step_id"],
                         actor_device_id=device_id,
