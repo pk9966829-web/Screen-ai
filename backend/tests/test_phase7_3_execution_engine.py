@@ -243,3 +243,23 @@ def test_legacy_new_task_payload_without_dependency_fields_stays_sequential(tmp_
     )
     second = next(item for item in task["steps"] if item["step_id"] == "second")
     assert second["depends_on"] == ["first"]
+
+
+def test_one_device_cannot_claim_two_parallel_steps_in_one_task(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Perform two independent phone actions",
+        [
+            _step("volume", "device.volume.set", "android"),
+            _step("alarm", "device.alarm.create", "android"),
+        ],
+    )
+    first = runtime.claim_next_step(task["task_id"], "phone-a", "android", {"device.volume.set"})
+    assert first["step_id"] == "volume"
+    assert runtime.claim_next_step(
+        task["task_id"], "phone-a", "android", {"device.alarm.create"}
+    ) is None
+    second = runtime.claim_next_step(
+        task["task_id"], "phone-b", "android", {"device.alarm.create"}
+    )
+    assert second["step_id"] == "alarm"
