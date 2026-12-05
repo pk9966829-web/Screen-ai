@@ -39,6 +39,8 @@ def test_task_audit_trail_records_lifecycle_without_sensitive_arguments(tmp_path
         "step_approved",
         "step_claimed",
         "step_result_recorded",
+        "task_completed",
+        "task_state_changed",
     ]
     assert events[0]["actor_device_id"] == "phone-1"
     assert events[3]["actor_device_id"] == "desktop-1"
