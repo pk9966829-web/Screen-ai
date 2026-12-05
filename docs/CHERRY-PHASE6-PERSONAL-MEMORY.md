@@ -30,13 +30,17 @@ This branch starts Phase 6 on top of `feature/desktop-executor-v1`.
 
 All routes require an authenticated account session in the Authorization bearer header. The account ID is derived from the validated session; callers cannot select another account ID.
 
+### Implemented beyond the initial foundation
+- Conversational exact-match Remember/Forget commands (Remember requires opt-in).
+- Memory provenance (`model`, `manual`, `conversation`), bounded confidence, optional expiry and expired-entry exclusion.
+- Conservative per-account normalized-content deduplication and conflict handling that protects manual entries from automatic overwrite.
+- Phase 6.4 privacy tests for untrusted-memory prompt injection boundaries, deletion propagation into subsequent prompts, per-account retention limits, and additive migration compatibility.
+
 ### Remaining Phase 6 work
-1. Add equivalent memory controls to the desktop/web settings UI and expand Android editing/category controls.
-2. Add explicit "remember this" / "don't remember this" conversational controls and visible memory-capture feedback.
-3. Improve memory provenance, confidence, expiry/forgetting, deduplication, and conflict handling.
-4. Add tests for opt-in recall/capture behavior, prompt injection through memory, deletion propagation, retention, concurrent edits, and migration safety.
-5. Validate multi-device behavior on real Windows and Android devices.
-6. Complete privacy/security review before declaring Phase 6 complete.
+1. Add equivalent memory controls to the desktop/web settings UI and visible capture feedback.
+2. Add further concurrent-edit / race coverage and adversarial API validation.
+3. Validate multi-device behavior on real Windows and Android devices.
+4. Complete privacy/security review before declaring Phase 6 complete.
 
 ### Safety boundaries
 - Memory is account-scoped and defaults off.
