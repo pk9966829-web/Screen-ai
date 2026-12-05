@@ -2614,7 +2614,11 @@
                         await new Promise(resolve => setTimeout(resolve, 250));
                     }
                     const data = await apiPost("/ask", { message: prepareCherryAIPrompt(normalizedQuery), include_screen: true });
-                    const capturedMemoryCount = Number(data?.brain?.memories_updated || 0);\n                    const memoryFeedback = document.getElementById("setting-save-status");\n                    if (memoryFeedback && capturedMemoryCount > 0) {\n                        memoryFeedback.textContent = `Personal Memory captured ${capturedMemoryCount} new or updated item(s).`;\n                    }
+                    const capturedMemoryCount = Number(data?.brain?.memories_updated || 0);
+                    const memoryFeedback = document.getElementById("setting-save-status");
+                    if (memoryFeedback && capturedMemoryCount > 0) {
+                        memoryFeedback.textContent = `Personal Memory captured ${capturedMemoryCount} new or updated item(s).`;
+                    }
                     await updateClickGuide(data?.brain?.guidance);
                     await refreshWorkflow();
                     if (data.success && data.brain) {
@@ -2725,7 +2729,11 @@
                             await window.captureLatestScreen();
                         }
                         const data = await apiPost("/ask", { message: normalizedQuery, include_screen: !!screenStream && !observationPaused });
-                    const capturedMemoryCount = Number(data?.brain?.memories_updated || 0);\n                    const memoryFeedback = document.getElementById("setting-save-status");\n                    if (memoryFeedback && capturedMemoryCount > 0) {\n                        memoryFeedback.textContent = `Personal Memory captured ${capturedMemoryCount} new or updated item(s).`;\n                    }
+                    const capturedMemoryCount = Number(data?.brain?.memories_updated || 0);
+                    const memoryFeedback = document.getElementById("setting-save-status");
+                    if (memoryFeedback && capturedMemoryCount > 0) {
+                        memoryFeedback.textContent = `Personal Memory captured ${capturedMemoryCount} new or updated item(s).`;
+                    }
                         await updateClickGuide(data?.brain?.guidance);
                     await refreshWorkflow();
                         if (data.success && data.brain) {
