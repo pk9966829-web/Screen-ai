@@ -202,11 +202,11 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
             if user_id:
                 # Exact normalized-content deduplication is intentionally conservative:
                 # avoid fuzzy merges that could erase distinct user facts.
-                normalized_content = re.sub(r"\\s+", " ", content).strip().casefold()
+                normalized_content = re.sub(r"\s+", " ", content).strip().casefold()
                 duplicate = next((row for row in db.execute(
                     "SELECT id, memory_key, content FROM account_companion_memories WHERE user_id = ?",
                     (user_id,),
-                ).fetchall() if re.sub(r"\\s+", " ", row["content"]).strip().casefold() == normalized_content), None)
+                ).fetchall() if re.sub(r"\s+", " ", row["content"]).strip().casefold() == normalized_content), None)
                 if duplicate and duplicate["memory_key"] != key:
                     # An equivalent note already exists under another key; treat this
                     # candidate as handled without creating a second row.
