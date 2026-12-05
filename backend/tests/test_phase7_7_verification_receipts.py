@@ -248,3 +248,42 @@ def test_completion_receipt_not_issued_while_verification_is_pending(tmp_path):
     )
     assert pending["state"] == "awaiting_verification"
     assert pending["completion_receipt"] is None
+
+
+def test_checkpoint_blocks_new_claims_and_pauses_after_existing_work_settles(tmp_path):
+    runtime = AgentRuntime(tmp_path / "checkpoint_barrier.db")
+    steps = [
+        {
+            "step_id": "checkpoint", "capability": "device.app.launch",
+            "target_platform": "desktop", "title": "Open the app",
+            "arguments": {"app": "calculator"}, "depends_on": [],
+            "expected_outcome": "Calculator is open", "checkpoint_after": True,
+        },
+        {
+            "step_id": "already_running", "capability": "device.volume.set",
+            "target_platform": "desktop", "title": "Set volume",
+            "arguments": {"level": 30}, "depends_on": [],
+            "expected_outcome": "Volume is set",
+        },
+        {
+            "step_id": "must_wait", "capability": "device.app.launch",
+            "target_platform": "desktop", "title": "Open another app",
+            "arguments": {"app": "notepad"}, "depends_on": [],
+            "expected_outcome": "Notepad is open",
+        },
+    ]
+    task = runtime.create_task("Pause at the checkpoint", steps, origin_device_id="pc-a")
+    first = runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    second = runtime.claim_next_step(task["task_id"], "pc-b", "desktop", {"device.volume.set"})
+    assert first["step_id"] == "checkpoint"
+    assert second["step_id"] == "already_running"
+
+    runtime.record_step_result(task["task_id"], "checkpoint", "pc-a", True, False, {"accepted": True})
+    assert runtime.claim_next_step(task["task_id"], "pc-c", "desktop", {"device.app.launch"}) is None
+
+    paused = runtime.record_step_result(
+        task["task_id"], "already_running", "pc-b", True, False, {"accepted": True}
+    )
+    assert paused["state"] == "paused"
+    assert paused["checkpoint_step_id"] == "checkpoint"
+    assert paused["steps"][2]["state"] == "pending"
