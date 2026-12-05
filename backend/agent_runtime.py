@@ -600,6 +600,7 @@ class AgentRuntime:
         is_future = bool(scheduled_at and scheduled_at > now)
         initial_state = "scheduled" if is_future else ("awaiting_approval" if any(s["approval_required"] for s in normalized) else "planned")
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             if idempotency_key:
                 existing = db.execute(
                     "SELECT task_id FROM agent_tasks WHERE idempotency_key = ?",
@@ -637,6 +638,7 @@ class AgentRuntime:
                         json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"],
                     ),
                 )
+            db.commit()
         return self.get_task(task_id)
 
     def approve_step(self, task_id: str, step_id: str) -> dict[str, Any]:
@@ -1184,7 +1186,7 @@ class AgentRuntime:
                    FROM agent_audit_events WHERE task_id = ?
                    ORDER BY event_id DESC LIMIT 100""",
                 (task_id,),
-            ).fetchall().fetchall()
+            ).fetchall()
         audit_rows = list(reversed(audit_rows))
         step_items = [self._step_dict(row) for row in steps]
         step_by_id = {item["step_id"]: item for item in step_items}
