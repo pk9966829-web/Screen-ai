@@ -208,9 +208,8 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
                     (user_id,),
                 ).fetchall() if re.sub(r"\s+", " ", row["content"]).strip().casefold() == normalized_content), None)
                 if duplicate and duplicate["memory_key"] != key:
-                    # An equivalent note already exists under another key; treat this
-                    # candidate as handled without creating a second row.
-                    saved += 1
+                    # An equivalent note already exists under another key. Do not
+                    # count a deduplicated no-op as a successful write.
                     continue
                 source = candidate.get("source", "model")
                 source = source if source in {"model", "manual", "conversation"} else "model"
@@ -221,14 +220,23 @@ def _save_memory_candidates(candidates: Any, user_id: str | None = None) -> int:
                     (user_id, key),
                 ).fetchone()
                 if existing and existing["source"] == "manual" and source != "manual":
-                    saved += 1
+                    # Protected manual records are intentionally left unchanged.
                     continue
                 confidence = candidate.get("confidence", 0.7)
                 if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
                     confidence = 0.7
                 confidence = max(0.0, min(float(confidence), 1.0))
                 expires_at = candidate.get("expires_at")
-                if not isinstance(expires_at, str) or not expires_at.strip():
+                if isinstance(expires_at, str) and expires_at.strip():
+                    try:
+                        parsed_expiry = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00"))
+                        if parsed_expiry.tzinfo is None:
+                            parsed_expiry = parsed_expiry.replace(tzinfo=timezone.utc)
+                        expires_at = parsed_expiry.astimezone(timezone.utc).isoformat()
+                    except ValueError:
+                        # Invalid model-provided expiry must not enter durable memory.
+                        continue
+                else:
                     expires_at = None
                 db.execute(
                     """INSERT INTO account_companion_memories
