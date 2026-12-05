@@ -792,9 +792,9 @@ def verify_agent_step_outcome(
     task = _runtime_call(runtime.get_task, task_id)
     if (
         task.get("owner_user_id") != device.get("user_id")
-        or (task.get("origin_device_id") and task.get("origin_device_id") != device.get("device_id"))
+        or (not device.get("user_id") and task.get("origin_device_id") != device.get("device_id"))
     ):
-        raise HTTPException(status_code=403, detail="This task belongs to another account or originating device.")
+        raise HTTPException(status_code=403, detail="This task belongs to another account or device.")
     capability = request.method
     if capability not in {"screen.verify_text", "screen.verify_control", "screen.verify_change"}:
         raise HTTPException(status_code=422, detail="Verification method is not supported.")
