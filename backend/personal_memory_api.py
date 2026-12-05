@@ -93,7 +93,7 @@ def create_personal_memory(
     account = _account(authorization)
     content = " ".join(request.content.split()).strip()
     saved = _save_memory_candidates(
-        [{"key": _memory_key(content), "category": request.category, "content": content}],
+        [{"key": _memory_key(content), "category": request.category, "content": content, "source": "manual", "confidence": 1.0}],
         user_id=account["user_id"],
     )
     if saved != 1:
@@ -127,7 +127,7 @@ def run_memory_command(
         if len(content) < 3 or len(content) > 300:
             raise HTTPException(status_code=422, detail="Remember command content must be 3–300 characters.")
         saved = _save_memory_candidates(
-            [{"key": _memory_key(content), "category": "other", "content": content}],
+            [{"key": _memory_key(content), "category": "other", "content": content, "source": "conversation", "confidence": 0.95}],
             user_id=account["user_id"],
         )
         if saved != 1:
@@ -179,7 +179,7 @@ def update_personal_memory(
         raise HTTPException(status_code=404, detail="Memory not found.")
     content = " ".join(request.content.split()).strip()
     saved = _save_memory_candidates(
-        [{"key": current["memory_key"], "category": request.category, "content": content}],
+        [{"key": current["memory_key"], "category": request.category, "content": content, "source": "manual", "confidence": 1.0}],
         user_id=user_id,
     )
     if saved != 1:
