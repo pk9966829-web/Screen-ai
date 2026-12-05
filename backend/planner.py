@@ -39,7 +39,7 @@ def _system_prompt() -> str:
         "step_id, capability, target_platform, title, arguments. Non-actionable plans have no steps. "
         "decomposition is null for non-actionable plans. For actionable plans, decomposition has "
         "goal, intent='actionable', and steps. Each decomposition step has exactly step_id, title, "
-        "capability, target_platform, arguments, depends_on, expected_outcome. Preserve every step's "
+        "capability, target_platform, arguments, depends_on, expected_outcome, and optional checkpoint_after boolean. Preserve every step's "
         "identity and action fields exactly from plan. depends_on is a list of IDs of earlier steps "
         "only; use [] for the first step and for genuinely independent steps. expected_outcome is a "
         "short observable result, not a claim that it already happened. Do not invent verification "
@@ -152,6 +152,7 @@ def plan_from_nl(request: str, runtime: Any, devices: List[dict[str, Any]],
             "arguments": dict(step.arguments),
             "depends_on": list(step.depends_on),
             "expected_outcome": step.expected_outcome,
+            "checkpoint_after": step.checkpoint_after,
         } for step in decomposed.steps],
         "scheduled_at": normalized.scheduled_at,
     }
