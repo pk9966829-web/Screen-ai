@@ -403,3 +403,29 @@ def test_deduplicated_and_protected_candidates_are_not_counted_as_writes(tmp_pat
     memories = brain.get_companion_memories(user_id="account-a")
     assert len(memories) == 1
     assert memories[0]["content"] == "Prefers concise answers"
+
+
+def test_malformed_source_and_non_finite_confidence_are_safely_normalized(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    saved = brain._save_memory_candidates([
+        {
+            "key": "bad_source",
+            "category": "other",
+            "content": "A harmless note with malformed source",
+            "source": {"unexpected": "object"},
+            "confidence": float("nan"),
+        },
+        {
+            "key": "infinite_confidence",
+            "category": "other",
+            "content": "A harmless note with infinite confidence",
+            "source": ["not", "a", "source"],
+            "confidence": float("inf"),
+        },
+    ], user_id="account-a")
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert saved == 2
+    assert len(memories) == 2
+    assert all(item["source"] == "model" for item in memories)
+    assert all(item["confidence"] == 0.7 for item in memories)
