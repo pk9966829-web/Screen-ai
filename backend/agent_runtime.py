@@ -692,6 +692,8 @@ class AgentRuntime:
             task = db.execute("SELECT state, scheduled_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
                 raise AgentRuntimeError("Task not found.")
+            if task["state"] == "paused":
+                raise AgentRuntimeError("Task is paused at a checkpoint. Resume it before approving further steps.")
             if self._task_expired(task_id, db):
                 now = _now()
                 db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (now, task_id))
