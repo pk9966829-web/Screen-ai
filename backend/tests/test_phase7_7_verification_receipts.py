@@ -142,7 +142,7 @@ def test_completion_receipt_remains_stable_after_sensitive_step_receipt_redactio
     completed = runtime.record_step_verification(
         task["task_id"], "launch", "pc-a",
         {
-            "method": "native_state",
+            "method": "screen.verify_text",
             "evidence": "The requested app is foreground.",
             "observed_at": datetime.now(timezone.utc).isoformat(),
         },
@@ -174,7 +174,7 @@ def test_untrusted_verified_boolean_or_receipt_cannot_bypass_required_verificati
         runtime.record_step_verification(
             task["task_id"], "launch", "different-device",
             {
-                "method": "native_state",
+                "method": "screen.verify_text",
                 "evidence": "The app is foreground.",
                 "observed_at": datetime.now(timezone.utc).isoformat(),
             },
