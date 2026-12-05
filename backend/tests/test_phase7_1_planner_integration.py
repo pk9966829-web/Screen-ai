@@ -47,6 +47,8 @@ def test_planner_integration_queues_only_after_phase72_and_runtime_validation(mo
     assert result.decomposition.steps[0].expected_outcome.startswith("Phone media volume")
     assert runtime.created["owner_user_id"] == "user-a"
     assert [step["step_id"] for step in runtime.created["steps"]] == ["volume-1"]
+    assert runtime.created["steps"][0]["depends_on"] == []
+    assert runtime.created["steps"][0]["expected_outcome"].startswith("Phone media volume")
 
 
 def test_decomposition_must_match_phase71_actions(monkeypatch):
