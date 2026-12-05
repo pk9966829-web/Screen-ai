@@ -136,3 +136,26 @@ def test_verification_api_accepts_only_authenticated_claiming_device(monkeypatch
     )
     assert response.status_code == 200
     assert response.json()["task"]["state"] == "completed"
+
+
+def test_completion_receipt_remains_stable_after_sensitive_step_receipt_redaction(tmp_path):
+    runtime = AgentRuntime(tmp_path / "stable_receipt.db")
+    task = runtime.create_task("Stable completion receipt", [_steps()[0]])
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    runtime.record_step_result(task["task_id"], "launch", "pc-a", True, False, {"executor_accepted": True})
+    completed = runtime.record_step_verification(
+        task["task_id"], "launch", "pc-a",
+        {
+            "method": "native_state",
+            "evidence": "The requested app is foreground.",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    original = completed["completion_receipt"]["receipt_hash"]
+    with runtime._connect() as db:
+        db.execute(
+            "UPDATE agent_steps SET receipt_json = ? WHERE task_id = ? AND step_id = ?",
+            ('{"evidence_redacted":true}', task["task_id"], "launch"),
+        )
+    after_redaction = runtime.get_task(task["task_id"])
+    assert after_redaction["completion_receipt"]["receipt_hash"] == original
