@@ -346,3 +346,60 @@ def test_concurrent_same_key_writes_are_isolated_between_accounts(tmp_path, monk
     assert memories_a[0]["content"] == "Account A prefers concise answers"
     assert memories_b[0]["content"] == "Account B prefers detailed answers"
     assert memories_a[0]["memory_key"] == memories_b[0]["memory_key"] == "shared_preference"
+
+
+def test_invalid_expiry_is_rejected_without_persisting_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    saved = brain._save_memory_candidates([{
+        "key": "bad_expiry",
+        "category": "other",
+        "content": "A harmless temporary note",
+        "expires_at": "not-a-timestamp",
+    }], user_id="account-a")
+
+    assert saved == 0
+    assert brain.get_companion_memories(user_id="account-a") == []
+
+
+def test_naive_expiry_is_normalized_to_utc(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    saved = brain._save_memory_candidates([{
+        "key": "naive_expiry",
+        "category": "other",
+        "content": "A harmless note with an expiry",
+        "expires_at": "2999-01-01T00:00:00",
+    }], user_id="account-a")
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert saved == 1
+    assert len(memories) == 1
+    assert memories[0]["expires_at"].endswith("+00:00")
+
+
+def test_deduplicated_and_protected_candidates_are_not_counted_as_writes(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain._save_memory_candidates([{
+        "key": "manual_pref",
+        "category": "preference",
+        "content": "Prefers concise answers",
+        "source": "manual",
+    }], user_id="account-a")
+
+    duplicate = brain._save_memory_candidates([{
+        "key": "another_key",
+        "category": "preference",
+        "content": "Prefers concise answers",
+        "source": "model",
+    }], user_id="account-a")
+    protected = brain._save_memory_candidates([{
+        "key": "manual_pref",
+        "category": "preference",
+        "content": "Prefers lengthy answers",
+        "source": "model",
+    }], user_id="account-a")
+
+    assert duplicate == 0
+    assert protected == 0
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert len(memories) == 1
+    assert memories[0]["content"] == "Prefers concise answers"
