@@ -170,19 +170,29 @@ def list_available_device_tasks(authorization: str | None = Header(default=None)
             continue
         if task.get("scheduled_at") and task["scheduled_at"] > datetime.now(timezone.utc).isoformat():
             continue
-        # Only the first unfinished step is eligible. This preserves task ordering
-        # and prevents a later browser step from jumping ahead of a phone/desktop step.
-        next_step = next((
+        # Offer only steps whose declared predecessors have successful execution receipts.
+        # Independent steps may be scheduled on different paired devices without waiting
+        # for unrelated work, while dependent steps remain blocked until their receipts land.
+        matching = next((
             step for step in task["steps"]
-            if step["state"] in {"pending", "ready", "awaiting_approval", "running"}
+            if (
+                step["state"] in {"pending", "ready", "awaiting_approval", "running"}
+                and step["target_platform"] == device["platform"]
+                and step["capability"] in device["capabilities"]
+                and (step["state"] in {"pending", "ready"} or runtime.is_claim_stale(step))
+                and (not step["approval_required"] or step["state"] == "ready")
+                and all(
+                    next((
+                        predecessor for predecessor in task["steps"]
+                        if predecessor["step_id"] == dependency
+                        and predecessor["state"] == "completed"
+                        and isinstance(predecessor.get("receipt"), dict)
+                        and predecessor["receipt"].get("execution_success") is True
+                    ), None) is not None
+                    for dependency in step.get("depends_on", [])
+                )
+            )
         ), None)
-        matching = next_step if (
-            next_step
-            and next_step["target_platform"] == device["platform"]
-            and next_step["capability"] in device["capabilities"]
-            and (next_step["state"] in {"pending", "ready"} or runtime.is_claim_stale(next_step))
-            and (not next_step["approval_required"] or next_step["state"] == "ready")
-        ) else None
         if matching:
             available.append({
                 "task_id": task["task_id"],
