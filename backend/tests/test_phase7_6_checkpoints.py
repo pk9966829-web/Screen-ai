@@ -44,6 +44,8 @@ def test_checkpoint_pauses_task_until_owner_resumes(tmp_path):
     assert resumed["state"] == "ready"
     assert resumed["checkpoint_step_id"] is None
     assert resumed["steps"][0]["checkpoint_released"] is True
+    # Text entry is a medium-risk capability and must be explicitly approved.
+    runtime.approve_step(task["task_id"], "type")
     next_step = runtime.claim_next_step(
         task["task_id"], "desktop-a", "desktop", {"device.keyboard.type_text"}
     )
