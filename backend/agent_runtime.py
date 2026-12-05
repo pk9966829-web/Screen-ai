@@ -286,6 +286,7 @@ class AgentRuntime:
         self.database_path = str(database_path)
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS agent_tasks (
@@ -324,6 +325,8 @@ class AgentRuntime:
                     finished_at TEXT,
                     receipt_json TEXT,
                     error TEXT,
+                    dependencies_json TEXT NOT NULL DEFAULT '[]',
+                    expected_outcome TEXT,
                     PRIMARY KEY (task_id, step_id),
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
                 )
@@ -342,6 +345,10 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1")
             if "receipt_expires_at" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN receipt_expires_at TEXT")
+            if "dependencies_json" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN dependencies_json TEXT NOT NULL DEFAULT '[]'")
+            if "expected_outcome" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN expected_outcome TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS agent_audit_events (
@@ -356,6 +363,7 @@ class AgentRuntime:
                 )"""
             )
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_audit_task_event ON agent_audit_events(task_id, event_id)")
+            db.commit()
 
     def _connect(self):
         db = sqlite3.connect(self.database_path, timeout=10, isolation_level=None)
@@ -444,6 +452,19 @@ class AgentRuntime:
                 raise AgentRuntimeError("Each step needs a title of 1 to 200 characters.")
             if not isinstance(arguments, dict) or len(json.dumps(arguments, ensure_ascii=False)) > 10000:
                 raise AgentRuntimeError("Step arguments must be an object under 10 KB.")
+            dependencies = raw.get("depends_on", [])
+            if (not isinstance(dependencies, list) or len(dependencies) > 5
+                    or any(not isinstance(dep, str) or not dep or len(dep) > 100 for dep in dependencies)
+                    or len(set(dependencies)) != len(dependencies)
+                    or step_id in dependencies
+                    or any(dep not in seen_ids for dep in dependencies)):
+                raise AgentRuntimeError("Step dependencies must be unique references to earlier steps (maximum 5).")
+            expected_outcome = raw.get("expected_outcome")
+            if expected_outcome is not None and (
+                not isinstance(expected_outcome, str) or not expected_outcome.strip()
+                or len(expected_outcome.strip()) > 300
+            ):
+                raise AgentRuntimeError("Expected outcome must be non-empty text up to 300 characters.")
             seen_ids.add(step_id)
             normalized.append({
                 "step_id": step_id,
@@ -452,6 +473,8 @@ class AgentRuntime:
                 "target_platform": platform,
                 "title": title,
                 "arguments": arguments,
+                "depends_on": list(dependencies),
+                "expected_outcome": expected_outcome.strip() if isinstance(expected_outcome, str) else None,
                 "approval_required": bool(metadata["requires_approval"]),
                 "max_attempts": 2 if capability in RETRYABLE_CAPABILITIES else 1,
                 "state": "awaiting_approval" if metadata["requires_approval"] else "pending",
@@ -523,13 +546,15 @@ class AgentRuntime:
                 db.execute(
                     """INSERT INTO agent_steps
                        (task_id, step_id, position, capability, target_platform, title, arguments_json,
-                        state, approval_required, idempotency_key, max_attempts)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        state, approval_required, idempotency_key, max_attempts,
+                        dependencies_json, expected_outcome)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         task_id, step["step_id"], step["position"], step["capability"],
                         step["target_platform"], step["title"],
                         json.dumps(step["arguments"], ensure_ascii=False),
                         step["state"], int(step["approval_required"]), step["idempotency_key"], step["max_attempts"],
+                        json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"],
                     ),
                 )
         return self.get_task(task_id)
@@ -642,30 +667,57 @@ class AgentRuntime:
                 db.execute("UPDATE agent_tasks SET state = 'failed', error = 'Task expired', updated_at = ? WHERE task_id = ?", (_now(), task_id))
                 db.commit()
                 return None
-            row = db.execute(
+            candidates = db.execute(
                 """SELECT * FROM agent_steps
                    WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'skipped')
-                   ORDER BY position LIMIT 1""",
+                   ORDER BY position""",
                 (task_id,),
-            ).fetchone()
-            stale_running_claim = bool(
-                row
-                and row["state"] == "running"
-                and _claim_timestamp_is_stale(row["claimed_at"])
-            )
-            if not row or (
-                row["state"] not in {"pending", "ready"}
-                and not stale_running_claim
-            ):
-                db.commit()
-                return None
-            if row["approval_required"] and row["state"] != "ready" and not (
-                stale_running_claim and row["approved_at"]
-            ):
-                db.commit()
-                return None
-            # Platform identity must come from the paired-device registry, not the model plan.
-            if row["target_platform"] != device_platform or row["capability"] not in granted_capabilities:
+            ).fetchall()
+            row = None
+            stale_running_claim = False
+            for candidate in candidates:
+                candidate_stale = (
+                    candidate["state"] == "running"
+                    and _claim_timestamp_is_stale(candidate["claimed_at"])
+                )
+                if candidate["state"] not in {"pending", "ready"} and not candidate_stale:
+                    continue
+                if candidate["approval_required"] and candidate["state"] != "ready" and not (
+                    candidate_stale and candidate["approved_at"]
+                ):
+                    continue
+                dependencies = json.loads(candidate["dependencies_json"] or "[]")
+                if dependencies:
+                    placeholders = ",".join("?" for _ in dependencies)
+                    predecessors = db.execute(
+                        f"""SELECT step_id, state, receipt_json FROM agent_steps
+                            WHERE task_id = ? AND step_id IN ({placeholders})""",
+                        (task_id, *dependencies),
+                    ).fetchall()
+                    predecessor_by_id = {item["step_id"]: item for item in predecessors}
+                    if len(predecessor_by_id) != len(dependencies):
+                        continue
+                    satisfied = True
+                    for dependency in dependencies:
+                        predecessor = predecessor_by_id[dependency]
+                        try:
+                            predecessor_receipt = json.loads(predecessor["receipt_json"] or "null")
+                        except (TypeError, ValueError):
+                            predecessor_receipt = None
+                        if (predecessor["state"] != "completed"
+                                or not isinstance(predecessor_receipt, dict)
+                                or predecessor_receipt.get("execution_success") is not True):
+                            satisfied = False
+                            break
+                    if not satisfied:
+                        continue
+                # Only a device with the exact registered platform/capability may claim it.
+                if candidate["target_platform"] != device_platform or candidate["capability"] not in granted_capabilities:
+                    continue
+                row = candidate
+                stale_running_claim = candidate_stale
+                break
+            if not row:
                 db.commit()
                 return None
             db.execute(
@@ -1067,4 +1119,6 @@ class AgentRuntime:
             "finished_at": row["finished_at"],
             "receipt": json.loads(row["receipt_json"]) if row["receipt_json"] else None,
             "error": row["error"],
+            "depends_on": json.loads(row["dependencies_json"] or "[]"),
+            "expected_outcome": row["expected_outcome"],
         }
