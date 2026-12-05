@@ -97,3 +97,42 @@ def test_final_completion_receipt_is_bound_to_task_and_audit_chain(tmp_path):
     assert receipt["step_results"][0]["outcome_verified"] is True
     assert len(receipt["receipt_hash"]) == 64
     assert runtime.verify_audit_chain(task["task_id"])["valid"] is True
+
+
+def test_verification_api_accepts_only_authenticated_claiming_device(monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import agent_api
+
+    runtime = AgentRuntime(tmp_path / "verification_api.db")
+    task = runtime.create_task(
+        "Verify through authenticated API", [_steps()[0]],
+        origin_device_id="pc-a", owner_user_id="account-a",
+    )
+    runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
+    runtime.record_step_result(
+        task["task_id"], "launch", "pc-a", True, False,
+        {"executor_accepted": True},
+    )
+    monkeypatch.setattr(agent_api, "runtime", runtime)
+    monkeypatch.setattr(
+        agent_api, "_authorize_device",
+        lambda _authorization: {"device_id": "pc-a", "user_id": "account-a"},
+    )
+    app = FastAPI()
+    app.include_router(agent_api.router)
+    response = TestClient(app).post(
+        f"/agent/tasks/{task['task_id']}/steps/launch/verify",
+        headers={"Authorization": "Bearer test"},
+        json={
+            "success": True,
+            "verified": True,
+            "receipt": {
+                "method": "screen.verify_text",
+                "evidence": "Calculator title is visible in the foreground.",
+                "observed_at": datetime.now(timezone.utc).isoformat(),
+            },
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["task"]["state"] == "completed"
