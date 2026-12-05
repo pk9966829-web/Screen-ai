@@ -75,6 +75,7 @@ def test_independent_step_can_run_on_its_own_device_without_waiting(tmp_path):
     )
     phone_step = runtime.claim_next_step(task["task_id"], "phone-a", "android", {"device.volume.set"})
     assert phone_step["step_id"] == "phone"
+    assert runtime.get_task(task["task_id"])["state"] == "running"
     desktop_step = runtime.claim_next_step(task["task_id"], "pc-a", "desktop", {"device.app.launch"})
     assert desktop_step["step_id"] == "desktop"
 
