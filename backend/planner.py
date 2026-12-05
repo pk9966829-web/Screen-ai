@@ -150,6 +150,8 @@ def plan_from_nl(request: str, runtime: Any, devices: List[dict[str, Any]],
             "target_platform": step.target_platform,
             "title": step.title,
             "arguments": dict(step.arguments),
+            "depends_on": list(step.depends_on),
+            "expected_outcome": step.expected_outcome,
         } for step in decomposed.steps],
         "scheduled_at": normalized.scheduled_at,
     }
