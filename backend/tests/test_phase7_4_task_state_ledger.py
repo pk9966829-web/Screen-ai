@@ -55,7 +55,7 @@ def test_audit_ledger_is_hash_chained_and_never_truncated(tmp_path):
     assert first["has_more"] is True
     assert len(first["events"]) == 40
     assert len(second["events"]) == 40
-    assert first["events"][-1]["event_id"] < second["events"][0]["event_id"]
+    assert second["events"][-1]["event_id"] < first["events"][0]["event_id"]
     assert len({e["event_id"] for e in first["events"] + second["events"]}) == 80
 
     with runtime._connect() as db:
