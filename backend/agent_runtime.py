@@ -1099,6 +1099,7 @@ class AgentRuntime:
                 raise ValueError("verification evidence must be fresh")
         except (TypeError, ValueError) as exc:
             raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.") from exc
+        self._expire_task_if_needed(task_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
@@ -1112,6 +1113,8 @@ class AgentRuntime:
             if step["claimed_by"] != device_id:
                 raise AgentRuntimeError("Only the paired device holding the step claim can submit verification evidence.")
             receipt = json.loads(step["receipt_json"] or "{}")
+            if not isinstance(receipt, dict) or receipt.get("execution_success") is not True:
+                raise AgentRuntimeError("Outcome verification cannot be accepted without a successful execution receipt.")
             receipt["outcome_verified"] = True
             receipt["verification"] = {"verified": True, "method": method, "evidence": detail.strip(), "observed_at": parsed.astimezone(timezone.utc).isoformat()}
             db.execute("UPDATE agent_steps SET state = 'completed', finished_at = ?, receipt_json = ?, error = NULL WHERE task_id = ? AND step_id = ?", (_now(), json.dumps(receipt, ensure_ascii=False), task_id, step_id))
