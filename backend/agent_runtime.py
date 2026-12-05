@@ -830,6 +830,33 @@ class AgentRuntime:
             if active_device_claim and not _claim_timestamp_is_stale(active_device_claim["claimed_at"]):
                 db.commit()
                 return None
+            # A completed checkpoint is a hard barrier: no new work may be
+            # claimed after it, even while already-running independent work settles.
+            checkpoint_barrier = db.execute(
+                "SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND state = 'completed' ORDER BY position DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            unfinished_after_checkpoint = db.execute(
+                "SELECT 1 FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','awaiting_verification','running') LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            if checkpoint_barrier and unfinished_after_checkpoint:
+                running_claims = db.execute(
+                    "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'",
+                    (task_id,),
+                ).fetchone()["count"]
+                if not running_claims:
+                    db.execute(
+                        "UPDATE agent_tasks SET state = 'paused', checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?",
+                        (checkpoint_barrier["step_id"], _now(), task_id),
+                    )
+                    self._record_audit_event(
+                        db, task_id, "checkpoint_reached", step_id=checkpoint_barrier["step_id"],
+                        actor_device_id=device_id,
+                        metadata={"state": "paused", "outcome": "owner_confirmation_required"},
+                    )
+                db.commit()
+                return None
             candidates = db.execute(
                 """SELECT * FROM agent_steps
                    WHERE task_id = ? AND state NOT IN ('completed', 'failed', 'skipped')
@@ -1054,7 +1081,7 @@ class AgentRuntime:
                 "failed" if failed else
                 "completed"
             )
-            db.execute("UPDATE agent_tasks SET state = ?, checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?", (task_state, step_id if pause_at_checkpoint else None, _now(), task_id))
+            db.execute("UPDATE agent_tasks SET state = ?, checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?", (task_state, checkpoint["step_id"] if pause_at_checkpoint else None, _now(), task_id))
             if task_state == "completed":
                 receipt_rows = db.execute("SELECT step_id, receipt_json FROM agent_steps WHERE task_id = ? ORDER BY position", (task_id,)).fetchall()
                 step_results = []
@@ -1071,7 +1098,7 @@ class AgentRuntime:
             if awaiting_verification:
                 self._record_audit_event(db, task_id, "step_awaiting_verification", step_id=step_id, actor_device_id=device_id, metadata={"state": "awaiting_verification", "outcome": "independent_evidence_required"})
             if pause_at_checkpoint:
-                self._record_audit_event(db, task_id, "checkpoint_reached", step_id=step_id, actor_device_id=device_id, metadata={"state": "paused", "outcome": "owner_confirmation_required"})
+                self._record_audit_event(db, task_id, "checkpoint_reached", step_id=checkpoint["step_id"], actor_device_id=device_id, metadata={"state": "paused", "outcome": "owner_confirmation_required"})
             self._record_task_state_change(
                 db, task_id, task_row["state"], task_state, actor_device_id=device_id,
                 outcome="checkpoint_reached" if pause_at_checkpoint else "step_result_processed",
