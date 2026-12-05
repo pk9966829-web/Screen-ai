@@ -621,7 +621,16 @@ class AgentRuntime:
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'",
                 (task_id,),
             ).fetchone()["count"]
-            state = "scheduled" if task["scheduled_at"] and task["scheduled_at"] > _now() else ("awaiting_approval" if remaining else "ready")
+            running = db.execute(
+                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'",
+                (task_id,),
+            ).fetchone()["count"]
+            state = (
+                "scheduled" if task["scheduled_at"] and task["scheduled_at"] > _now() else
+                "running" if running else
+                "awaiting_approval" if remaining else
+                "ready"
+            )
             db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (state, _now(), task_id))
             db.commit()
         return self.get_task(task_id)
