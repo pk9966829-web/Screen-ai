@@ -95,3 +95,31 @@ def test_disabling_memory_preserves_saved_items_but_stops_recall_and_capture(tmp
     assert len(brain.get_companion_memories(user_id="account-a")) == 1
     payload = json.loads(captured["messages"][1]["content"])
     assert payload["stored_memories"] == []
+
+
+def test_memory_metadata_and_expiry_are_account_scoped_and_applied(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain._save_memory_candidates([{
+        "key": "manual_note",
+        "category": "preference",
+        "content": "Prefers dark interface themes",
+        "source": "manual",
+        "confidence": 0.98,
+    }], user_id="account-a")
+    active = brain.get_companion_memories(user_id="account-a")
+    assert len(active) == 1
+    assert active[0]["source"] == "manual"
+    assert active[0]["confidence"] == 0.98
+    assert active[0]["expires_at"] is None
+
+    brain._save_memory_candidates([{
+        "key": "expired_note",
+        "category": "other",
+        "content": "Old temporary note",
+        "source": "conversation",
+        "confidence": 0.4,
+        "expires_at": "2000-01-01T00:00:00+00:00",
+    }], user_id="account-a")
+    active = brain.get_companion_memories(user_id="account-a")
+    assert {item["memory_key"] for item in active} == {"manual_note"}
+    assert brain.get_companion_memories(user_id="account-b") == []
