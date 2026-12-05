@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -27,7 +27,7 @@ class MemorySettingsRequest(BaseModel):
 
 class MemoryWriteRequest(BaseModel):
     content: str = Field(min_length=3, max_length=300)
-    category: str = Field(default="other", max_length=32)
+    category: Literal["preference", "goal", "project", "workflow", "other"] = "other"
 
 
 class MemoryCommandRequest(BaseModel):
