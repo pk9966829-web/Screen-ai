@@ -1350,8 +1350,33 @@ class AgentRuntime:
                    ORDER BY event_id DESC LIMIT 100""",
                 (task_id,),
             ).fetchall()
+            completion_event = db.execute(
+                "SELECT occurred_at, event_hash FROM agent_audit_events WHERE task_id = ? AND event_type = 'task_completed' ORDER BY event_id DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
         audit_rows = list(reversed(audit_rows))
         step_items = [self._step_dict(row) for row in steps]
+        completion_receipt = None
+        if task["state"] == "completed" and completion_event:
+            step_results = []
+            for item in step_items:
+                receipt_data = item.get("receipt") if isinstance(item.get("receipt"), dict) else {}
+                encoded_receipt = json.dumps(receipt_data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                step_results.append({
+                    "step_id": item["step_id"],
+                    "execution_success": receipt_data.get("execution_success") is True,
+                    "outcome_verified": receipt_data.get("outcome_verified") is True,
+                    "receipt_sha256": hashlib.sha256(encoded_receipt.encode("utf-8")).hexdigest(),
+                })
+            receipt_payload = {
+                "task_id": task["task_id"],
+                "goal": task["goal"],
+                "completed_at": completion_event["occurred_at"],
+                "completion_event_hash": completion_event["event_hash"],
+                "step_results": step_results,
+            }
+            canonical = json.dumps(receipt_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            completion_receipt = {**receipt_payload, "receipt_hash": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
         step_by_id = {item["step_id"]: item for item in step_items}
         for item in step_items:
             blocked_by = [
@@ -1415,6 +1440,7 @@ class AgentRuntime:
             "expires_at": task["expires_at"],
             "scheduled_at": task["scheduled_at"],
             "checkpoint_step_id": task["checkpoint_step_id"],
+            "completion_receipt": completion_receipt,
             "error": task_error,
             "progress": {
                 "completed": completed_count,
