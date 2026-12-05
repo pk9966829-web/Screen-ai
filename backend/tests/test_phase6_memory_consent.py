@@ -159,3 +159,42 @@ def test_same_stable_key_updates_existing_memory_without_duplicate(tmp_path, mon
     memories = brain.get_companion_memories(user_id="account-a")
     assert len(memories) == 1
     assert memories[0]["content"] == "Prefers detailed explanations"
+
+
+
+def test_manual_memory_is_protected_from_automatic_conflicting_candidates(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain._save_memory_candidates([{
+        "key": "preferred_style", "category": "preference",
+        "content": "Prefers concise answers", "source": "manual", "confidence": 1.0,
+    }], user_id="account-a")
+
+    handled = brain._save_memory_candidates([{
+        "key": "preferred_style", "category": "preference",
+        "content": "Prefers long detailed answers", "source": "model", "confidence": 0.7,
+    }], user_id="account-a")
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert handled == 1
+    assert len(memories) == 1
+    assert memories[0]["content"] == "Prefers concise answers"
+    assert memories[0]["source"] == "manual"
+    assert memories[0]["confidence"] == 1.0
+
+
+def test_manual_candidate_can_explicitly_replace_prior_automatic_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.sqlite3")
+    brain._save_memory_candidates([{
+        "key": "preferred_style", "category": "preference",
+        "content": "Prefers concise answers", "source": "model", "confidence": 0.7,
+    }], user_id="account-a")
+    brain._save_memory_candidates([{
+        "key": "preferred_style", "category": "preference",
+        "content": "Prefers detailed answers", "source": "manual", "confidence": 1.0,
+    }], user_id="account-a")
+
+    memories = brain.get_companion_memories(user_id="account-a")
+    assert len(memories) == 1
+    assert memories[0]["content"] == "Prefers detailed answers"
+    assert memories[0]["source"] == "manual"
+    assert memories[0]["confidence"] == 1.0
