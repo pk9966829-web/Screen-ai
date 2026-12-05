@@ -232,3 +232,30 @@ def test_memory_settings_and_listing_reject_invalid_payloads(tmp_path, monkeypat
     assert invalid_setting.status_code == 422
     assert invalid_category_type.status_code == 422
     assert invalid_limit.status_code == 422
+
+
+
+def test_memory_api_rejects_unknown_categories_on_create_and_update(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+
+    invalid_create = client.post("/personal-memory", headers=headers, json={
+        "category": "admin_override", "content": "A harmless preference note"
+    })
+    assert invalid_create.status_code == 422
+    assert client.get("/personal-memory", headers=headers).json()["memories"] == []
+
+    created = client.post("/personal-memory", headers=headers, json={
+        "category": "preference", "content": "Prefers concise technical explanations"
+    })
+    memory_id = created.json()["memories"][0]["id"]
+    invalid_update = client.put(f"/personal-memory/{memory_id}", headers=headers, json={
+        "category": "secret_internal", "content": "A harmless updated preference"
+    })
+    assert invalid_update.status_code == 422
+    stored = client.get("/personal-memory", headers=headers).json()["memories"]
+    assert len(stored) == 1
+    assert stored[0]["category"] == "preference"
+    assert stored[0]["content"] == "Prefers concise technical explanations"
