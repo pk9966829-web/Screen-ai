@@ -171,3 +171,64 @@ def test_api_writes_correct_memory_provenance(tmp_path, monkeypatch):
     assert conversational.status_code == 200
     assert conversational.json()["memory"]["source"] == "conversation"
     assert conversational.json()["memory"]["confidence"] == 0.95
+
+
+
+def test_cross_account_cannot_read_or_edit_foreign_memory_by_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch, "account-a")
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+    created = client.post("/personal-memory", headers=headers, json={
+        "category": "preference", "content": "Prefers concise technical explanations"
+    })
+    assert created.status_code == 200
+    memory_id = created.json()["memories"][0]["id"]
+
+    _auth(monkeypatch, "account-b")
+    foreign_update = client.put(f"/personal-memory/{memory_id}", headers=headers, json={
+        "category": "preference", "content": "Account B attempted to overwrite account A"
+    })
+    assert foreign_update.status_code == 404
+    assert client.get("/personal-memory", headers=headers).json()["memories"] == []
+
+    _auth(monkeypatch, "account-a")
+    own = client.get("/personal-memory", headers=headers).json()["memories"]
+    assert len(own) == 1
+    assert own[0]["content"] == "Prefers concise technical explanations"
+
+
+def test_memory_api_rejects_too_short_and_oversized_content(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch)
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+
+    too_short = client.post("/personal-memory", headers=headers, json={
+        "category": "other", "content": "ab"
+    })
+    oversized = client.post("/personal-memory", headers=headers, json={
+        "category": "other", "content": "x" * 301
+    })
+    assert too_short.status_code == 422
+    assert oversized.status_code == 422
+    assert client.get("/personal-memory", headers=headers).json()["memories"] == []
+
+
+def test_memory_settings_and_listing_reject_invalid_payloads(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain, "MEMORY_DB", tmp_path / "memory.db")
+    _auth(monkeypatch)
+    client = _client()
+    headers = {"Authorization": "Bearer token"}
+
+    invalid_setting = client.put("/personal-memory/settings", headers=headers, json={
+        "enabled": "not-a-boolean"
+    })
+    invalid_category_type = client.post("/personal-memory", headers=headers, json={
+        "category": 17, "content": "A harmless preference note"
+    })
+    invalid_limit = client.get("/personal-memory?limit=not-a-number", headers=headers)
+
+    assert invalid_setting.status_code == 422
+    assert invalid_category_type.status_code == 422
+    assert invalid_limit.status_code == 422
