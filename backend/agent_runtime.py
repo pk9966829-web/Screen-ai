@@ -245,8 +245,8 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
     },
 }
 
-TASK_STATES = {"scheduled", "planned", "awaiting_approval", "ready", "running", "paused", "completed", "failed", "cancelled"}
-STEP_STATES = {"pending", "awaiting_approval", "ready", "running", "completed", "failed", "skipped"}
+TASK_STATES = {"scheduled", "planned", "awaiting_approval", "awaiting_verification", "ready", "running", "paused", "completed", "failed", "cancelled"}
+STEP_STATES = {"pending", "awaiting_approval", "awaiting_verification", "ready", "running", "completed", "failed", "skipped"}
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$")
 
 
@@ -334,6 +334,7 @@ class AgentRuntime:
                     retry_at TEXT,
                     last_error_code TEXT,
                     checkpoint_after INTEGER NOT NULL DEFAULT 0,
+                    verification_required INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (task_id, step_id),
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
                 )
@@ -378,6 +379,8 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN last_error_code TEXT")
             if "checkpoint_after" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN checkpoint_after INTEGER NOT NULL DEFAULT 0")
+            if "verification_required" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN verification_required INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS agent_audit_events (
@@ -570,6 +573,11 @@ class AgentRuntime:
                     or step_id in dependencies
                     or any(dep not in seen_ids for dep in dependencies)):
                 raise AgentRuntimeError("Step dependencies must be unique references to earlier steps (maximum 5).")
+            verification_required = raw.get("verification_required", False)
+            if not isinstance(verification_required, bool):
+                raise AgentRuntimeError("verification_required must be a boolean.")
+            if verification_required and not isinstance(raw.get("expected_outcome"), str):
+                raise AgentRuntimeError("Steps requiring outcome verification must declare an expected_outcome.")
             checkpoint_after = raw.get("checkpoint_after", False)
             if not isinstance(checkpoint_after, bool):
                 raise AgentRuntimeError("checkpoint_after must be a boolean.")
@@ -590,6 +598,7 @@ class AgentRuntime:
                 "depends_on": list(dependencies),
                 "expected_outcome": expected_outcome.strip() if isinstance(expected_outcome, str) else None,
                 "checkpoint_after": checkpoint_after,
+                "verification_required": verification_required,
                 "approval_required": bool(metadata["requires_approval"]),
                 "max_attempts": 3 if capability in RETRYABLE_CAPABILITIES else 1,
                 "state": "awaiting_approval" if metadata["requires_approval"] else "pending",
@@ -664,14 +673,14 @@ class AgentRuntime:
                     """INSERT INTO agent_steps
                        (task_id, step_id, position, capability, target_platform, title, arguments_json,
                         state, approval_required, idempotency_key, max_attempts,
-                        dependencies_json, expected_outcome, checkpoint_after)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        dependencies_json, expected_outcome, checkpoint_after, verification_required)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         task_id, step["step_id"], step["position"], step["capability"],
                         step["target_platform"], step["title"],
                         json.dumps(step["arguments"], ensure_ascii=False),
                         step["state"], int(step["approval_required"]), step["idempotency_key"], step["max_attempts"],
-                        json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"], int(step["checkpoint_after"]),
+                        json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"], int(step["checkpoint_after"]), int(step["verification_required"]),
                     ),
                 )
             db.commit()
@@ -917,7 +926,7 @@ class AgentRuntime:
             if task_row["state"] in {"cancelled", "failed", "completed"}:
                 raise AgentRuntimeError("Terminal tasks cannot accept execution results.")
             step = db.execute(
-                "SELECT state, claimed_by, capability, attempt_count, max_attempts FROM agent_steps WHERE task_id = ? AND step_id = ?",
+                "SELECT state, claimed_by, capability, attempt_count, max_attempts, verification_required FROM agent_steps WHERE task_id = ? AND step_id = ?",
                 (task_id, step_id),
             ).fetchone()
             if not step:
@@ -934,13 +943,17 @@ class AgentRuntime:
             # A step can record successful input delivery without asserting the
             # resulting application state. Keep that distinction explicit in
             # receipt_data rather than turning delivery into a false failure.
-            completed = bool(success and receipt)
+            execution_completed = bool(success and receipt)
+            verification = receipt_data.get("verification") if isinstance(receipt_data.get("verification"), dict) else None
+            verified_evidence = bool(verified and verification and verification.get("verified") is True)
+            completed = bool(execution_completed and (not step["verification_required"] or verified_evidence))
+            awaiting_verification = bool(execution_completed and step["verification_required"] and not verified_evidence)
             error_code = str(receipt_data.get("error_code") or "").strip().lower()
             # The server, not the device-supplied retryable flag, decides retry eligibility.
             should_retry = bool(not success and step["capability"] in RETRYABLE_CAPABILITIES and error_code in RETRYABLE_ERROR_CODES and step["attempt_count"] < step["max_attempts"])
             retry_delay = RETRY_BACKOFF_SECONDS[min(max(step["attempt_count"] - 1, 0), len(RETRY_BACKOFF_SECONDS) - 1)] if should_retry else None
             retry_at = (datetime.now(timezone.utc) + timedelta(seconds=retry_delay)).isoformat() if should_retry else None
-            state = "completed" if completed else ("pending" if should_retry else "failed")
+            state = "completed" if completed else ("awaiting_verification" if awaiting_verification else ("pending" if should_retry else "failed"))
             db.execute(
                 """UPDATE agent_steps
                    SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?, retry_at = ?, last_error_code = ?
@@ -1015,9 +1028,10 @@ class AgentRuntime:
                         },
                     )
             remaining = db.execute(
-                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval', 'running')",
+                "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending', 'ready', 'awaiting_approval', 'awaiting_verification', 'running')",
                 (task_id,),
             ).fetchone()["count"]
+            waiting_verification = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_verification'", (task_id,)).fetchone()["count"]
             waiting_approval = db.execute(
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'",
                 (task_id,),
@@ -1036,18 +1050,70 @@ class AgentRuntime:
             task_state = (
                 "paused" if pause_at_checkpoint else
                 "running" if running else
+                "awaiting_verification" if waiting_verification else
                 "awaiting_approval" if waiting_approval else
                 "ready" if remaining > 0 else
                 "failed" if failed else
                 "completed"
             )
             db.execute("UPDATE agent_tasks SET state = ?, checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?", (task_state, step_id if pause_at_checkpoint else None, _now(), task_id))
+            if task_state == "completed":
+                self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_terminal_success"})
+            if awaiting_verification:
+                self._record_audit_event(db, task_id, "step_awaiting_verification", step_id=step_id, actor_device_id=device_id, metadata={"state": "awaiting_verification", "outcome": "independent_evidence_required"})
             if pause_at_checkpoint:
                 self._record_audit_event(db, task_id, "checkpoint_reached", step_id=step_id, actor_device_id=device_id, metadata={"state": "paused", "outcome": "owner_confirmation_required"})
             self._record_task_state_change(
                 db, task_id, task_row["state"], task_state, actor_device_id=device_id,
                 outcome="checkpoint_reached" if pause_at_checkpoint else "step_result_processed",
             )
+            db.commit()
+        return self.get_task(task_id)
+
+    def record_step_verification(self, task_id: str, step_id: str, device_id: str, evidence: dict[str, Any]) -> dict[str, Any]:
+        """Accept independent, bounded outcome evidence for a step awaiting verification."""
+        if not isinstance(evidence, dict) or len(json.dumps(evidence, ensure_ascii=False)) > 10000:
+            raise AgentRuntimeError("Verification evidence must be an object under 10 KB.")
+        method = evidence.get("method")
+        detail = evidence.get("evidence")
+        observed_at = evidence.get("observed_at")
+        if method not in {"screen.verify_text", "screen.verify_control", "screen.verify_change", "native_state", "executor_postcondition"}:
+            raise AgentRuntimeError("Verification method is not allow-listed.")
+        if not isinstance(detail, str) or not detail.strip() or len(detail) > 1000:
+            raise AgentRuntimeError("Verification evidence must contain bounded observable details.")
+        try:
+            parsed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                raise ValueError("timezone required")
+        except (TypeError, ValueError) as exc:
+            raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.") from exc
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+            step = db.execute("SELECT state, claimed_by, receipt_json, verification_required FROM agent_steps WHERE task_id = ? AND step_id = ?", (task_id, step_id)).fetchone()
+            if not task or not step:
+                raise AgentRuntimeError("Task or step not found.")
+            if task["state"] in {"failed", "cancelled", "completed"}:
+                raise AgentRuntimeError("Terminal tasks cannot accept verification evidence.")
+            if step["state"] != "awaiting_verification" or not step["verification_required"]:
+                raise AgentRuntimeError("This step is not awaiting independent outcome verification.")
+            if step["claimed_by"] != device_id:
+                raise AgentRuntimeError("Only the paired device holding the step claim can submit verification evidence.")
+            receipt = json.loads(step["receipt_json"] or "{}")
+            receipt["outcome_verified"] = True
+            receipt["verification"] = {"verified": True, "method": method, "evidence": detail.strip(), "observed_at": parsed.astimezone(timezone.utc).isoformat()}
+            db.execute("UPDATE agent_steps SET state = 'completed', finished_at = ?, receipt_json = ?, error = NULL WHERE task_id = ? AND step_id = ?", (_now(), json.dumps(receipt, ensure_ascii=False), task_id, step_id))
+            remaining = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','awaiting_verification','running')", (task_id,)).fetchone()["count"]
+            running = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'", (task_id,)).fetchone()["count"]
+            approvals = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'", (task_id,)).fetchone()["count"]
+            verifications = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_verification'", (task_id,)).fetchone()["count"]
+            failed = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'failed'", (task_id,)).fetchone()["count"]
+            new_state = "running" if running else "awaiting_verification" if verifications else "awaiting_approval" if approvals else "ready" if remaining else "failed" if failed else "completed"
+            db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (new_state, _now(), task_id))
+            self._record_audit_event(db, task_id, "step_outcome_verified", step_id=step_id, actor_device_id=device_id, metadata={"state": "completed", "method": method, "outcome": "verified"})
+            if new_state == "completed":
+                self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_verified_or_not_required"})
+            self._record_task_state_change(db, task_id, task["state"], new_state, actor_device_id=device_id, outcome="outcome_verified")
             db.commit()
         return self.get_task(task_id)
 
@@ -1314,6 +1380,7 @@ class AgentRuntime:
         failed_items = [item for item in step_items if item["state"] == "failed"]
         skipped_items = [item for item in step_items if item["state"] == "skipped"]
         approval_items = [item for item in step_items if item["state"] == "awaiting_approval"]
+        verification_items = [item for item in step_items if item["state"] == "awaiting_verification"]
         running_items = [item for item in step_items if item["state"] == "running"]
         pending_items = [item for item in step_items if item["state"] == "pending"]
         unverified_items = [
@@ -1354,6 +1421,7 @@ class AgentRuntime:
                 "remaining": len(remaining),
                 "state_counts": {
                     "pending": len(pending_items), "awaiting_approval": len(approval_items),
+                    "awaiting_verification": len(verification_items),
                     "running": len(running_items), "completed": len(completed_items),
                     "failed": len(failed_items), "skipped": len(skipped_items),
                 },
@@ -1361,6 +1429,7 @@ class AgentRuntime:
             "current_step": active,
             "next_step": next_item,
             "waiting_for_approval": any(item["state"] == "awaiting_approval" for item in step_items),
+            "waiting_for_verification": bool(verification_items),
             "waiting_for_checkpoint": task["state"] == "paused",
             "audit_events": [
                 {
@@ -1386,6 +1455,7 @@ class AgentRuntime:
                 "skipped": len(skipped_items),
                 "unverified": len(unverified_items),
                 "awaiting_approval": len(approval_items),
+                "awaiting_verification": len(verification_items),
                 "running": len(running_items),
                 "pending": len(pending_items),
                 "remaining": len(remaining),
@@ -1435,4 +1505,5 @@ class AgentRuntime:
             "depends_on": json.loads(row["dependencies_json"] or "[]"),
             "expected_outcome": row["expected_outcome"],
             "checkpoint_after": bool(row["checkpoint_after"]),
+            "verification_required": bool(row["verification_required"]),
         }
