@@ -1119,7 +1119,7 @@ class AgentRuntime:
         method = evidence.get("method")
         detail = evidence.get("evidence")
         observed_at = evidence.get("observed_at")
-        if method not in {"screen.verify_text", "screen.verify_control", "screen.verify_change", "native_state"}:
+        if method not in {"screen.verify_text", "screen.verify_control", "screen.verify_change"}:
             raise AgentRuntimeError("Verification method is not allow-listed.")
         if not isinstance(detail, str) or not detail.strip() or len(detail) > 1000:
             raise AgentRuntimeError("Verification evidence must contain bounded observable details.")
