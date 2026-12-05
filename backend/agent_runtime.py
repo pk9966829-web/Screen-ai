@@ -257,6 +257,8 @@ CLAIM_LEASE_SECONDS = 300
 
 # Only idempotent, low-risk operations may opt into one bounded retry.
 RETRYABLE_CAPABILITIES = {"device.volume.set", "browser.search_products"}
+RETRYABLE_ERROR_CODES = {"network_timeout", "device_busy", "executor_unavailable", "rate_limited"}
+RETRY_BACKOFF_SECONDS = (2, 10)
 SENSITIVE_RECEIPT_CAPABILITIES = {"screen.observe", "screen.capture_ocr", "screen.inspect_elements", "screen.inspect_context", "screen.verify_text", "screen.verify_control", "screen.verify_change", "device.ui.click_element", "device.ui.click_named_element", "device.files.list", "device.files.preview", "device.keyboard.type_text", "browser.search_products"}
 SENSITIVE_RECEIPT_TTL = timedelta(hours=1)
 APPROVAL_TASK_TTL = timedelta(minutes=15)
@@ -328,6 +330,8 @@ class AgentRuntime:
                     error TEXT,
                     dependencies_json TEXT NOT NULL DEFAULT '[]',
                     expected_outcome TEXT,
+                    retry_at TEXT,
+                    last_error_code TEXT,
                     PRIMARY KEY (task_id, step_id),
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
                 )
@@ -364,6 +368,10 @@ class AgentRuntime:
                     previous_by_task[legacy_step["task_id"]] = legacy_step["step_id"]
             if "expected_outcome" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN expected_outcome TEXT")
+            if "retry_at" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN retry_at TEXT")
+            if "last_error_code" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN last_error_code TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS agent_audit_events (
@@ -573,7 +581,7 @@ class AgentRuntime:
                 "depends_on": list(dependencies),
                 "expected_outcome": expected_outcome.strip() if isinstance(expected_outcome, str) else None,
                 "approval_required": bool(metadata["requires_approval"]),
-                "max_attempts": 2 if capability in RETRYABLE_CAPABILITIES else 1,
+                "max_attempts": 3 if capability in RETRYABLE_CAPABILITIES else 1,
                 "state": "awaiting_approval" if metadata["requires_approval"] else "pending",
                 "idempotency_key": uuid.uuid4().hex,
             })
@@ -818,6 +826,8 @@ class AgentRuntime:
                 )
                 if candidate["state"] not in {"pending", "ready"} and not candidate_stale:
                     continue
+                if candidate["state"] == "pending" and candidate["retry_at"] and candidate["retry_at"] > _now():
+                    continue
                 if candidate["approval_required"] and candidate["state"] != "ready" and not (
                     candidate_stale and candidate["approved_at"]
                 ):
@@ -915,17 +925,16 @@ class AgentRuntime:
             # resulting application state. Keep that distinction explicit in
             # receipt_data rather than turning delivery into a false failure.
             completed = bool(success and receipt)
-            should_retry = bool(
-                not success
-                and retryable
-                and step["capability"] in RETRYABLE_CAPABILITIES
-                and step["attempt_count"] < step["max_attempts"]
-            )
+            error_code = str(receipt_data.get("error_code") or "").strip().lower()
+            # The server, not the device-supplied retryable flag, decides retry eligibility.
+            should_retry = bool(not success and step["capability"] in RETRYABLE_CAPABILITIES and error_code in RETRYABLE_ERROR_CODES and step["attempt_count"] < step["max_attempts"])
+            retry_delay = RETRY_BACKOFF_SECONDS[min(max(step["attempt_count"] - 1, 0), len(RETRY_BACKOFF_SECONDS) - 1)] if should_retry else None
+            retry_at = (datetime.now(timezone.utc) + timedelta(seconds=retry_delay)).isoformat() if should_retry else None
             state = "completed" if completed else ("pending" if should_retry else "failed")
             db.execute(
                 """UPDATE agent_steps
-                   SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?
-                   WHERE task_id = ? AND step_id = ?""",
+                   SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?, retry_at = ?, last_error_code = ?
+                   WHERE task_id = ? AND step_id = ?""", 
                 (
                     state,
                     None if should_retry else _now(),
@@ -935,6 +944,8 @@ class AgentRuntime:
                         (datetime.now(timezone.utc) + SENSITIVE_RECEIPT_TTL).isoformat()
                         if step["capability"] in SENSITIVE_RECEIPT_CAPABILITIES else None
                     ),
+                    retry_at,
+                    error_code or None,
                     task_id,
                     step_id,
                 ),
@@ -949,6 +960,9 @@ class AgentRuntime:
                     "capability": step["capability"],
                     "state": state,
                     "outcome": "verified" if completed else ("retry_scheduled" if should_retry else "unverified_or_failed"),
+                    "error_code": error_code or None,
+                    "retry_at": retry_at,
+                    "retry_delay_seconds": retry_delay,
                     "verified": bool(verified),
                 },
             )
@@ -1376,6 +1390,8 @@ class AgentRuntime:
             "claimed_at": row["claimed_at"],
             "attempt_count": row["attempt_count"],
             "max_attempts": row["max_attempts"],
+            "retry_at": row["retry_at"],
+            "last_error_code": row["last_error_code"],
             "finished_at": row["finished_at"],
             "receipt": json.loads(row["receipt_json"]) if row["receipt_json"] else None,
             "error": row["error"],
