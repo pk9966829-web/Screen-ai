@@ -152,6 +152,7 @@ def plan_from_nl(request: str, runtime: Any, devices: List[dict[str, Any]],
             "arguments": dict(step.arguments),
             "depends_on": list(step.depends_on),
             "expected_outcome": step.expected_outcome,
+            "checkpoint_after": step.checkpoint_after,
         } for step in decomposed.steps],
         "scheduled_at": normalized.scheduled_at,
     }
