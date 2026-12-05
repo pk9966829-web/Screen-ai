@@ -137,3 +137,61 @@ def test_more_than_five_dependencies_are_rejected(tmp_path):
     steps.append(_step("last", "device.alarm.create", "android", [f"s{i}" for i in range(6)]))
     with pytest.raises(AgentRuntimeError, match="dependencies"):
         runtime.create_task("Too many dependencies", steps)
+
+
+def test_approval_for_dependent_high_risk_step_waits_for_predecessor_receipt(tmp_path):
+    runtime = _runtime(tmp_path)
+    risky = {
+        "step_id": "click",
+        "capability": "device.ui.click_element",
+        "target_platform": "desktop",
+        "title": "Click approved control",
+        "arguments": {"element_id": "a" * 20},
+        "depends_on": ["launch"],
+        "expected_outcome": "The selected control is activated",
+    }
+    task = runtime.create_task(
+        "Launch calculator then click its approved control",
+        [
+            _step("launch", "device.app.launch", "desktop"),
+            risky,
+        ],
+    )
+    with pytest.raises(AgentRuntimeError, match="dependencies"):
+        runtime.approve_step(task["task_id"], "click")
+
+    first = runtime.claim_next_step(task["task_id"], "pc", "desktop", {"device.app.launch"})
+    assert first["step_id"] == "launch"
+    runtime.record_step_result(
+        task["task_id"], "launch", "pc", True, False,
+        {"executor_accepted": True},
+    )
+    approved = runtime.approve_step(task["task_id"], "click")
+    click = next(item for item in approved["steps"] if item["step_id"] == "click")
+    assert click["state"] == "ready"
+
+
+def test_failure_propagates_transitively_but_not_to_independent_steps(tmp_path):
+    runtime = _runtime(tmp_path)
+    task = runtime.create_task(
+        "Execute a dependency chain and independent action",
+        [
+            _step("first", "device.volume.set", "android"),
+            _step("second", "device.alarm.create", "android", ["first"]),
+            _step("third", "device.volume.set", "android", ["second"]),
+            _step("independent", "device.app.launch", "desktop"),
+        ],
+    )
+    first = runtime.claim_next_step(task["task_id"], "phone", "android", {"device.volume.set"})
+    assert first["step_id"] == "first"
+    runtime.record_step_result(
+        task["task_id"], "first", "phone", False, False, {},
+        "Predecessor failed.",
+    )
+    states = {item["step_id"]: item["state"] for item in runtime.get_task(task["task_id"])["steps"]}
+    assert states == {
+        "first": "failed",
+        "second": "skipped",
+        "third": "skipped",
+        "independent": "pending",
+    }
