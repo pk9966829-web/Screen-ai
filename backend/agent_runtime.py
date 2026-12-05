@@ -524,7 +524,7 @@ class AgentRuntime:
             if len(safe_results) == len(step_results):
                 safe_metadata["step_results"] = safe_results
         encoded = json.dumps(safe_metadata, ensure_ascii=False)
-        if len(encoded) > 2000:
+        if len(encoded) > 8000:
             encoded = "{}"
         occurred_at = _now()
         previous = db.execute(
