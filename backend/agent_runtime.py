@@ -962,7 +962,7 @@ class AgentRuntime:
                     state,
                     None if should_retry else _now(),
                     json.dumps(receipt_data, ensure_ascii=False),
-                    None if completed else (error or "Execution was not verified."),
+                    None if (completed or awaiting_verification) else (error or "Execution was not verified."),
                     (
                         (datetime.now(timezone.utc) + SENSITIVE_RECEIPT_TTL).isoformat()
                         if step["capability"] in SENSITIVE_RECEIPT_CAPABILITIES else None
@@ -1045,7 +1045,7 @@ class AgentRuntime:
                 (task_id,),
             ).fetchone()["count"]
             checkpoint = db.execute("SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND state = 'completed' ORDER BY position DESC LIMIT 1", (task_id,)).fetchone()
-            has_unfinished = db.execute("SELECT 1 FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','running') LIMIT 1", (task_id,)).fetchone()
+            has_unfinished = db.execute("SELECT 1 FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','awaiting_verification','running') LIMIT 1", (task_id,)).fetchone()
             pause_at_checkpoint = bool(checkpoint and has_unfinished and not running and not failed)
             task_state = (
                 "paused" if pause_at_checkpoint else
@@ -1090,7 +1090,7 @@ class AgentRuntime:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             task = db.execute("SELECT state FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
-            step = db.execute("SELECT state, claimed_by, receipt_json, verification_required FROM agent_steps WHERE task_id = ? AND step_id = ?", (task_id, step_id)).fetchone()
+            step = db.execute("SELECT state, claimed_by, receipt_json, verification_required, checkpoint_after FROM agent_steps WHERE task_id = ? AND step_id = ?", (task_id, step_id)).fetchone()
             if not task or not step:
                 raise AgentRuntimeError("Task or step not found.")
             if task["state"] in {"failed", "cancelled", "completed"}:
@@ -1108,9 +1108,12 @@ class AgentRuntime:
             approvals = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'", (task_id,)).fetchone()["count"]
             verifications = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_verification'", (task_id,)).fetchone()["count"]
             failed = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'failed'", (task_id,)).fetchone()["count"]
-            new_state = "running" if running else "awaiting_verification" if verifications else "awaiting_approval" if approvals else "ready" if remaining else "failed" if failed else "completed"
-            db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (new_state, _now(), task_id))
+            pause_checkpoint = bool(step["checkpoint_after"] and remaining and not running and not verifications and not approvals and not failed)
+            new_state = "paused" if pause_checkpoint else "running" if running else "awaiting_verification" if verifications else "awaiting_approval" if approvals else "ready" if remaining else "failed" if failed else "completed"
+            db.execute("UPDATE agent_tasks SET state = ?, checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?", (new_state, step_id if pause_checkpoint else None, _now(), task_id))
             self._record_audit_event(db, task_id, "step_outcome_verified", step_id=step_id, actor_device_id=device_id, metadata={"state": "completed", "method": method, "outcome": "verified"})
+            if pause_checkpoint:
+                self._record_audit_event(db, task_id, "checkpoint_reached", step_id=step_id, actor_device_id=device_id, metadata={"state": "paused", "outcome": "owner_confirmation_required"})
             if new_state == "completed":
                 self._record_audit_event(db, task_id, "task_completed", actor_device_id=device_id, metadata={"state": "completed", "outcome": "all_steps_verified_or_not_required"})
             self._record_task_state_change(db, task_id, task["state"], new_state, actor_device_id=device_id, outcome="outcome_verified")
