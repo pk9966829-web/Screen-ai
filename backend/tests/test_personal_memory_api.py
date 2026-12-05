@@ -279,7 +279,7 @@ def test_remember_duplicate_returns_validation_error_not_server_error(tmp_path, 
     headers = {"Authorization": "Bearer token"}
     client.put("/personal-memory/settings", headers=headers, json={"enabled": True})
     created = client.post("/personal-memory", headers=headers, json={
-        "category": "preference", "content": "Prefers concise technical explanations"
+        "category": "preference", "content": "I prefer concise technical explanations"
     })
     assert created.status_code == 200
 
