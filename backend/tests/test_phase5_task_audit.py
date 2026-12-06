@@ -37,13 +37,16 @@ def test_task_audit_trail_records_lifecycle_without_sensitive_arguments(tmp_path
         "task_created",
         "step_planned",
         "step_approved",
+        "task_state_changed",
+        "task_state_changed",
         "step_claimed",
         "step_result_recorded",
+        "task_state_changed",
     ]
     assert events[0]["actor_device_id"] == "phone-1"
-    assert events[3]["actor_device_id"] == "desktop-1"
-    assert events[3]["metadata"]["capability"] == "screen.verify_text"
-    assert events[4]["metadata"]["outcome"] == "verified"
+    assert events[5]["actor_device_id"] == "desktop-1"
+    assert events[5]["metadata"]["capability"] == "screen.verify_text"
+    assert events[6]["metadata"]["outcome"] == "verified"
     assert secret_phrase not in repr(events)
     assert "expected_text" not in repr(events)
 
