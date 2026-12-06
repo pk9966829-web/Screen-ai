@@ -148,6 +148,40 @@ class MainActivity : Activity() {
         }, matchWidth())
 
         root.addView(TextView(this).apply {
+            text = "PHONE SETTINGS & SYSTEM CONTROL"
+            textSize = 13f
+            setPadding(0, 18, 0, 4)
+        })
+        root.addView(Button(this).apply {
+            text = "Phone battery and device status"
+            setOnClickListener { showPhoneBatteryStatus() }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Media volume up"
+            setOnClickListener { adjustPhoneMediaVolume(AudioManager.ADJUST_RAISE) }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Media volume down"
+            setOnClickListener { adjustPhoneMediaVolume(AudioManager.ADJUST_LOWER) }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Mute / unmute media"
+            setOnClickListener { togglePhoneMediaMute() }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Open brightness settings"
+            setOnClickListener { openPhoneDisplaySettings() }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Open internet / Wi-Fi controls"
+            setOnClickListener { openPhoneInternetPanel() }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "Open Bluetooth controls"
+            setOnClickListener { openPhoneBluetoothPanel() }
+        }, matchWidth())
+
+        root.addView(TextView(this).apply {
             text = "CONNECT THIS PHONE TO CHERRY AI"
             textSize = 13f
             setPadding(0, 8, 0, 4)
@@ -355,6 +389,84 @@ class MainActivity : Activity() {
         textToSpeech?.stop()
         devicePollHandler.removeCallbacks(devicePollRunnable)
         super.onPause()
+    }
+
+    private fun showPhoneBatteryStatus() {
+        val manager = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+        val level = manager.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val batteryIntent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val statusValue = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = statusValue == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            statusValue == android.os.BatteryManager.BATTERY_STATUS_FULL
+        val plugged = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val plugText = when (plugged) {
+            android.os.BatteryManager.BATTERY_PLUGGED_AC -> "AC power"
+            android.os.BatteryManager.BATTERY_PLUGGED_USB -> "USB power"
+            android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless charging"
+            else -> if (charging) "charging" else "not plugged in"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Phone status")
+            .setMessage("Battery: ${if (level in 0..100) "$level%" else "unavailable"}\nCharging: ${if (charging) "yes" else "no"}\nPower source: $plugText\nAndroid API: ${Build.VERSION.SDK_INT}")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun adjustPhoneMediaVolume(direction: Int) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        try {
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+            deviceStatus.text = "Media volume adjusted using Android's system volume UI."
+        } catch (_: SecurityException) {
+            deviceStatus.text = "Android denied media volume adjustment."
+        }
+    }
+
+    private fun togglePhoneMediaMute() {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        try {
+            val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (current > 0) {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            } else {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+            }
+            deviceStatus.text = "Media mute state changed with a direct button action."
+        } catch (_: SecurityException) {
+            deviceStatus.text = "Android denied media mute adjustment."
+        }
+    }
+
+    private fun openPhoneDisplaySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun openPhoneInternetPanel() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+            } else {
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        }
+    }
+
+    private fun openPhoneBluetoothPanel() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startActivity(Intent(Settings.Panel.ACTION_BLUETOOTH))
+            } else {
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
     }
 
     private fun showLaunchableApps() {
