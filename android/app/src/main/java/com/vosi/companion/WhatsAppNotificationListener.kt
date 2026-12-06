@@ -83,6 +83,7 @@ class WhatsAppNotificationListener : NotificationListenerService() {
         const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val PREFS = "vosi_whatsapp_local"
         private const val KEY_MESSAGES = "recent_messages"
+        private const val KEY_RETENTION_LIMIT = "retention_limit"
         private var activeInstance: WhatsAppNotificationListener? = null
 
         fun isNotificationAccessEnabled(context: Context): Boolean {
@@ -120,10 +121,22 @@ class WhatsAppNotificationListener : NotificationListenerService() {
             for (index in 0 until old.length()) {
                 val previous = old.optJSONObject(index) ?: continue
                 if (previous.optString("key") == item.optString("key")) continue
-                if (updated.length() >= 30) break
+                if (updated.length() >= prefs.getInt(KEY_RETENTION_LIMIT, 30).coerceIn(5, 30)) break
                 updated.put(previous)
             }
             prefs.edit().putString(KEY_MESSAGES, updated.toString()).apply()
+        }
+
+        fun retentionLimit(context: Context): Int =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_RETENTION_LIMIT, 30).coerceIn(5, 30)
+
+        fun setRetentionLimit(context: Context, limit: Int) {
+            val safe = limit.coerceIn(5, 30)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit().putInt(KEY_RETENTION_LIMIT, safe).apply()
+            val trimmed = JSONArray()
+            recentMessages(context).take(safe).forEach { trimmed.put(it) }
+            prefs.edit().putString(KEY_MESSAGES, trimmed.toString()).apply()
         }
 
         fun clearMessages(context: Context) {
