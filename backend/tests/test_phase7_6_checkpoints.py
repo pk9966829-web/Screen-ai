@@ -43,6 +43,7 @@ def test_checkpoint_pauses_task_until_owner_resumes(tmp_path):
     resumed = runtime.resume_task(task["task_id"], "desktop-a")
     assert resumed["state"] == "ready"
     assert resumed["checkpoint_step_id"] is None
+    runtime.approve_step(task["task_id"], "type")
     next_step = runtime.claim_next_step(
         task["task_id"], "desktop-a", "desktop", {"device.keyboard.type_text"}
     )
