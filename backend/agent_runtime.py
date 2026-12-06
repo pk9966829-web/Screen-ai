@@ -1184,8 +1184,11 @@ class AgentRuntime:
                 raise AgentRuntimeError("Outcome verification cannot be accepted without a successful execution receipt.")
             receipt["outcome_verified"] = True
             receipt["verification"] = {"verified": True, "method": method, "evidence": detail.strip(), "observed_at": parsed.astimezone(timezone.utc).isoformat()}
-            db.execute("UPDATE agent_steps SET state = 'completed', finished_at = ?, receipt_json = ?, error = NULL,
-                       claimed_by = NULL, claimed_at = NULL WHERE task_id = ? AND step_id = ?", (_now(), json.dumps(receipt, ensure_ascii=False), task_id, step_id))
+            db.execute(
+                """UPDATE agent_steps SET state = 'completed', finished_at = ?, receipt_json = ?, error = NULL,
+                   claimed_by = NULL, claimed_at = NULL WHERE task_id = ? AND step_id = ?""",
+                (_now(), json.dumps(receipt, ensure_ascii=False), task_id, step_id),
+            )
             remaining = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','awaiting_verification','running')", (task_id,)).fetchone()["count"]
             running = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'", (task_id,)).fetchone()["count"]
             approvals = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'", (task_id,)).fetchone()["count"]
