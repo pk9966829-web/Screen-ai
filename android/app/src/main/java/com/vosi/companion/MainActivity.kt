@@ -108,6 +108,31 @@ class MainActivity : Activity() {
         root.addView(subtitle)
 
         root.addView(TextView(this).apply {
+            text = "ANDROID SCREEN UNDERSTANDING"
+            textSize = 13f
+            setPadding(0, 18, 0, 4)
+        })
+        root.addView(TextView(this).apply {
+            text = "Optional accessibility access reads visible non-editable labels only. Password screens clear the observation. Screen labels remain local on this phone and are not sent to the backend."
+            textSize = 13f
+            setPadding(0, 4, 0, 8)
+        })
+        root.addView(Button(this).apply {
+            text = if (CherryScreenUnderstandingService.isEnabled(this@MainActivity)) {
+                "Manage screen understanding access"
+            } else {
+                "Enable screen understanding (Accessibility)"
+            }
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }, matchWidth())
+        root.addView(Button(this).apply {
+            text = "View latest locally observed screen labels"
+            setOnClickListener { showLatestScreenObservation() }
+        }, matchWidth())
+
+        root.addView(TextView(this).apply {
             text = "CONNECT THIS PHONE TO CHERRY AI"
             textSize = 13f
             setPadding(0, 8, 0, 4)
@@ -1283,6 +1308,45 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun showLatestScreenObservation() {
+        if (!CherryScreenUnderstandingService.isEnabled(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Screen understanding is disabled")
+                .setMessage("Enable CHERRY AI screen understanding in Android Accessibility settings first. You control when this read-only service is active.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+
+        val snapshot = CherryScreenUnderstandingService.latestObservation(this)
+        if (snapshot == null) {
+            AlertDialog.Builder(this)
+                .setTitle("No screen observation yet")
+                .setMessage("Open another app after enabling access. CHERRY AI will locally read a bounded set of visible labels; editable fields and password screens are excluded.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val elements = snapshot.optJSONArray("elements") ?: JSONArray()
+        val summary = buildString {
+            append("App: ").append(snapshot.optString("package_name", "unknown")).append("\\n")
+            append("Elements: ").append(elements.length()).append("\\n\\n")
+            for (i in 0 until minOf(elements.length(), 60)) {
+                val item = elements.optJSONObject(i) ?: continue
+                append("• ").append(item.optString("label")).append("\\n")
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Latest local screen labels")
+            .setMessage(summary)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun matchWidth(): LinearLayout.LayoutParams =
