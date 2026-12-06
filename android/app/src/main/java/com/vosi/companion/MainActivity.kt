@@ -133,6 +133,21 @@ class MainActivity : Activity() {
         }, matchWidth())
 
         root.addView(TextView(this).apply {
+            text = "ANDROID APP CONTROL"
+            textSize = 13f
+            setPadding(0, 18, 0, 4)
+        })
+        root.addView(TextView(this).apply {
+            text = "Browse launchable apps on this phone. CHERRY AI only opens an app after you review and confirm the selection."
+            textSize = 13f
+            setPadding(0, 4, 0, 8)
+        })
+        root.addView(Button(this).apply {
+            text = "Browse installed apps"
+            setOnClickListener { showLaunchableApps() }
+        }, matchWidth())
+
+        root.addView(TextView(this).apply {
             text = "CONNECT THIS PHONE TO CHERRY AI"
             textSize = 13f
             setPadding(0, 8, 0, 4)
@@ -335,6 +350,39 @@ class MainActivity : Activity() {
         textToSpeech?.stop()
         devicePollHandler.removeCallbacks(devicePollRunnable)
         super.onPause()
+    }
+
+    private fun showLaunchableApps() {
+        val apps = AndroidAppControl.launchableApps(this)
+        if (apps.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("No launchable apps found")
+                .setMessage("Android did not return any apps that CHERRY AI can safely launch.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val labels = apps.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Choose an app to open")
+            .setItems(labels) { _, index ->
+                val selected = apps[index]
+                AlertDialog.Builder(this)
+                    .setTitle("Open ${selected.label}?")
+                    .setMessage("CHERRY AI will launch this app (${selected.packageName}). It will not operate inside the app or submit anything.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Open app") { _, _ ->
+                        val launched = AndroidAppControl.launch(this, selected.packageName)
+                        deviceStatus.text = if (launched) {
+                            "Opened ${selected.label}. Any further actions remain under your control."
+                        } else {
+                            "Could not launch ${selected.label}. The app may no longer be available."
+                        }
+                    }
+                    .show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun refreshPairedDeviceStatus() {
