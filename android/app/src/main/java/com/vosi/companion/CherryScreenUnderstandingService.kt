@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.graphics.Rect
-import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.accessibility.AccessibilityEvent
@@ -13,14 +12,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Explicitly user-enabled, read-only screen observer.
- *
- * It keeps a bounded latest observation in app-private storage. Password/editable fields
- * are excluded and no screenshot, typed input, or observation is transmitted remotely.
+ * Explicitly user-enabled screen observer and owner-confirmed UI click bridge.
+ * Screen context remains local; interaction is initiated only from the companion UI.
  */
 class CherryScreenUnderstandingService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeService = this
         serviceInfo = serviceInfo.apply {
             eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -34,17 +32,14 @@ class CherryScreenUnderstandingService : AccessibilityService() {
         if (event == null) return
         val activePackage = event.packageName?.toString().orEmpty()
         if (activePackage.isBlank() || activePackage == packageName) return
-
         val root = rootInActiveWindow ?: return
         try {
-            // Fail closed if any password field is present in the active window.
             if (containsPasswordField(root, 0)) {
                 clearLatestObservation(this)
                 return
             }
             val nodes = JSONArray()
-            val budget = intArrayOf(MAX_NODES)
-            collectSafeNodes(root, nodes, budget, 0)
+            collectSafeNodes(root, nodes, intArrayOf(MAX_NODES), 0)
             val snapshot = JSONObject()
                 .put("schema_version", 1)
                 .put("observed_at_ms", System.currentTimeMillis())
@@ -53,9 +48,33 @@ class CherryScreenUnderstandingService : AccessibilityService() {
             getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_LATEST, snapshot.toString()).apply()
         } catch (_: Exception) {
-            // Never expose or persist partial/error content as a successful observation.
             clearLatestObservation(this)
         } finally {
+            root.recycle()
+        }
+    }
+
+    /**
+     * Clicks a single exact-label, enabled, clickable non-editable node.
+     * Ambiguous labels and password-containing windows fail closed.
+     */
+    fun clickVisibleLabel(label: String): Boolean {
+        val requested = label.trim().take(MAX_LABEL_CHARS)
+        if (requested.isBlank()) return false
+        val root = rootInActiveWindow ?: return false
+        val matches = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            if (containsPasswordField(root, 0)) {
+                clearLatestObservation(this)
+                return false
+            }
+            collectClickableMatches(root, requested, matches, 0)
+            if (matches.size != 1) return false
+            return matches[0].performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } catch (_: Exception) {
+            return false
+        } finally {
+            matches.forEach { it.recycle() }
             root.recycle()
         }
     }
@@ -65,6 +84,7 @@ class CherryScreenUnderstandingService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeService === this) activeService = null
         clearLatestObservation(this)
         super.onDestroy()
     }
@@ -132,12 +152,44 @@ class CherryScreenUnderstandingService : AccessibilityService() {
         }
     }
 
+    private fun collectClickableMatches(
+        node: AccessibilityNodeInfo,
+        requestedLabel: String,
+        matches: MutableList<AccessibilityNodeInfo>,
+        depth: Int
+    ) {
+        if (depth > MAX_DEPTH || matches.size > 1) return
+        val className = node.className?.toString().orEmpty()
+        val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+        val editable = node.isEditable || className.contains("EditText", ignoreCase = true)
+        val sensitiveId = viewId.contains("password") || viewId.contains("pin") ||
+            viewId.contains("otp") || viewId.contains("secret")
+        val label = (node.text?.toString() ?: node.contentDescription?.toString())
+            ?.trim().orEmpty().take(MAX_LABEL_CHARS)
+        if (!editable && !sensitiveId && node.isEnabled && node.isClickable &&
+            label == requestedLabel
+        ) {
+            matches.add(AccessibilityNodeInfo.obtain(node))
+            if (matches.size > 1) return
+        }
+        for (i in 0 until node.childCount) {
+            if (matches.size > 1) break
+            val child = node.getChild(i) ?: continue
+            try {
+                collectClickableMatches(child, requestedLabel, matches, depth + 1)
+            } finally {
+                child.recycle()
+            }
+        }
+    }
+
     companion object {
         private const val PREFS = "cherry_screen_observation"
         private const val KEY_LATEST = "latest"
         private const val MAX_NODES = 100
         private const val MAX_DEPTH = 24
         private const val MAX_LABEL_CHARS = 300
+        @Volatile private var activeService: CherryScreenUnderstandingService? = null
 
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(
@@ -149,14 +201,13 @@ class CherryScreenUnderstandingService : AccessibilityService() {
             return enabled.split(':').any { it.equals(component, ignoreCase = true) }
         }
 
+        fun clickLabel(context: Context, label: String): Boolean =
+            if (isEnabled(context)) activeService?.clickVisibleLabel(label) == true else false
+
         fun latestObservation(context: Context): JSONObject? {
             val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_LATEST, null) ?: return null
-            return try {
-                JSONObject(raw)
-            } catch (_: Exception) {
-                null
-            }
+            return try { JSONObject(raw) } catch (_: Exception) { null }
         }
 
         private fun clearLatestObservation(context: Context) {
