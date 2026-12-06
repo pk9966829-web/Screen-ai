@@ -1020,7 +1020,8 @@ class AgentRuntime:
             state = "completed" if completed else ("awaiting_verification" if awaiting_verification else ("pending" if should_retry else "failed"))
             db.execute(
                 """UPDATE agent_steps
-                   SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?, retry_at = ?, last_error_code = ?
+                   SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?, retry_at = ?, last_error_code = ?,
+                       claimed_by = NULL, claimed_at = NULL
                    WHERE task_id = ? AND step_id = ?""", 
                 (
                     state,
@@ -1159,9 +1160,9 @@ class AgentRuntime:
         try:
             parsed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
         except (TypeError, ValueError) as exc:
-            raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.") from exc
+            raise AgentRuntimeError("Verification evidence must be fresh and observed_at must be ISO-8601 with a timezone.") from exc
         if parsed.tzinfo is None:
-            raise AgentRuntimeError("Verification observed_at must be ISO-8601 with a timezone.")
+            raise AgentRuntimeError("Verification evidence must be fresh and observed_at must be ISO-8601 with a timezone.")
         age_seconds = (datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)).total_seconds()
         if age_seconds < -60 or age_seconds > 300:
             raise AgentRuntimeError("Verification evidence must be fresh (within five minutes).")
@@ -1183,7 +1184,8 @@ class AgentRuntime:
                 raise AgentRuntimeError("Outcome verification cannot be accepted without a successful execution receipt.")
             receipt["outcome_verified"] = True
             receipt["verification"] = {"verified": True, "method": method, "evidence": detail.strip(), "observed_at": parsed.astimezone(timezone.utc).isoformat()}
-            db.execute("UPDATE agent_steps SET state = 'completed', finished_at = ?, receipt_json = ?, error = NULL WHERE task_id = ? AND step_id = ?", (_now(), json.dumps(receipt, ensure_ascii=False), task_id, step_id))
+            db.execute("UPDATE agent_steps SET state = 'completed', finished_at = ?, receipt_json = ?, error = NULL,
+                       claimed_by = NULL, claimed_at = NULL WHERE task_id = ? AND step_id = ?", (_now(), json.dumps(receipt, ensure_ascii=False), task_id, step_id))
             remaining = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','awaiting_verification','running')", (task_id,)).fetchone()["count"]
             running = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'running'", (task_id,)).fetchone()["count"]
             approvals = db.execute("SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'awaiting_approval'", (task_id,)).fetchone()["count"]
