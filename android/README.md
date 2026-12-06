@@ -183,3 +183,16 @@ Adds a read-only Android AccessibilityService that the phone owner must explicit
 - Service interruption or teardown clears the stored latest observation. The latest snapshot is bounded and overwritten as the screen changes.
 
 This subpart establishes screen-context acquisition only. Remote screen streaming, UI manipulation, and action execution are deliberately left to later Phase 8 parts, with additional approval gates.
+
+
+## Phase 8.3 — Android Touch & UI Interaction
+
+The opt-in screen-understanding accessibility service now supports a narrowly scoped local click bridge:
+
+- CHERRY AI presents only labels already observed as enabled and clickable in the current bounded local snapshot.
+- The phone owner selects a label and confirms a separate click dialog before one click is attempted.
+- The service rechecks the active window at action time, blocks password-containing windows, excludes editable and sensitive-ID nodes, and requires an exact unique label match. Ambiguous, stale, disabled, or unavailable targets fail closed.
+- Actions are initiated from the companion app locally; this milestone does not add remote screen control, text entry, arbitrary coordinate taps, gesture dispatch, form submission, or approval bypasses.
+- Android Accessibility access remains owner-enabled in system settings and can be turned off there.
+
+Physical-device acceptance on Android/HyperOS is still required to confirm target app accessibility trees expose reliable clickable labels.
