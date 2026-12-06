@@ -45,7 +45,8 @@ jobs:
         run: python -m pytest backend/tests desktop/tests -q
 
       - name: Compile all Python application modules
-        run: python -m compileall -q backend desktop
+        run: |
+          python -m compileall -q backend desktop
 
   web-build:
     name: Windows / Node.js / Web + Tauri frontend build
