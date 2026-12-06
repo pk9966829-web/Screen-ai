@@ -50,7 +50,7 @@ internal object CrossDeviceTaskDashboard {
                         val completed = progress?.optInt("completed", 0) ?: 0
                         val total = progress?.optInt("total", 0) ?: 0
                         val pct = progress?.optInt("percent", 0)?.coerceIn(0, 100)
-                        val progressText = if (total > 0) " • $completed/$total (\${pct ?: 0}%)" else ""
+                        val progressText = if (total > 0) " • $completed/$total (" + (pct ?: 0) + "%)" else ""
                         "\${task.optString("goal", "CHERRY AI task").take(100)} • $state$progressText"
                     }.toTypedArray()
                     AlertDialog.Builder(activity).setTitle("Cross-device tasks (\${tasks.size})")
