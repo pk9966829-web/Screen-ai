@@ -1021,7 +1021,8 @@ class AgentRuntime:
             db.execute(
                 """UPDATE agent_steps
                    SET state = ?, finished_at = ?, receipt_json = ?, error = ?, receipt_expires_at = ?, retry_at = ?, last_error_code = ?,
-                       claimed_by = NULL, claimed_at = NULL
+                       claimed_by = CASE WHEN ? = 'awaiting_verification' THEN claimed_by ELSE NULL END,
+                       claimed_at = CASE WHEN ? = 'awaiting_verification' THEN claimed_at ELSE NULL END
                    WHERE task_id = ? AND step_id = ?""", 
                 (
                     state,
@@ -1034,6 +1035,8 @@ class AgentRuntime:
                     ),
                     retry_at,
                     error_code or None,
+                    state,
+                    state,
                     task_id,
                     step_id,
                 ),
