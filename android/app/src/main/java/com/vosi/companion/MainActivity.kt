@@ -1336,7 +1336,7 @@ class MainActivity : Activity() {
         val elements = snapshot.optJSONArray("elements") ?: JSONArray()
         val summary = buildString {
             append("App: ").append(snapshot.optString("package_name", "unknown")).append("\\n")
-            append("Elements: ").append(elements.length()).append("\\n\\n")
+            append("Elements: ").append(elements.length()).append("\n\n")
             for (i in 0 until minOf(elements.length(), 60)) {
                 val item = elements.optJSONObject(i) ?: continue
                 append("• ").append(item.optString("label")).append("\\n")
