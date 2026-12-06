@@ -88,6 +88,8 @@ def test_planner_only_uses_devices_linked_to_the_same_account(tmp_path):
             "target_platform": "android",
             "title": "Set phone volume",
             "arguments": {"volume": 60},
+            "depends_on": [],
+            "expected_outcome": "Phone volume is set to 60 percent",
         }],
     }
     devices = [{
