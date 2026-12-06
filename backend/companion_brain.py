@@ -92,6 +92,8 @@ def _connect():
 
 def initialize_companion_memory() -> None:
     with _connect() as db:
+        # Serialize additive SQLite migrations across concurrent app/test workers.
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""
             CREATE TABLE IF NOT EXISTS companion_memories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
