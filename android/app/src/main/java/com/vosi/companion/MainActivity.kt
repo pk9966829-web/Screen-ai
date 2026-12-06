@@ -956,6 +956,22 @@ class MainActivity : Activity() {
                 val baseUrl = credential.getString("backend_url")
                 val deviceId = credential.getString("device_id")
                 val token = credential.getString("device_token")
+
+                // Reconcile permission-sensitive capability claims on each explicit heartbeat.
+                val capabilityPayload = JSONObject()
+                    .put("capabilities", AndroidDeviceFoundation.capabilityArray(this))
+                val (capabilityCode, capabilityBody) = requestDeviceApi(
+                    baseUrl,
+                    "/agent/devices/${Uri.encode(deviceId)}/capabilities",
+                    "PUT",
+                    token = token,
+                    body = capabilityPayload
+                )
+                if (capabilityCode !in 200..299) {
+                    val detail = JSONObject(capabilityBody).optString("detail", "Capability refresh failed (HTTP $capabilityCode).")
+                    throw IllegalStateException(detail)
+                }
+
                 val (code, body) = requestDeviceApi(
                     baseUrl,
                     "/agent/devices/${Uri.encode(deviceId)}/heartbeat",
@@ -969,7 +985,11 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread {
                     if (code in 200..299 && response.optBoolean("success")) {
-                        deviceStatus.text = "CHERRY AI connected • phone task executor active."
+                        val report = AndroidDeviceFoundation.diagnostics(this)
+                        val capabilityCount = (report["capabilities"] as? List<*>)?.size ?: 0
+                        val sdk = report["sdk_int"] ?: Build.VERSION.SDK_INT
+                        deviceStatus.text =
+                            "CHERRY AI connected • Android API $sdk • $capabilityCount capabilities detected • phone task executor active."
                     } else {
                         deviceStatus.text = response.optString("detail", "CHERRY AI connection failed (HTTP $code).")
                     }
