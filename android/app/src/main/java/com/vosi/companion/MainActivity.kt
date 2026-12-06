@@ -296,6 +296,11 @@ class MainActivity : Activity() {
             }
         }, matchWidth())
 
+        root.addView(Button(this).apply {
+            text = "Manage notification preview retention"
+            setOnClickListener { showNotificationRetentionOptions() }
+        }, matchWidth())
+
         messagesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 8, 0, 8)
@@ -1410,6 +1415,22 @@ class MainActivity : Activity() {
 
     private fun matchWidth(): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    private fun showNotificationRetentionOptions() {
+        val options = arrayOf("Keep up to 5 recent previews", "Keep up to 10 recent previews", "Keep up to 30 recent previews")
+        val values = intArrayOf(5, 10, 30)
+        val selected = values.indexOf(WhatsAppNotificationListener.retentionLimit(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Notification preview retention")
+            .setSingleChoiceItems(options, selected) { dialog, which ->
+                WhatsAppNotificationListener.setRetentionLimit(this, values[which])
+                refreshWhatsAppMessages()
+                status.text = "Notification preview retention set to ${values[which]}. Stored locally on this phone."
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     private fun openNotificationAccessSettings() {
         try {
