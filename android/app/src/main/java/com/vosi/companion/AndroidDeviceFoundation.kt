@@ -44,7 +44,7 @@ internal object AndroidDeviceFoundation {
     }
 
     fun capabilityArray(context: Context): JSONArray =
-        JSONArray().apply { advertisedCapabilities(context).forEach(::put) }
+        JSONArray().apply { advertisedCapabilities(context).forEach { put(it) } }
 
     /** Safe diagnostics contain platform/API and permission booleans only. */
     fun diagnostics(context: Context): Map<String, Any> {
