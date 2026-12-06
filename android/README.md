@@ -148,3 +148,25 @@ The native Compose **Chat** tab now uses the authenticated companion API with th
 - Passes the currently active workflow state into the companion brain so a chat turn can retain the active task context.
 
 Pair the phone with VOSI and keep the backend running before using Chat. The Android build and companion API tests are checked in GitHub Actions. The current SQLite interaction and memory stores are still single-backend-instance stores; do not expose this shared chat backend to unrelated accounts until conversation and memory records are scoped to linked VOSI account IDs.
+
+
+## Phase 8.1 — Android Device Foundation
+
+The Android companion now starts its device bridge from a permission-aware capability inventory rather than advertising a fixed capability list:
+
+- Contact lookup is advertised only after Android Contacts permission is granted.
+- Phone-call capability is advertised only when telephony hardware and call permission are both available.
+- WhatsApp quick-reply capability is advertised only when notification-listener access is enabled.
+- Alarm, media-volume, and cross-device task-request capabilities are advertised only when the corresponding Android APIs are available.
+- The inventory reports Android API level and permission/API availability booleans; it does not collect IMEI, phone number, contacts, or other personal identifiers.
+- A connection heartbeat refreshes the backend's registered capabilities using the paired device bearer token, then performs the authenticated heartbeat. Revoked permissions therefore remove the corresponding capability claim from task routing.
+- Device credentials remain encrypted using Android Keystore AES-GCM; backend storage keeps a token hash and pairing codes remain single-use and short-lived.
+
+### Backend URL transport policy
+
+- Hosted/non-local backends must use HTTPS.
+- Cleartext HTTP is allowed only for loopback (for example, `http://127.0.0.1:8001` for USB `adb reverse`) or RFC1918 private IPv4 LAN addresses (10/8, 172.16/12, 192.168/16).
+- Public hosts over HTTP, URL-embedded credentials, and URL fragments are rejected by the Android client.
+- The backend endpoint is validated both when configuring the URL and whenever the authenticated device bridge sends a request.
+
+Phase 8.1 is a software foundation; physical-device validation on Android/HyperOS and the paired Windows PC is still required before declaring acceptance.
