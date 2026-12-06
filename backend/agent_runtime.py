@@ -245,7 +245,7 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
     },
 }
 
-TASK_STATES = {"scheduled", "planned", "awaiting_approval", "ready", "running", "completed", "failed", "cancelled"}
+TASK_STATES = {"scheduled", "planned", "awaiting_approval", "ready", "running", "paused", "completed", "failed", "cancelled"}
 STEP_STATES = {"pending", "awaiting_approval", "ready", "running", "completed", "failed", "skipped"}
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$")
 
@@ -303,7 +303,8 @@ class AgentRuntime:
                     updated_at TEXT NOT NULL,
                     expires_at TEXT,
                     scheduled_at TEXT,
-                    error TEXT
+                    error TEXT,
+                    checkpoint_step_id TEXT
                 )
                 """
             )
@@ -332,6 +333,7 @@ class AgentRuntime:
                     expected_outcome TEXT,
                     retry_at TEXT,
                     last_error_code TEXT,
+                    checkpoint_after INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (task_id, step_id),
                     FOREIGN KEY (task_id) REFERENCES agent_tasks(task_id)
                 )
@@ -342,6 +344,8 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_tasks ADD COLUMN scheduled_at TEXT")
             if "owner_user_id" not in columns:
                 db.execute("ALTER TABLE agent_tasks ADD COLUMN owner_user_id TEXT")
+            if "checkpoint_step_id" not in columns:
+                db.execute("ALTER TABLE agent_tasks ADD COLUMN checkpoint_step_id TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_owner_created ON agent_tasks(owner_user_id, created_at)")
             step_columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_steps)").fetchall()}
             if "attempt_count" not in step_columns:
@@ -372,6 +376,8 @@ class AgentRuntime:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN retry_at TEXT")
             if "last_error_code" not in step_columns:
                 db.execute("ALTER TABLE agent_steps ADD COLUMN last_error_code TEXT")
+            if "checkpoint_after" not in step_columns:
+                db.execute("ALTER TABLE agent_steps ADD COLUMN checkpoint_after INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_steps_ready ON agent_steps(task_id, position, state)")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS agent_audit_events (
@@ -564,6 +570,9 @@ class AgentRuntime:
                     or step_id in dependencies
                     or any(dep not in seen_ids for dep in dependencies)):
                 raise AgentRuntimeError("Step dependencies must be unique references to earlier steps (maximum 5).")
+            checkpoint_after = raw.get("checkpoint_after", False)
+            if not isinstance(checkpoint_after, bool):
+                raise AgentRuntimeError("checkpoint_after must be a boolean.")
             expected_outcome = raw.get("expected_outcome")
             if expected_outcome is not None and (
                 not isinstance(expected_outcome, str) or not expected_outcome.strip()
@@ -580,6 +589,7 @@ class AgentRuntime:
                 "arguments": arguments,
                 "depends_on": list(dependencies),
                 "expected_outcome": expected_outcome.strip() if isinstance(expected_outcome, str) else None,
+                "checkpoint_after": checkpoint_after,
                 "approval_required": bool(metadata["requires_approval"]),
                 "max_attempts": 3 if capability in RETRYABLE_CAPABILITIES else 1,
                 "state": "awaiting_approval" if metadata["requires_approval"] else "pending",
@@ -654,14 +664,14 @@ class AgentRuntime:
                     """INSERT INTO agent_steps
                        (task_id, step_id, position, capability, target_platform, title, arguments_json,
                         state, approval_required, idempotency_key, max_attempts,
-                        dependencies_json, expected_outcome)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        dependencies_json, expected_outcome, checkpoint_after)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         task_id, step["step_id"], step["position"], step["capability"],
                         step["target_platform"], step["title"],
                         json.dumps(step["arguments"], ensure_ascii=False),
                         step["state"], int(step["approval_required"]), step["idempotency_key"], step["max_attempts"],
-                        json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"],
+                        json.dumps(step["depends_on"], ensure_ascii=False), step["expected_outcome"], int(step["checkpoint_after"]),
                     ),
                 )
             db.commit()
@@ -794,7 +804,7 @@ class AgentRuntime:
             task = db.execute("SELECT state, expires_at, scheduled_at FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
             if not task:
                 raise AgentRuntimeError("Task not found.")
-            if task["state"] in {"completed", "failed", "cancelled"}:
+            if task["state"] in {"completed", "failed", "cancelled", "paused"}:
                 db.commit()
                 return None
             if task["scheduled_at"] and task["scheduled_at"] > _now():
@@ -1020,18 +1030,43 @@ class AgentRuntime:
                 "SELECT COUNT(*) AS count FROM agent_steps WHERE task_id = ? AND state = 'failed'",
                 (task_id,),
             ).fetchone()["count"]
+            checkpoint = db.execute("SELECT step_id FROM agent_steps WHERE task_id = ? AND checkpoint_after = 1 AND state = 'completed' ORDER BY position DESC LIMIT 1", (task_id,)).fetchone()
+            has_unfinished = db.execute("SELECT 1 FROM agent_steps WHERE task_id = ? AND state IN ('pending','ready','awaiting_approval','running') LIMIT 1", (task_id,)).fetchone()
+            pause_at_checkpoint = bool(checkpoint and has_unfinished and not running and not failed)
             task_state = (
+                "paused" if pause_at_checkpoint else
                 "running" if running else
                 "awaiting_approval" if waiting_approval else
                 "ready" if remaining > 0 else
                 "failed" if failed else
                 "completed"
             )
-            db.execute("UPDATE agent_tasks SET state = ?, updated_at = ? WHERE task_id = ?", (task_state, _now(), task_id))
+            db.execute("UPDATE agent_tasks SET state = ?, checkpoint_step_id = ?, updated_at = ? WHERE task_id = ?", (task_state, step_id if pause_at_checkpoint else None, _now(), task_id))
+            if pause_at_checkpoint:
+                self._record_audit_event(db, task_id, "checkpoint_reached", step_id=step_id, actor_device_id=device_id, metadata={"state": "paused", "outcome": "owner_confirmation_required"})
             self._record_task_state_change(
                 db, task_id, task_row["state"], task_state, actor_device_id=device_id,
-                outcome="step_result_processed",
+                outcome="checkpoint_reached" if pause_at_checkpoint else "step_result_processed",
             )
+            db.commit()
+        return self.get_task(task_id)
+
+    def resume_task(self, task_id: str, actor_device_id: str | None = None) -> dict[str, Any]:
+        """Resume only a task paused at a completed, successful explicit checkpoint."""
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute("SELECT state, checkpoint_step_id FROM agent_tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if not task:
+                raise AgentRuntimeError("Task not found.")
+            if task["state"] != "paused" or not task["checkpoint_step_id"]:
+                raise AgentRuntimeError("Task is not waiting at an approval checkpoint.")
+            checkpoint = db.execute("SELECT state, receipt_json FROM agent_steps WHERE task_id = ? AND step_id = ?", (task_id, task["checkpoint_step_id"])).fetchone()
+            receipt = json.loads(checkpoint["receipt_json"] or "null") if checkpoint else None
+            if not checkpoint or checkpoint["state"] != "completed" or not isinstance(receipt, dict) or receipt.get("execution_success") is not True:
+                raise AgentRuntimeError("Checkpoint cannot be resumed without a successful execution receipt.")
+            db.execute("UPDATE agent_tasks SET state = 'ready', checkpoint_step_id = NULL, updated_at = ? WHERE task_id = ?", (_now(), task_id))
+            self._record_audit_event(db, task_id, "checkpoint_resumed", step_id=task["checkpoint_step_id"], actor_device_id=actor_device_id, metadata={"state": "ready", "outcome": "owner_confirmed_continue"})
+            self._record_task_state_change(db, task_id, "paused", "ready", actor_device_id=actor_device_id, outcome="checkpoint_resumed")
             db.commit()
         return self.get_task(task_id)
 
@@ -1309,6 +1344,7 @@ class AgentRuntime:
             "updated_at": task["updated_at"],
             "expires_at": task["expires_at"],
             "scheduled_at": task["scheduled_at"],
+            "checkpoint_step_id": task["checkpoint_step_id"],
             "error": task_error,
             "progress": {
                 "completed": completed_count,
@@ -1325,6 +1361,7 @@ class AgentRuntime:
             "current_step": active,
             "next_step": next_item,
             "waiting_for_approval": any(item["state"] == "awaiting_approval" for item in step_items),
+            "waiting_for_checkpoint": task["state"] == "paused",
             "audit_events": [
                 {
                     "event_id": row["event_id"],
@@ -1397,4 +1434,5 @@ class AgentRuntime:
             "error": row["error"],
             "depends_on": json.loads(row["dependencies_json"] or "[]"),
             "expected_outcome": row["expected_outcome"],
+            "checkpoint_after": bool(row["checkpoint_after"]),
         }

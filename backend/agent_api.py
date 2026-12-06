@@ -598,6 +598,18 @@ def approve_agent_step(
     return {"success": True, "task": task}
 
 
+@router.post("/tasks/{task_id}/checkpoints/resume")
+def resume_agent_task_checkpoint(task_id: str, authorization: str | None = Header(default=None)):
+    """Only the originating authenticated device can continue past a checkpoint."""
+    device = _authorize_device(authorization)
+    task = _runtime_call(runtime.get_task, task_id)
+    if task.get("owner_user_id") != device.get("user_id"):
+        raise HTTPException(status_code=403, detail="This task belongs to another VOSI account.")
+    if task.get("origin_device_id") and task.get("origin_device_id") != device.get("device_id"):
+        raise HTTPException(status_code=403, detail="Only the originating device may resume this checkpoint.")
+    return {"success": True, "task": _runtime_call(runtime.resume_task, task_id, device.get("device_id"))}
+
+
 @router.post("/tasks/{task_id}/cancel")
 def cancel_agent_task(task_id: str, authorization: str | None = Header(default=None)):
     _authorize(authorization)
