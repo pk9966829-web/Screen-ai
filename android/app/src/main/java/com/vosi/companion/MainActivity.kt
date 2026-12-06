@@ -458,14 +458,12 @@ class MainActivity : Activity() {
     }
 
     private fun openPhoneBluetoothPanel() {
+        // Android does not define Settings.Panel.ACTION_BLUETOOTH.
+        // Use the standard Bluetooth settings screen, where the user controls the radio.
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startActivity(Intent(Settings.Panel.ACTION_BLUETOOTH))
-            } else {
-                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            }
-        } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
 
