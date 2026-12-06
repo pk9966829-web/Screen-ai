@@ -48,6 +48,8 @@ def test_named_ui_click_plan_routes_only_to_a_paired_desktop():
             "target_platform": "desktop",
             "title": "Click Save",
             "arguments": {"name": "Save", "control_type": "Button"},
+            "depends_on": [],
+            "expected_outcome": "The Save button is activated",
         }],
     }
     devices = [{
@@ -115,6 +117,8 @@ def test_screen_verify_text_plan_is_scoped_to_paired_desktop_and_origin():
                 "minimum_confidence": 80,
                 "expected_application_name": "notepad.exe",
             },
+            "depends_on": [],
+            "expected_outcome": "The saved status text is visible in Notepad",
         }],
     }
     devices = [{
@@ -178,6 +182,8 @@ def test_screen_verify_control_planner_routes_to_registered_desktop():
                 "control_type": "Button",
                 "expected_application_name": "notepad.exe",
             },
+            "depends_on": [],
+            "expected_outcome": "The Save button is visible and enabled in Notepad",
         }],
     }
     devices = [{
