@@ -229,3 +229,12 @@ The Android companion adds a user-operated phone settings dashboard:
 - Brightness control opens Android Display settings; CHERRY AI does not silently alter display brightness or request WRITE_SETTINGS.
 - Internet/Wi-Fi and Bluetooth actions open Android system panels/settings. The user remains responsible for changing radio state.
 - No privileged setting changes, permission bypasses, or background toggles are added. HyperOS may use different panel layouts and must be device-tested.
+
+## Phase 8.7 — Cross-Device Task Execution
+
+The Android companion now exposes a Cross-device task dashboard backed by the authenticated agent task updates endpoint. It lists recent task state and bounded progress, then opens a detail view with per-step state, owner-approval waiting state, execution receipt confirmations, and failure summaries.
+
+- Task updates are fetched over the paired backend connection with the device bearer credential; credentials are never displayed.
+- The dashboard is read-only: it does not approve, dispatch, or cancel tasks from the detail screen. Existing explicit approval and cancellation controls remain the owner action points.
+- Display is bounded to 50 task entries, 10 steps per task, and truncated summaries. Raw task arguments and payloads are omitted.
+- A refresh action requests the latest server task state. Physical Android/HyperOS acceptance testing remains required.
