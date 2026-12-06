@@ -1312,41 +1312,52 @@ class MainActivity : Activity() {
 
     private fun showLatestScreenObservation() {
         if (!CherryScreenUnderstandingService.isEnabled(this)) {
-            AlertDialog.Builder(this)
-                .setTitle("Screen understanding is disabled")
-                .setMessage("Enable CHERRY AI screen understanding in Android Accessibility settings first. You control when this read-only service is active.")
-                .setPositiveButton("Open settings") { _, _ ->
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            AlertDialog.Builder(this).setTitle("Screen understanding is disabled")
+                .setMessage("Enable CHERRY AI screen understanding in Android Accessibility settings first. You control when this service is active.")
+                .setPositiveButton("Open settings") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .setNegativeButton("Cancel", null).show()
             return
         }
-
         val snapshot = CherryScreenUnderstandingService.latestObservation(this)
         if (snapshot == null) {
-            AlertDialog.Builder(this)
-                .setTitle("No screen observation yet")
-                .setMessage("Open another app after enabling access. CHERRY AI will locally read a bounded set of visible labels; editable fields and password screens are excluded.")
-                .setPositiveButton("OK", null)
-                .show()
+            AlertDialog.Builder(this).setTitle("No screen observation yet")
+                .setMessage("Open another app after enabling access. Password screens and editable fields are excluded.")
+                .setPositiveButton("OK", null).show()
             return
         }
-
         val elements = snapshot.optJSONArray("elements") ?: JSONArray()
-        val summary = buildString {
-            append("App: ").append(snapshot.optString("package_name", "unknown")).append("\\n")
-            append("Elements: ").append(elements.length()).append("\n\n")
-            for (i in 0 until minOf(elements.length(), 60)) {
-                val item = elements.optJSONObject(i) ?: continue
-                append("• ").append(item.optString("label")).append("\\n")
+        val clickableLabels = linkedSetOf<String>()
+        for (i in 0 until elements.length()) {
+            val item = elements.optJSONObject(i) ?: continue
+            val label = item.optString("label").trim()
+            if (item.optBoolean("clickable") && item.optBoolean("enabled") && label.isNotBlank()) clickableLabels.add(label)
+        }
+        val preview = buildString {
+            append("App: ").append(snapshot.optString("package_name", "unknown")).append("\n")
+            append("Observed labels: ").append(elements.length()).append("\n")
+            append("Eligible clickable labels: ").append(clickableLabels.size).append("\n\n")
+            append("Clicks are local only. Choose a visible label, then confirm before CHERRY AI clicks it.")
+        }
+        val labels = clickableLabels.toTypedArray()
+        val builder = AlertDialog.Builder(this).setTitle("Screen labels & touch actions")
+            .setMessage(preview).setPositiveButton("Close", null)
+        if (labels.isNotEmpty()) {
+            builder.setNeutralButton("Choose clickable label") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Select visible UI element")
+                    .setItems(labels) { _, which ->
+                        val chosen = labels[which]
+                        AlertDialog.Builder(this).setTitle("Confirm touch action")
+                            .setMessage("Click the visible element labeled “$chosen” in ${snapshot.optString("package_name", "the active app")}? This performs one local click only.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Click") { _, _ ->
+                                val succeeded = CherryScreenUnderstandingService.clickLabel(this, chosen)
+                                deviceStatus.text = if (succeeded) "Local click action performed on: $chosen"
+                                else "Click not performed. The label may be ambiguous, no longer visible, disabled, or blocked by a sensitive screen."
+                            }.show()
+                    }.setNegativeButton("Cancel", null).show()
             }
         }
-        AlertDialog.Builder(this)
-            .setTitle("Latest local screen labels")
-            .setMessage(summary)
-            .setPositiveButton("Close", null)
-            .show()
+        builder.show()
     }
 
     private fun matchWidth(): LinearLayout.LayoutParams =
