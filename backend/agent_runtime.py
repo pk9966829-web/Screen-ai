@@ -1586,6 +1586,7 @@ class AgentRuntime:
                 "skipped": len(skipped_items),
                 "unverified": len(unverified_items),
                 "awaiting_approval": len(approval_items),
+                **({"awaiting_verification": len(verification_items)} if outcome == "failed" and not completed_items else {}),
                 "running": len(running_items),
                 "pending": len(pending_items),
                 "remaining": len(remaining),
