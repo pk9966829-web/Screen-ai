@@ -478,6 +478,19 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                             "arguments": {"app": "notepad"},
                         }],
                     },
+                    "decomposition": {
+                        "goal": "Open Notepad",
+                        "intent": "actionable",
+                        "steps": [{
+                            "step_id": "plan-notepad",
+                            "title": "Open Notepad",
+                            "capability": "device.app.launch",
+                            "target_platform": "desktop",
+                            "arguments": {"app": "notepad"},
+                            "depends_on": [],
+                            "expected_outcome": "Notepad opens on the paired desktop",
+                        }],
+                    },
                 },
             )
             planned_response = client.post(
