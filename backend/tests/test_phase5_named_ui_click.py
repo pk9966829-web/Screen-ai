@@ -50,6 +50,8 @@ def test_named_ui_click_plan_routes_only_to_a_paired_desktop():
             "arguments": {"name": "Save", "control_type": "Button"},
             "depends_on": [],
             "expected_outcome": "The Save button is activated",
+            "depends_on": [],
+            "expected_outcome": "The Save button is activated",
         }],
     }
     devices = [{

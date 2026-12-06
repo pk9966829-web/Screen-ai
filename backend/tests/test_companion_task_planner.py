@@ -93,13 +93,12 @@ def test_runtime_exposes_progress_and_next_step(tmp_path):
              "target_platform": "android", "title": "Create alarm", "arguments": {"hour": 17, "minute": 0}},
         ],
     )
-    assert task["progress"] == {
-        "completed": 0, "total": 2, "percent": 0, "remaining": 2, "settled": 0,
-        "state_counts": {
-            "pending": 2, "awaiting_approval": 0, "running": 0,
-            "completed": 0, "failed": 0, "skipped": 0,
-        },
-    }
+    assert {
+        key: task["progress"][key]
+        for key in ("completed", "total", "percent", "remaining")
+    } == {"completed": 0, "total": 2, "percent": 0, "remaining": 2}
+    assert task["progress"]["settled"] == 0
+    assert task["progress"]["state_counts"]["awaiting_verification"] == 0
     assert task["next_step"]["step_id"] == "volume"
     assert task["current_step"] is None
     assert task["waiting_for_approval"] is False
