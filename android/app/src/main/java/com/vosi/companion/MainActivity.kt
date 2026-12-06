@@ -321,13 +321,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun backendBaseUrl(): String {
-        val value = deviceBackendUrl.text.toString().trim().trimEnd('/')
-        if (!(value.startsWith("http://") || value.startsWith("https://")) || value.length > 300) {
-            throw IllegalArgumentException("Enter a valid backend URL beginning with http:// or https://.")
-        }
-        return value
-    }
+    private fun backendBaseUrl(): String =
+        DeviceBackendEndpoint.validate(deviceBackendUrl.text.toString())
 
     private fun requestDeviceApi(
         baseUrl: String,
@@ -338,7 +333,8 @@ class MainActivity : Activity() {
         body: JSONObject? = null,
         readTimeoutMs: Int = 15000
     ): Pair<Int, String> {
-        val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection)
+        val safeBaseUrl = DeviceBackendEndpoint.validate(baseUrl)
+        val connection = (URL(safeBaseUrl + path).openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = method
             connection.connectTimeout = 10000
@@ -375,13 +371,8 @@ class MainActivity : Activity() {
         deviceStatus.text = "Pairing this phone securely…"
         thread {
             try {
-                val capabilities = JSONArray()
-                    .put("phone.contacts.read")
-                    .put("phone.call")
-                    .put("phone.whatsapp.quick_reply")
-                    .put("agent.task.request")
-                    .put("device.alarm.create")
-                    .put("device.volume.set")
+                // Advertise only Android capabilities whose APIs and permission gates are available.
+                val capabilities = AndroidDeviceFoundation.capabilityArray(this)
                 val payload = JSONObject()
                     .put("pairing_code", code)
                     .put("capabilities", capabilities)
@@ -406,7 +397,9 @@ class MainActivity : Activity() {
                     .edit().putString("device_backend_url", baseUrl).apply()
                 runOnUiThread {
                     devicePairingCode.text.clear()
-                    deviceStatus.text = "Phone paired successfully. Its credential is protected by Android Keystore."
+                    val capabilityCount = device.optJSONArray("capabilities")?.length() ?: 0
+                    deviceStatus.text =
+                        "Phone paired securely. $capabilityCount capabilities detected; credential protected by Android Keystore."
                     refreshPairedDeviceStatus()
                     pairDeviceButton.isEnabled = true
                     heartbeatPhoneDevice()
