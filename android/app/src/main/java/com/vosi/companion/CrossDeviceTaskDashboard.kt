@@ -11,7 +11,7 @@ import kotlin.concurrent.thread
 /** Owner-facing cross-device task dashboard; hides raw arguments and credentials. */
 internal object CrossDeviceTaskDashboard {
     fun show(activity: Activity, credential: JSONObject) {
-        val baseUrl = credential.optString("backend_url")
+        val baseUrl = try { CompanionEndpointGuard.checkedBaseUrl(credential.optString("backend_url")) } catch (error: Exception) {\n            AlertDialog.Builder(activity).setTitle("Backend URL blocked")\n                .setMessage((error.message ?: "The paired backend URL is not safe.").take(300))\n                .setPositiveButton("OK", null).show()\n            return\n        }
         val token = credential.optString("device_token")
         if (baseUrl.isBlank() || token.isBlank()) {
             AlertDialog.Builder(activity).setMessage("Paired-device credentials are unavailable. Pair again to view tasks.")
