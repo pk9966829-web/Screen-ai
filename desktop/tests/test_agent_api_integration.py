@@ -469,6 +469,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 lambda _request: {
                     "plan": {
                         "goal": "Open Notepad",
+                        "intent": "actionable",
                         "steps": [{
                             "step_id": "plan-notepad",
                             "capability": "device.app.launch",
