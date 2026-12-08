@@ -777,26 +777,30 @@ def record_agent_step_result(
 
     receipt_id = None
     if request.success and request.verified:
-        receipt = request.receipt
         public_key = device.get("public_key_pem")
-        if not public_key:
+        # Desktop and Android execute locally and must prove possession of their
+        # registered key. Browser sessions retain their separate server-managed
+        # page-evidence trust model until browser-key support is implemented.
+        if not public_key and device.get("platform") != "browser":
             raise HTTPException(status_code=409, detail="This device has no registered signing key. Disconnect and pair it again with an updated CHERRY AI client.")
-        claimed_step = next((item for item in existing_task.get("steps", []) if item.get("step_id") == step_id), None)
-        if not claimed_step or claimed_step.get("claimed_by") != device["device_id"] or claimed_step.get("state") != "running":
-            raise HTTPException(status_code=409, detail="The device does not hold the active claim for this step.")
-        expected = {
-            "account_id": existing_task.get("owner_user_id") or "",
-            "device_id": device["device_id"],
-            "task_id": task_id,
-            "step_id": step_id,
-            "capability": claimed_step.get("capability"),
-            "args_sha256": arguments_sha256(claimed_step.get("arguments") or {}),
-        }
-        try:
-            verify_receipt(receipt, public_key, expected)
-        except ReceiptVerificationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        receipt_id = receipt["receipt_id"]
+        if public_key:
+            receipt = request.receipt
+            claimed_step = next((item for item in existing_task.get("steps", []) if item.get("step_id") == step_id), None)
+            if not claimed_step or claimed_step.get("claimed_by") != device["device_id"] or claimed_step.get("state") != "running":
+                raise HTTPException(status_code=409, detail="The device does not hold the active claim for this step.")
+            expected = {
+                "account_id": existing_task.get("owner_user_id") or "",
+                "device_id": device["device_id"],
+                "task_id": task_id,
+                "step_id": step_id,
+                "capability": claimed_step.get("capability"),
+                "args_sha256": arguments_sha256(claimed_step.get("arguments") or {}),
+            }
+            try:
+                verify_receipt(receipt, public_key, expected)
+            except ReceiptVerificationError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            receipt_id = receipt["receipt_id"]
 
     task = _runtime_call(
         runtime.record_step_result,
