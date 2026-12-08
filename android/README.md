@@ -219,3 +219,13 @@ The WhatsApp notification integration now lets the owner select a local preview 
 - Quick replies only occur on explicit user action and only when the active notification exposes Android RemoteInput.
 - New WhatsApp messages require user review inside WhatsApp; CHERRY AI does not silently send.
 - Notification access can be disabled by the owner in Android settings.
+
+
+## Phase 8.6 — Phone Settings & System Control
+
+The Android companion adds a user-operated phone settings dashboard:
+- Reads battery percentage, charging state, current power source, and Android API level for a local status dialog.
+- Media volume up/down and mute/unmute controls execute only on direct in-app button taps and request Android's standard volume UI.
+- Brightness control opens Android Display settings; CHERRY AI does not silently alter display brightness or request WRITE_SETTINGS.
+- Internet/Wi-Fi and Bluetooth actions open Android system panels/settings. The user remains responsible for changing radio state.
+- No privileged setting changes, permission bypasses, or background toggles are added. HyperOS may use different panel layouts and must be device-tested.
