@@ -101,8 +101,10 @@ def verify_receipt(
     for field, value in expected.items():
         if receipt.get(field) != value:
             raise ReceiptVerificationError(f"Execution receipt {field} does not match the active claim.")
-    if receipt.get("success") is not True or receipt.get("verified") is not True:
-        raise ReceiptVerificationError("Only successful, independently verified execution receipts can complete a step.")
+    if receipt.get("success") is not True:
+        raise ReceiptVerificationError("Only successful execution receipts can complete a step.")
+    if not isinstance(receipt.get("verified"), bool):
+        raise ReceiptVerificationError("Execution receipt verification flag is invalid.")
     if not isinstance(receipt.get("evidence"), dict):
         raise ReceiptVerificationError("Execution receipt evidence must be an object.")
     issued_at, expires_at = receipt.get("issued_at"), receipt.get("expires_at")

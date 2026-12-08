@@ -1510,7 +1510,7 @@ class DesktopExecutor:
         verified = bool(outcome.get("verified"))
         evidence = outcome.get("receipt") if isinstance(outcome.get("receipt"), dict) else {}
         receipt: dict[str, Any] = {}
-        if success and verified:
+        if success:
             if not step or not self.signing_private_key_pem:
                 raise ExecutorError("A device signing key and claimed step context are required for verified completion.")
             issued_at = int(time.time())
@@ -1521,7 +1521,7 @@ class DesktopExecutor:
                 "device_id": device_id, "task_id": task_id, "step_id": step_id,
                 "capability": str(step.get("capability") or ""),
                 "args_sha256": arguments_sha256(step.get("arguments") or {}),
-                "success": True, "verified": True,
+                "success": True, "verified": verified,
                 "issued_at": issued_at, "expires_at": issued_at + 120,
                 "evidence": evidence,
             }
@@ -1529,7 +1529,7 @@ class DesktopExecutor:
         payload = {
             "success": success,
             "verified": verified,
-            "receipt": receipt if success and verified else evidence,
+            "receipt": receipt if success else evidence,
             "error": outcome.get("error"),
             "retryable": bool(outcome.get("retryable")),
         }

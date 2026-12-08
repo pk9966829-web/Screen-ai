@@ -1013,7 +1013,7 @@ class AgentRuntime:
             execution_completed = bool(success and receipt)
             completed = bool(execution_completed and not step["verification_required"])
             awaiting_verification = bool(execution_completed and step["verification_required"])
-            if success and verified and receipt and receipt_id:
+            if success and receipt and receipt_id:
                 # Consume receipt IDs in this write transaction; concurrent replays
                 # cannot both commit. Internal trusted runtime calls may omit an ID.
                 db.execute(

@@ -776,7 +776,7 @@ def record_agent_step_result(
         raise HTTPException(status_code=403, detail="This task belongs to another VOSI account.")
 
     receipt_id = None
-    if request.success and request.verified:
+    if request.success:
         public_key = device.get("public_key_pem")
         # Desktop and Android execute locally and must prove possession of their
         # registered key. Browser sessions retain their separate server-managed
@@ -795,6 +795,7 @@ def record_agent_step_result(
                 "step_id": step_id,
                 "capability": claimed_step.get("capability"),
                 "args_sha256": arguments_sha256(claimed_step.get("arguments") or {}),
+                "verified": request.verified,
             }
             try:
                 verify_receipt(receipt, public_key, expected)
