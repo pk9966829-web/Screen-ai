@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from agent_runtime import AgentRuntime, AgentRuntimeError
 from device_registry import DeviceRegistry
+from receipt_security import ReceiptVerificationError, arguments_sha256, verify_receipt
 
 router = APIRouter(prefix="/agent", tags=["VOSI Agent"])
 
@@ -67,6 +68,7 @@ class DevicePairingRequest(BaseModel):
 class DevicePairCompleteRequest(BaseModel):
     pairing_code: str = Field(min_length=20, max_length=128)
     capabilities: list[str] = Field(default_factory=list, max_length=50)
+    public_key_pem: str | None = Field(default=None, min_length=100, max_length=4096)
 
 
 class DeviceCapabilitiesUpdateRequest(BaseModel):
@@ -656,7 +658,9 @@ def create_device_pairing(
 @router.post("/devices/pair")
 def complete_device_pairing(request: DevicePairCompleteRequest):
     # The short-lived, single-use pairing code is the bootstrap credential.
-    paired = _runtime_call(devices.complete_pairing, request.pairing_code, request.capabilities)
+    paired = _runtime_call(
+        devices.complete_pairing, request.pairing_code, request.capabilities, request.public_key_pem
+    )
     return {"success": True, "device": paired}
 
 
@@ -753,6 +757,13 @@ def claim_agent_task_step(
         device["platform"],
         set(device["capabilities"]),
     )
+    if step is not None:
+        # This scope is derived from the authenticated task record, never from
+        # planner/client input, and is included in the device's signed receipt.
+        step = {
+            **step,
+            "receipt_context": {"account_id": task.get("owner_user_id") or ""},
+        }
     return {"success": True, "step": step}
 
 
@@ -767,6 +778,40 @@ def record_agent_step_result(
     existing_task = _runtime_call(runtime.get_task, task_id)
     if existing_task.get("owner_user_id") != device.get("user_id"):
         raise HTTPException(status_code=403, detail="This task belongs to another VOSI account.")
+
+    receipt_id = None
+    if request.success and request.verified:
+        receipt = request.receipt
+        public_key = device.get("public_key_pem")
+        if not public_key:
+            raise HTTPException(
+                status_code=409,
+                detail="This device has no registered signing key. Disconnect and pair it again with an updated CHERRY AI client.",
+            )
+        claimed_step = next(
+            (item for item in existing_task.get("steps", []) if item.get("step_id") == step_id),
+            None,
+        )
+        if (
+            not claimed_step
+            or claimed_step.get("claimed_by") != device["device_id"]
+            or claimed_step.get("state") != "running"
+        ):
+            raise HTTPException(status_code=409, detail="The device does not hold the active claim for this step.")
+        expected = {
+            "account_id": existing_task.get("owner_user_id") or "",
+            "device_id": device["device_id"],
+            "task_id": task_id,
+            "step_id": step_id,
+            "capability": claimed_step.get("capability"),
+            "args_sha256": arguments_sha256(claimed_step.get("arguments") or {}),
+        }
+        try:
+            verify_receipt(receipt, public_key, expected)
+        except ReceiptVerificationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        receipt_id = receipt["receipt_id"]
+
     task = _runtime_call(
         runtime.record_step_result,
         task_id,
@@ -777,6 +822,7 @@ def record_agent_step_result(
         request.receipt,
         request.error,
         request.retryable,
+        receipt_id=receipt_id,
     )
     return {"success": True, "task": task}
 

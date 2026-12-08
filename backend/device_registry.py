@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_runtime import CAPABILITIES, AgentRuntimeError
+from receipt_security import validate_public_key_pem
 
 PLATFORMS = {"android", "desktop", "browser"}
 
@@ -59,12 +60,16 @@ class DeviceRegistry:
                     label TEXT NOT NULL,
                     token_hash TEXT NOT NULL UNIQUE,
                     capabilities_json TEXT NOT NULL,
+                    public_key_pem TEXT,
                     created_at TEXT NOT NULL,
                     last_seen_at TEXT,
                     revoked_at TEXT
                 )
                 """
             )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(paired_devices)").fetchall()}
+            if "public_key_pem" not in columns:
+                db.execute("ALTER TABLE paired_devices ADD COLUMN public_key_pem TEXT")
 
     def _connect(self):
         db = sqlite3.connect(self.database_path, timeout=10, isolation_level=None)
@@ -103,7 +108,9 @@ class DeviceRegistry:
             "expires_at": _iso(expires),
         }
 
-    def complete_pairing(self, pairing_code: str, capabilities: list[str]) -> dict[str, Any]:
+    def complete_pairing(
+        self, pairing_code: str, capabilities: list[str], public_key_pem: str | None = None
+    ) -> dict[str, Any]:
         if not isinstance(pairing_code, str) or not 20 <= len(pairing_code) <= 128:
             raise AgentRuntimeError("Invalid or expired pairing code.")
         if not isinstance(capabilities, list) or len(capabilities) > 50:
@@ -113,6 +120,7 @@ class DeviceRegistry:
         if len(set(capabilities)) != len(capabilities):
             raise AgentRuntimeError("Capabilities must be unique strings.")
 
+        normalized_public_key = validate_public_key_pem(public_key_pem) if public_key_pem else None
         now = _now()
         token = secrets.token_urlsafe(32)
         device_id = uuid.uuid4().hex
@@ -142,11 +150,11 @@ class DeviceRegistry:
             )
             db.execute(
                 """INSERT INTO paired_devices
-                   (device_id, platform, label, token_hash, capabilities_json, created_at, last_seen_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                   (device_id, platform, label, token_hash, capabilities_json, public_key_pem, created_at, last_seen_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     device_id, platform, pairing["label"], _hash(token),
-                    json.dumps(sorted(capabilities)), _iso(now), _iso(now),
+                    json.dumps(sorted(capabilities)), normalized_public_key, _iso(now), _iso(now),
                 ),
             )
             db.commit()
@@ -266,6 +274,7 @@ class DeviceRegistry:
             "platform": row["platform"],
             "label": row["label"],
             "capabilities": json.loads(row["capabilities_json"]),
+            "public_key_pem": row["public_key_pem"],
             "created_at": row["created_at"],
             "last_seen_at": row["last_seen_at"],
             "revoked_at": row["revoked_at"],
