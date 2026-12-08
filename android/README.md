@@ -229,3 +229,25 @@ The Android companion adds a user-operated phone settings dashboard:
 - Brightness control opens Android Display settings; CHERRY AI does not silently alter display brightness or request WRITE_SETTINGS.
 - Internet/Wi-Fi and Bluetooth actions open Android system panels/settings. The user remains responsible for changing radio state.
 - No privileged setting changes, permission bypasses, or background toggles are added. HyperOS may use different panel layouts and must be device-tested.
+
+## Phase 8.7 — Cross-Device Task Execution
+
+The Android companion now exposes a Cross-device task dashboard backed by the authenticated agent task updates endpoint. It lists recent task state and bounded progress, then opens a detail view with per-step state, owner-approval waiting state, execution receipt confirmations, and failure summaries.
+
+- Task updates are fetched over the paired backend connection with the device bearer credential; credentials are never displayed.
+- The dashboard is read-only: it does not approve, dispatch, or cancel tasks from the detail screen. Existing explicit approval and cancellation controls remain the owner action points.
+- Display is bounded to 50 task entries, 10 steps per task, and truncated summaries. Raw task arguments and payloads are omitted.
+- A refresh action requests the latest server task state. Physical Android/HyperOS acceptance testing remains required.
+
+## Phase 8.8 — Security, Reliability & Final Validation
+
+The cross-device task dashboard now validates the paired backend origin before attaching the phone's bearer credential:
+
+- HTTPS is accepted for hosted/remote backend origins.
+- HTTP is restricted to localhost, `.localhost`, `.local` hostnames, and literal private, loopback, or link-local IP addresses for the trusted LAN/USB development workflow.
+- URL user-info (embedded username/password), query strings, fragments, and non-origin path components are rejected.
+- Task-update response bodies are capped at 512 KiB to limit memory use on unexpected or oversized server responses.
+- Android JVM unit tests cover HTTPS, loopback and private-LAN HTTP, public-host cleartext rejection, credential-in-URL rejection, unsupported schemes, and malformed/origin URLs.
+- Full repository CI now runs `testDebugUnitTest` before assembling the Android debug APK, in addition to the Python and web/Tauri checks.
+
+This subpart's automated checks do not substitute for physical phone acceptance. Confirm on the Redmi/HyperOS handset that its configured backend URL is HTTPS remotely or local/private HTTP for LAN/USB, that paired task history loads, and that notification/accessibility/settings flows behave as expected. Phase 8 PRs remain draft/unmerged until all Phase 8 subparts are complete and the overall final review is accepted.

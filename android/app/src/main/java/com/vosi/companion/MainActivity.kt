@@ -241,6 +241,17 @@ class MainActivity : Activity() {
         root.addView(heartbeatDeviceButton, matchWidth())
         root.addView(disconnectDeviceButton, matchWidth())
         root.addView(deviceStatus)
+        root.addView(Button(this).apply {
+            text = "View cross-device task dashboard"
+            setOnClickListener {
+                val credential = DeviceCredentialStore.load(this@MainActivity)
+                if (credential == null) {
+                    deviceStatus.text = "Pair this phone with CHERRY AI first to view cross-device tasks."
+                } else {
+                    CrossDeviceTaskDashboard.show(this@MainActivity, credential)
+                }
+            }
+        }, matchWidth())
         root.addView(deviceCommandInput, matchWidth())
         root.addView(sendDeviceCommandButton, matchWidth())
         root.addView(cancelDeviceTaskButton, matchWidth())
