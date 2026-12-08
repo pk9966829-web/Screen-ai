@@ -196,3 +196,15 @@ The opt-in screen-understanding accessibility service now supports a narrowly sc
 - Android Accessibility access remains owner-enabled in system settings and can be turned off there.
 
 Physical-device acceptance on Android/HyperOS is still required to confirm target app accessibility trees expose reliable clickable labels.
+
+
+## Phase 8.4 — Android App Control
+
+Adds a local-only app launcher in the companion:
+- Android's launcher-intent query surfaces apps that declare a standard launcher activity; the list is bounded and sorted by app display name.
+- CHERRY AI shows the selected app name and package identifier in a separate confirmation dialog before launching it.
+- Launch is re-resolved at action time using the package manager. If the package is no longer installed or has no launch intent, the action fails safely.
+- The capability only opens an app. It does not click inside apps, read app data, enter text, or perform transactions; those are distinct later steps and remain owner-confirmed.
+- This UI does not require broad package inventory permission and does not send the installed-app list to the backend.
+
+This subpart is a user-driven local app-launch foundation. Physical Android/HyperOS validation remains required.
