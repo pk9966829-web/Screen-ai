@@ -105,3 +105,28 @@ def test_invalid_signature_is_rejected():
     receipt["signature"] = "bm90LWEtdmFsaWQtc2lnbmF0dXJl"
     with pytest.raises(ReceiptVerificationError):
         verify_receipt(receipt, public, {}, now=1050)
+
+
+
+def test_receipt_rejects_wrong_device_task_step_capability_and_arguments():
+    private, public = key_pair()
+    receipt = valid_receipt(private)
+    expected = {
+        "account_id": "account-a",
+        "device_id": "device-a",
+        "task_id": "task-a",
+        "step_id": "step-a",
+        "capability": "device.app.launch",
+        "args_sha256": arguments_sha256({"app": "notepad"}),
+    }
+    for field, wrong_value in (
+        ("device_id", "device-b"),
+        ("task_id", "task-b"),
+        ("step_id", "step-b"),
+        ("capability", "device.browser.open_url"),
+        ("args_sha256", arguments_sha256({"app": "calculator"})),
+    ):
+        mismatch = dict(expected)
+        mismatch[field] = wrong_value
+        with pytest.raises(ReceiptVerificationError):
+            verify_receipt(receipt, public, mismatch)
