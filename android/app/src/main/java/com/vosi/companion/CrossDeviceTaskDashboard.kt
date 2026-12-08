@@ -11,16 +11,25 @@ import kotlin.concurrent.thread
 /** Owner-facing cross-device task dashboard; hides raw arguments and credentials. */
 internal object CrossDeviceTaskDashboard {
     fun show(activity: Activity, credential: JSONObject) {
-        val baseUrl = credential.optString("backend_url")
+        val baseUrl = try {
+            CompanionEndpointGuard.checkedBaseUrl(credential.optString("backend_url"))
+        } catch (error: Exception) {
+            AlertDialog.Builder(activity).setTitle("Backend URL blocked")
+                .setMessage((error.message ?: "The paired backend URL is not safe.").take(300))
+                .setPositiveButton("OK", null).show()
+            return
+        }
         val token = credential.optString("device_token")
         if (baseUrl.isBlank() || token.isBlank()) {
-            AlertDialog.Builder(activity).setMessage("Paired-device credentials are unavailable. Pair again to view tasks.")
+            AlertDialog.Builder(activity)
+                .setMessage("Paired-device credentials are unavailable. Pair again to view tasks.")
                 .setPositiveButton("OK", null).show()
             return
         }
         thread {
             try {
-                val connection = URL(baseUrl.trimEnd('/') + "/agent/tasks/updates").openConnection() as HttpURLConnection
+                val connection = URL(baseUrl.trimEnd('/') + "/agent/tasks/updates")
+                    .openConnection() as HttpURLConnection
                 val code: Int
                 val body: String
                 try {
@@ -29,9 +38,10 @@ internal object CrossDeviceTaskDashboard {
                     connection.readTimeout = 15000
                     connection.setRequestProperty("Authorization", "Bearer $token")
                     code = connection.responseCode
-                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                    body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-                } finally { connection.disconnect() }
+                    body = CompanionEndpointGuard.readBounded(connection)
+                } finally {
+                    connection.disconnect()
+                }
                 if (code !in 200..299) throw IllegalStateException("Task status request failed (HTTP $code).")
                 val updates = JSONObject(body).optJSONArray("updates") ?: JSONArray()
                 val tasks = (0 until updates.length()).mapNotNull { updates.optJSONObject(it) }
