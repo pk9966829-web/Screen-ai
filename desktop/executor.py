@@ -162,6 +162,9 @@ class WindowsCredentialStore:
 
     def save_signing_key(self, private_key_pem: str) -> None:
         self._keyring.set_password(self.service_name, SIGNING_KEY_ACCOUNT, private_key_pem)
+        if self._keyring.get_password(self.service_name, SIGNING_KEY_ACCOUNT) != private_key_pem:
+            self.clear()
+            raise ExecutorError("Windows Credential Manager did not verify the stored device signing key.")
 
     def save(self, token: str, device_id: str) -> None:
         if not token or not device_id:
@@ -327,8 +330,13 @@ class DesktopExecutor:
         device_id = device.get("device_id")
         self.credentials.save(str(token or ""), str(device_id or ""))
         if not hasattr(self.credentials, "save_signing_key"):
+            self.credentials.clear()
             raise ExecutorError("Credential store cannot securely persist the device signing key.")
-        self.credentials.save_signing_key(private_key_pem)
+        try:
+            self.credentials.save_signing_key(private_key_pem)
+        except Exception:
+            self.credentials.clear()
+            raise
         self.signing_private_key_pem = private_key_pem
         self.device_token = str(token)
         self.device_id = str(device_id)
