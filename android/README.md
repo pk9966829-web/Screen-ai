@@ -208,3 +208,14 @@ Adds a local-only app launcher in the companion:
 - This UI does not require broad package inventory permission and does not send the installed-app list to the backend.
 
 This subpart is a user-driven local app-launch foundation. Physical Android/HyperOS validation remains required.
+
+
+## Phase 8.5 — Notifications & Communication
+
+The WhatsApp notification integration now lets the owner select a local preview retention cap (5, 10, or 30 items). Changing the cap immediately trims saved previews; the listener applies it to new notifications. The clear-all control remains.
+
+- Notification listener remains scoped to official WhatsApp package notifications; it does not expand to reading all phone notifications.
+- Preview content remains in private local app preferences and is not sent to the backend by this feature.
+- Quick replies only occur on explicit user action and only when the active notification exposes Android RemoteInput.
+- New WhatsApp messages require user review inside WhatsApp; CHERRY AI does not silently send.
+- Notification access can be disabled by the owner in Android settings.
