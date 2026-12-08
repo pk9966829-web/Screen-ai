@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,17 +26,21 @@ from urllib.parse import urlsplit
 
 import psutil
 import requests
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from backend.local_command import APP_ALIASES, route_local_command  # noqa: E402
+from backend.receipt_security import arguments_sha256, sign_receipt  # noqa: E402
 
 LOGGER = logging.getLogger("cherry_ai.desktop_executor")
 CREDENTIAL_SERVICE = "CHERRY_AI_DESKTOP_EXECUTOR"
 TOKEN_ACCOUNT = "device_token"
 DEVICE_ID_ACCOUNT = "device_id"
+SIGNING_KEY_ACCOUNT = "device_signing_private_key"
 
 
 def _is_windows_platform() -> bool:
@@ -152,6 +157,12 @@ class WindowsCredentialStore:
             return None, None
         return token, device_id
 
+    def load_signing_key(self) -> str | None:
+        return self._keyring.get_password(self.service_name, SIGNING_KEY_ACCOUNT)
+
+    def save_signing_key(self, private_key_pem: str) -> None:
+        self._keyring.set_password(self.service_name, SIGNING_KEY_ACCOUNT, private_key_pem)
+
     def save(self, token: str, device_id: str) -> None:
         if not token or not device_id:
             raise ExecutorError("The backend returned incomplete device credentials.")
@@ -169,7 +180,7 @@ class WindowsCredentialStore:
             raise ExecutorError("Windows Credential Manager did not verify the stored token.")
 
     def clear(self) -> None:
-        for account in (TOKEN_ACCOUNT, DEVICE_ID_ACCOUNT):
+        for account in (TOKEN_ACCOUNT, DEVICE_ID_ACCOUNT, SIGNING_KEY_ACCOUNT):
             try:
                 self._keyring.delete_password(self.service_name, account)
             except Exception:
@@ -208,6 +219,10 @@ class DesktopExecutor:
         self._active_task_id: str | None = None
         self._screen_change_baselines: dict[str, dict[str, Any]] = {}
         self.device_token, self.device_id = self.credentials.load()
+        self.signing_private_key_pem = (
+            self.credentials.load_signing_key()
+            if hasattr(self.credentials, "load_signing_key") else None
+        )
 
     @staticmethod
     def _validate_base_url(value: str) -> None:
@@ -283,6 +298,17 @@ class DesktopExecutor:
         if not isinstance(code, str) or len(code) < 20:
             raise ApiError("The pairing endpoint did not return a valid short-lived pairing code.")
 
+        # Generate the device key locally. The private key never leaves the
+        # Windows Credential Manager; only its public half is registered.
+        private_key = ec.generate_private_key(ec.SECP256R1())
+        private_key_pem = private_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ).decode("ascii")
+        public_key_pem = private_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode("ascii")
+
         # The pairing code is the one-time bootstrap credential. The admin token
         # is deliberately not sent to the completion endpoint or stored anywhere.
         completed = self._request(
@@ -291,6 +317,7 @@ class DesktopExecutor:
             payload={
                 "pairing_code": code,
                 "capabilities": list(SUPPORTED_CAPABILITIES),
+                "public_key_pem": public_key_pem,
             },
         )
         device = completed.get("device")
@@ -299,6 +326,10 @@ class DesktopExecutor:
         token = device.get("device_token")
         device_id = device.get("device_id")
         self.credentials.save(str(token or ""), str(device_id or ""))
+        if not hasattr(self.credentials, "save_signing_key"):
+            raise ExecutorError("Credential store cannot securely persist the device signing key.")
+        self.credentials.save_signing_key(private_key_pem)
+        self.signing_private_key_pem = private_key_pem
         self.device_token = str(token)
         self.device_id = str(device_id)
         LOGGER.info("Desktop device paired; device credentials saved to Windows Credential Manager.")
@@ -1471,13 +1502,34 @@ class DesktopExecutor:
             }
 
     def submit_result(
-        self, task_id: str, step_id: str, outcome: dict[str, Any]
+        self, task_id: str, step_id: str, outcome: dict[str, Any],
+        step: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        token, _ = self._require_device_credentials()
+        token, device_id = self._require_device_credentials()
+        success = bool(outcome.get("success"))
+        verified = bool(outcome.get("verified"))
+        evidence = outcome.get("receipt") if isinstance(outcome.get("receipt"), dict) else {}
+        receipt: dict[str, Any] = {}
+        if success and verified:
+            if not step or not self.signing_private_key_pem:
+                raise ExecutorError("A device signing key and claimed step context are required for verified completion.")
+            issued_at = int(time.time())
+            context = step.get("receipt_context") or {}
+            receipt_payload = {
+                "version": 1, "receipt_id": str(uuid.uuid4()),
+                "account_id": str(context.get("account_id") or ""),
+                "device_id": device_id, "task_id": task_id, "step_id": step_id,
+                "capability": str(step.get("capability") or ""),
+                "args_sha256": arguments_sha256(step.get("arguments") or {}),
+                "success": True, "verified": True,
+                "issued_at": issued_at, "expires_at": issued_at + 120,
+                "evidence": evidence,
+            }
+            receipt = sign_receipt(receipt_payload, self.signing_private_key_pem)
         payload = {
-            "success": bool(outcome.get("success")),
-            "verified": bool(outcome.get("verified")),
-            "receipt": outcome.get("receipt") if isinstance(outcome.get("receipt"), dict) else {},
+            "success": success,
+            "verified": verified,
+            "receipt": receipt if success and verified else evidence,
             "error": outcome.get("error"),
             "retryable": bool(outcome.get("retryable")),
         }
@@ -1533,7 +1585,7 @@ class DesktopExecutor:
                 outcome = self.execute_step(step)
             finally:
                 self._active_task_id = None
-            response = self.submit_result(task_id, step_id, outcome)
+            response = self.submit_result(task_id, step_id, outcome, step=step)
             task_result = response.get("task") if isinstance(response, dict) else None
             if isinstance(task_result, dict) and task_result.get("state") in {"completed", "failed", "cancelled"}:
                 self._screen_change_baselines.pop(task_id, None)
@@ -1593,9 +1645,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         executor = DesktopExecutor(base_url=args.base_url)
-        if not executor.device_token or not executor.device_id:
+        if not executor.device_token or not executor.device_id or not executor.signing_private_key_pem:
             if not args.pair:
-                parser.error("No stored device credentials. Run py -3.12 -m desktop.executor --pair first.")
+                parser.error("This device needs secure pairing or signing-key enrollment. Run py -3.12 -m desktop.executor --pair.")
             admin_token = os.getenv("VOSI_AGENT_TOKEN") or getpass.getpass(
                 "Admin token (used only to request a one-time pairing code): "
             )

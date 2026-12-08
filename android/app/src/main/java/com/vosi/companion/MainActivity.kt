@@ -575,6 +575,7 @@ class MainActivity : Activity() {
                 val payload = JSONObject()
                     .put("pairing_code", code)
                     .put("capabilities", capabilities)
+                    .put("public_key_pem", DeviceCredentialStore.signingPublicKeyPem())
                 val (responseCode, responseText) = requestDeviceApi(
                     baseUrl, "/agent/devices/pair", "POST", body = payload
                 )
@@ -1261,12 +1262,22 @@ class MainActivity : Activity() {
                     }
                     else -> throw IllegalArgumentException("Unsupported Android task capability.")
                 }
-                val result = JSONObject()
-                    .put("success", true)
-                    .put("verified", true)
-                    .put("receipt", JSONObject()
-                        .put("capability", step.optString("capability"))
-                        .put("confirmation", confirmation))
+                val issuedAt = System.currentTimeMillis() / 1000L
+                val storedCredential = DeviceCredentialStore.load(this)
+                    ?: throw IllegalStateException("Android device credential is unavailable.")
+                val receipt = JSONObject()
+                    .put("version", 1)
+                    .put("receipt_id", java.util.UUID.randomUUID().toString())
+                    .put("account_id", step.optJSONObject("receipt_context")?.optString("account_id", "") ?: "")
+                    .put("device_id", storedCredential.optString("device_id"))
+                    .put("task_id", taskId).put("step_id", stepId)
+                    .put("capability", step.optString("capability"))
+                    .put("args_sha256", DeviceCredentialStore.argumentsSha256(args))
+                    .put("success", true).put("verified", true)
+                    .put("issued_at", issuedAt).put("expires_at", issuedAt + 120L)
+                    .put("evidence", JSONObject().put("confirmation", confirmation))
+                receipt.put("signature", DeviceCredentialStore.signReceipt(receipt))
+                val result = JSONObject().put("success", true).put("verified", true).put("receipt", receipt)
                 val (resultCode, _) = requestDeviceApi(
                     baseUrl,
                     "/agent/tasks/${Uri.encode(taskId)}/steps/${Uri.encode(stepId)}/result",
