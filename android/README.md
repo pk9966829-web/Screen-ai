@@ -170,3 +170,16 @@ The Android companion now starts its device bridge from a permission-aware capab
 - The backend endpoint is validated both when configuring the URL and whenever the authenticated device bridge sends a request.
 
 Phase 8.1 is a software foundation; physical-device validation on Android/HyperOS and the paired Windows PC is still required before declaring acceptance.
+
+
+## Phase 8.2 — Android Screen Understanding
+
+Adds a read-only Android AccessibilityService that the phone owner must explicitly enable in Android Accessibility settings. The service observes active-window and content-change events and keeps only the latest bounded label snapshot in CHERRY AI's private app storage.
+
+- Collects up to 100 visible labels with bounded depth and label length; includes class, enabled/clickable state and on-screen bounds for contextual UI understanding.
+- Excludes editable controls and fails closed by clearing the latest snapshot if a password field is detected anywhere in the active window. Sensitive-looking resource IDs (password, PIN, OTP, secret) are also excluded.
+- Does not capture screenshots, record keystrokes, perform gestures, or send the screen snapshot to the backend.
+- User-facing controls open Android's Accessibility settings and provide a local-only preview of the current observation. The service can be disabled at any time by the phone owner in system settings.
+- Service interruption or teardown clears the stored latest observation. The latest snapshot is bounded and overwritten as the screen changes.
+
+This subpart establishes screen-context acquisition only. Remote screen streaming, UI manipulation, and action execution are deliberately left to later Phase 8 parts, with additional approval gates.
