@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import sys
+import time
+import uuid
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,6 +24,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("VOSI_IDENTITY_CHALLENGE_SECRET", identity_secret)
     import agent_api
     import identity_api
+    from receipt_security import arguments_sha256, sign_receipt
 
     original_runtime = agent_api.runtime
     original_devices = agent_api.devices
@@ -50,12 +55,21 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             )
             assert pairing_response.status_code == 200
             pairing_code = pairing_response.json()["pairing"]["pairing_code"]
+            private_key = ec.generate_private_key(ec.SECP256R1())
+            private_key_pem = private_key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            ).decode("ascii")
+            public_key_pem = private_key.public_key().public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+            ).decode("ascii")
 
             complete_response = client.post(
                 "/agent/devices/pair",
                 json={
                     "pairing_code": pairing_code,
                     "capabilities": ["device.app.launch"],
+                    "public_key_pem": public_key_pem,
                 },
             )
             assert complete_response.status_code == 200
@@ -96,6 +110,20 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             claimed_step = claim_response.json()["step"]
             assert claimed_step["step_id"] == "step-notepad"
             assert claimed_step["arguments"] == {"app": "notepad"}
+            assert claimed_step["receipt_context"] == {"account_id": ""}
+
+            issued_at = int(time.time())
+            receipt_payload = {
+                "version": 1, "receipt_id": uuid.uuid4().hex,
+                "account_id": claimed_step["receipt_context"]["account_id"],
+                "device_id": device["device_id"], "task_id": task_id,
+                "step_id": claimed_step["step_id"], "capability": claimed_step["capability"],
+                "args_sha256": arguments_sha256(claimed_step["arguments"]),
+                "success": True, "verified": True,
+                "issued_at": issued_at, "expires_at": issued_at + 120,
+                "evidence": {"verification": {"verified": True, "method": "integration-test"}},
+            }
+            signed_receipt = sign_receipt(receipt_payload, private_key_pem)
 
             result_response = client.post(
                 f"/agent/tasks/{task_id}/steps/step-notepad/result",
@@ -103,10 +131,7 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
                 json={
                     "success": True,
                     "verified": True,
-                    "receipt": {
-                        "capability": "device.app.launch",
-                        "verification": {"verified": True, "method": "integration-test"},
-                    },
+                    "receipt": signed_receipt,
                     "error": None,
                     "retryable": False,
                 },
