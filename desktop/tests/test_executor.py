@@ -38,6 +38,7 @@ class MemoryCredentials:
     def clear(self) -> None:
         self.token = None
         self.device_id = None
+        self.signing_key = None
 
 
 class FakeResponse:
@@ -109,6 +110,8 @@ def test_pairing_uses_admin_only_for_pairing_code_and_saves_device_token():
     assert device["device_id"] == "desktop-123"
     assert credentials.token == "device-secret"
     assert credentials.device_id == "desktop-123"
+    assert credentials.signing_key
+    assert session.calls[1]["json"]["public_key_pem"].startswith("-----BEGIN PUBLIC KEY-----")
     assert session.calls[0]["headers"]["Authorization"] == "Bearer admin-secret"
     assert "Authorization" not in session.calls[1]["headers"]
     assert session.calls[1]["json"]["pairing_code"] == "p" * 32

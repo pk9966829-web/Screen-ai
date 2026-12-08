@@ -139,6 +139,51 @@ def test_real_agent_api_pair_claim_and_result_contract(tmp_path, monkeypatch):
             assert result_response.status_code == 200
             assert result_response.json()["task"]["state"] == "completed"
 
+            # Reuse the consumed receipt ID on a different active task with a
+            # fresh valid signature. The backend must reject the replay.
+            second_task_response = client.post(
+                "/agent/tasks",
+                headers={"Authorization": "Bearer test-admin-token-with-sufficient-length"},
+                json={
+                    "goal": "Open Notepad again",
+                    "steps": [{
+                        "step_id": "step-notepad-2",
+                        "title": "Launch Notepad again",
+                        "capability": "device.app.launch",
+                        "target_platform": "desktop",
+                        "arguments": {"app": "notepad"},
+                    }],
+                },
+            )
+            assert second_task_response.status_code == 200
+            second_task_id = second_task_response.json()["task"]["task_id"]
+            second_claim = client.post(
+                f"/agent/tasks/{second_task_id}/claim",
+                headers=device_headers,
+            )
+            assert second_claim.status_code == 200
+            second_step = second_claim.json()["step"]
+            replay_payload = {
+                **receipt_payload,
+                "task_id": second_task_id,
+                "step_id": second_step["step_id"],
+                "issued_at": int(time.time()),
+                "expires_at": int(time.time()) + 120,
+            }
+            replay_response = client.post(
+                f"/agent/tasks/{second_task_id}/steps/{second_step['step_id']}/result",
+                headers=device_headers,
+                json={
+                    "success": True,
+                    "verified": True,
+                    "receipt": sign_receipt(replay_payload, private_key_pem),
+                    "error": None,
+                    "retryable": False,
+                },
+            )
+            assert replay_response.status_code == 422
+            assert "already been consumed" in replay_response.json()["detail"]
+
             # Pair a phone as the originating device and a desktop as the
             # execution device. Both account-origin approval and the executor's
             # separate native Windows consent prompt are required.
