@@ -183,3 +183,28 @@ Adds a read-only Android AccessibilityService that the phone owner must explicit
 - Service interruption or teardown clears the stored latest observation. The latest snapshot is bounded and overwritten as the screen changes.
 
 This subpart establishes screen-context acquisition only. Remote screen streaming, UI manipulation, and action execution are deliberately left to later Phase 8 parts, with additional approval gates.
+
+
+## Phase 8.3 — Android Touch & UI Interaction
+
+The opt-in screen-understanding accessibility service now supports a narrowly scoped local click bridge:
+
+- CHERRY AI presents only labels already observed as enabled and clickable in the current bounded local snapshot.
+- The phone owner selects a label and confirms a separate click dialog before one click is attempted.
+- The service rechecks the active window at action time, blocks password-containing windows, excludes editable and sensitive-ID nodes, and requires an exact unique label match. Ambiguous, stale, disabled, or unavailable targets fail closed.
+- Actions are initiated from the companion app locally; this milestone does not add remote screen control, text entry, arbitrary coordinate taps, gesture dispatch, form submission, or approval bypasses.
+- Android Accessibility access remains owner-enabled in system settings and can be turned off there.
+
+Physical-device acceptance on Android/HyperOS is still required to confirm target app accessibility trees expose reliable clickable labels.
+
+
+## Phase 8.4 — Android App Control
+
+Adds a local-only app launcher in the companion:
+- Android's launcher-intent query surfaces apps that declare a standard launcher activity; the list is bounded and sorted by app display name.
+- CHERRY AI shows the selected app name and package identifier in a separate confirmation dialog before launching it.
+- Launch is re-resolved at action time using the package manager. If the package is no longer installed or has no launch intent, the action fails safely.
+- The capability only opens an app. It does not click inside apps, read app data, enter text, or perform transactions; those are distinct later steps and remain owner-confirmed.
+- This UI does not require broad package inventory permission and does not send the installed-app list to the backend.
+
+This subpart is a user-driven local app-launch foundation. Physical Android/HyperOS validation remains required.
