@@ -27,6 +27,8 @@ The payload is canonical JSON (sorted object keys, compact separators, UTF-8, no
 
 ## Backend enforcement
 
+The authenticated result endpoint requires a device signature for every successful Windows/Android execution result, including results whose outcome is not independently verified. Failed results may be reported without a success receipt. Browser sessions retain their separate server-managed page-evidence trust model until browser-key support is implemented.
+
 The authenticated result endpoint:
 
 1. Confirms the task belongs to the authenticated device's linked account.

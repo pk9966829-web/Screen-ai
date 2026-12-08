@@ -130,3 +130,21 @@ def test_receipt_rejects_wrong_device_task_step_capability_and_arguments():
         mismatch[field] = wrong_value
         with pytest.raises(ReceiptVerificationError):
             verify_receipt(receipt, public, mismatch)
+
+
+
+def test_successful_but_not_independently_verified_receipt_is_still_signed():
+    private, public = key_pair()
+    signed = valid_receipt(private)
+    payload = {key: value for key, value in signed.items() if key != "signature"}
+    payload["verified"] = False
+    unverified_receipt = sign_receipt(payload, private)
+    verify_receipt(unverified_receipt, public, {
+        "account_id": "account-a",
+        "device_id": "device-a",
+        "task_id": "task-a",
+        "step_id": "step-a",
+        "capability": "device.app.launch",
+        "args_sha256": arguments_sha256({"app": "notepad"}),
+        "verified": False,
+    })
