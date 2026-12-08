@@ -10,7 +10,7 @@ A successful device result is accepted only when the authenticated paired device
 - Android generates a P-256 key pair in Android Keystore. The private key is non-exportable; only the SubjectPublicKeyInfo public key is sent during pairing.
 - The backend validates the curve and PEM encoding, then stores the public key in the paired-device registry.
 - Existing SQLite registries are migrated by adding the nullable `public_key_pem` column.
-- A device paired before this feature must be disconnected and paired again with an updated client before it can submit a successful verified result. Failed/unverified results remain available to support recovery.
+- A device paired before this feature must be disconnected and paired again with an updated client before it can submit any successful result, whether or not the outcome is independently verified. Failed results remain reportable to support recovery.
 
 ## Receipt contract
 
