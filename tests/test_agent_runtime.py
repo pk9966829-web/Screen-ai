@@ -7,6 +7,7 @@ import pytest
 BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
 
+import agent_runtime
 from agent_runtime import AgentRuntime, AgentRuntimeError
 
 
@@ -146,17 +147,18 @@ def test_stale_execution_claim_can_be_recovered_after_worker_crash(tmp_path):
     assert recovered["claimed_at"] != "2000-01-01T00:00:00+00:00"
 
 
-def test_explicit_retry_is_bounded_for_allowlisted_idempotent_actions(tmp_path):
+def test_explicit_retry_is_bounded_for_allowlisted_idempotent_actions(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_runtime, "RETRY_BACKOFF_SECONDS", (0, 0))
     agent = runtime(tmp_path)
     task = agent.create_task("Set phone volume", [step("device.volume.set", "android")])
 
     first = agent.claim_next_step(task["task_id"], "phone-1", "android", {"device.volume.set"})
     assert first["attempt_count"] == 1
-    assert first["max_attempts"] == 3
+    assert first["max_attempts"] == 2
     retry = agent.record_step_result(
         task["task_id"], "search", "phone-1",
         success=False, verified=False, error="Temporary device service error.",
-        receipt={"error_code": "device_busy"}, retryable=True,
+        retryable=True,
     )
     assert retry["state"] == "ready"
     assert retry["steps"][0]["state"] == "pending"
@@ -166,23 +168,12 @@ def test_explicit_retry_is_bounded_for_allowlisted_idempotent_actions(tmp_path):
     assert second["attempt_count"] == 2
     exhausted = agent.record_step_result(
         task["task_id"], "search", "phone-1",
-        success=False, verified=False, error="The second attempt also failed.",
-        receipt={"error_code": "device_busy"}, retryable=True,
+        success=False, verified=False, error="The retry also failed.",
+        retryable=True,
     )
-    assert exhausted["state"] == "ready"
-    assert exhausted["steps"][0]["state"] == "pending"
+    assert exhausted["state"] == "failed"
+    assert exhausted["steps"][0]["state"] == "failed"
     assert exhausted["steps"][0]["attempt_count"] == 2
-
-    third = agent.claim_next_step(task["task_id"], "phone-1", "android", {"device.volume.set"})
-    assert third["attempt_count"] == 3
-    final_failure = agent.record_step_result(
-        task["task_id"], "search", "phone-1",
-        success=False, verified=False, error="All bounded attempts failed.",
-        receipt={"error_code": "device_busy"}, retryable=True,
-    )
-    assert final_failure["state"] == "failed"
-    assert final_failure["steps"][0]["state"] == "failed"
-    assert final_failure["steps"][0]["attempt_count"] == 3
 
 
 def test_retry_signal_cannot_repeat_non_idempotent_alarm_creation(tmp_path):
@@ -206,14 +197,14 @@ def test_retry_signal_cannot_repeat_non_idempotent_alarm_creation(tmp_path):
     assert result["steps"][0]["attempt_count"] == 1
 
 
-def test_retryable_failure_can_finish_on_verified_second_attempt(tmp_path):
+def test_retryable_failure_can_finish_on_verified_second_attempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_runtime, "RETRY_BACKOFF_SECONDS", (0, 0))
     agent = runtime(tmp_path)
     task = agent.create_task("Search products", [step()])
     agent.claim_next_step(task["task_id"], "chrome-1", "browser", {"browser.search_products"})
     pending = agent.record_step_result(
         task["task_id"], "search", "chrome-1",
-        success=False, verified=False, error="Temporary network error.",
-        receipt={"error_code": "network_timeout"}, retryable=True,
+        success=False, verified=False, error="Temporary network error.", retryable=True,
     )
     assert pending["state"] == "ready"
     agent.claim_next_step(task["task_id"], "chrome-1", "browser", {"browser.search_products"})
