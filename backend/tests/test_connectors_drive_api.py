@@ -39,3 +39,23 @@ def test_metadata_rejects_invalid_file_id(monkeypatch):
     with pytest.raises(HTTPException) as error:
         drive.read_file_metadata("../secret", authorization="token")
     assert error.value.status_code == 422
+
+
+
+def test_service_restores_persisted_token_expiry(monkeypatch):
+    from datetime import datetime, timezone
+    expiry = datetime(2099, 1, 2, 3, 4, tzinfo=timezone.utc)
+    captured = {}
+    class FakeCredentials:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self.valid = True
+    monkeypatch.setattr(drive, "load_credentials", lambda *args: {
+        "token": "access", "refresh_token": "refresh", "token_uri": "uri",
+        "client_id": "client", "client_secret": "secret",
+        "scopes": [drive.DRIVE_SCOPE], "expiry": expiry.isoformat(),
+    })
+    monkeypatch.setattr(drive, "Credentials", FakeCredentials)
+    monkeypatch.setattr(drive, "build", lambda *args, **kwargs: "service")
+    assert drive._drive_service("acct-a") == "service"
+    assert captured["expiry"] == expiry
