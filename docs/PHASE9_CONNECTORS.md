@@ -68,3 +68,14 @@ Implemented connector API module and mounted routes:
 The catalog/status foundation is testable without provider credentials. Live OAuth and
 real Gmail/Calendar/Drive operations require user-configured Google OAuth credentials
 and must be tested in an environment where those secrets are kept private.
+
+
+## Slice 9.4 — Google Calendar connector (implementation started)
+
+Implemented account-scoped Calendar endpoints backed by the encrypted OAuth store:
+- `GET /connectors/google_calendar/events` lists up to 25 events and can filter by timezone-aware ISO 8601 `time_min`.
+- `POST /connectors/google_calendar/events` creates an event only with explicit confirmation.
+- `PATCH /connectors/google_calendar/events/{event_id}` updates event fields only with explicit confirmation.
+- Event creation validates timezone-aware start/end values and requires end after start.
+- Calendar scope is checked before provider calls; expired credentials are refreshed and persisted encrypted.
+- Initial tests cover confirmation enforcement and datetime/event validation. CI validation and deeper provider-mock tests remain pending.
