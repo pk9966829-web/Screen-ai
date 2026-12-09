@@ -51,6 +51,18 @@ def _authorized_websocket(websocket: WebSocket) -> bool:
 def _exotel_stream_id(message: dict[str, Any]) -> str:
     return str(message.get("stream_sid") or message.get("stream sid") or "")
 
+def _outcome_from_task_errors(tasks: set[asyncio.Task[Any]], default: str = "completed") -> str:
+    """Classify a completed bridge task group without losing a partial call record."""
+    for task in tasks:
+        if task.cancelled():
+            continue
+        try:
+            if task.exception() is not None:
+                return "interrupted"
+        except asyncio.CancelledError:
+            continue
+    return default
+
 
 def has_caller_consent(start: dict[str, Any]) -> bool:
     """Require the Exotel call flow to collect DTMF consent before opening AI audio."""
@@ -297,10 +309,9 @@ async def exotel_media_bridge(websocket: WebSocket):
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
-            for task in done:
-                exception = task.exception()
-                if exception:
-                    raise exception
+            call_outcome = _outcome_from_task_errors(done, call_outcome)
+            # Store a partial text transcript even if a caller disconnects or the
+            # live provider closes unexpectedly. Never propagate task exception text.
             try:
                 from call_summary_store import store_call
                 call_ended = datetime.now(timezone.utc)

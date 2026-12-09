@@ -95,7 +95,10 @@ class CherryCallHistoryActivity : Activity() {
         card.addView(TextView(this).apply { text="${if(urgency=="urgent") "⚠️ " else ""}$number"; textSize=18f })
         card.addView(TextView(this).apply { text="${c.optString("started_at")}  •  ${c.optInt("duration_seconds")} sec  •  ${c.optString("outcome")}"; textSize=12f })
         card.addView(TextView(this).apply { text=summary; textSize=14f; setPadding(0,8,0,4) })
-        if(callback) card.addView(TextView(this).apply { text="📞 Callback requested"; textSize=14f })
+        if(callback) card.addView(TextView(this).apply {
+            text="📞 Callback requested" + c.optString("callback_time").takeIf { it.isNotBlank() }?.let { " • preferred time: $it" }.orEmpty()
+            textSize=14f
+        })
         card.addView(TextView(this).apply { text="Status: ${c.optString("status","new")}"; textSize=12f })
         card.addView(Button(this).apply { text="Open details"; setOnClickListener { loadDetail(id) } })
         if(c.optString("status")!="callback_done") card.addView(Button(this).apply {
@@ -105,6 +108,17 @@ class CherryCallHistoryActivity : Activity() {
         if(c.optString("status")=="new") card.addView(Button(this).apply {
             text="Mark reviewed"
             setOnClickListener { updateStatus(id,"reviewed") }
+        })
+        card.addView(Button(this).apply {
+            text="Delete call record"
+            setOnClickListener {
+                AlertDialog.Builder(this@CherryCallHistoryActivity)
+                    .setTitle("Delete call record?")
+                    .setMessage("This permanently deletes this call's summary and transcript from CHERRY AI history.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ -> deleteCall(id) }
+                    .show()
+            }
         })
         list.addView(card)
         list.addView(android.view.View(this).apply { setBackgroundColor(0x22000000) }, LinearLayout.LayoutParams(-1,1))
@@ -142,6 +156,26 @@ class CherryCallHistoryActivity : Activity() {
                 if(code !in 200..299) throw IllegalStateException("Call update failed (HTTP $code)")
                 runOnUiThread { Toast.makeText(this,"Call updated",Toast.LENGTH_SHORT).show(); loadCalls() }
             } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Could not update call status.",Toast.LENGTH_SHORT).show() } }
+        }
+    }
+
+
+    private fun deleteCall(id:Int) {
+        thread {
+            try {
+                val conn=authenticatedConnection("/call-receptionist/calls/$id", "DELETE")
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                stream?.close()
+                conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Call deletion failed (HTTP $code)")
+                runOnUiThread {
+                    Toast.makeText(this,"Call record deleted",Toast.LENGTH_SHORT).show()
+                    loadCalls()
+                }
+            } catch(e:Exception) {
+                runOnUiThread { Toast.makeText(this,"Could not delete call record.",Toast.LENGTH_SHORT).show() }
+            }
         }
     }
 
