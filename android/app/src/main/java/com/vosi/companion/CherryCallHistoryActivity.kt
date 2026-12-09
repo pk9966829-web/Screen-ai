@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -51,6 +53,8 @@ class CherryCallHistoryActivity : Activity() {
         setContentView(root)
         requestNotificationPermissionIfNeeded()
         loadCalls()
+        val requestedCallId=intent.getIntExtra("call_id",-1)
+        if(requestedCallId>0) loadDetail(requestedCallId)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -112,6 +116,10 @@ class CherryCallHistoryActivity : Activity() {
         card.addView(Button(this).apply {
             text="Review saved follow-ups"
             setOnClickListener { loadFollowups(id) }
+        })
+        card.addView(Button(this).apply {
+            text="Create CHERRY task"
+            setOnClickListener { promptCallTaskHandoff(c) }
         })
         if(c.optString("status")!="callback_done") card.addView(Button(this).apply {
             text="Mark callback complete"
@@ -358,6 +366,96 @@ class CherryCallHistoryActivity : Activity() {
         }
     }
 
+
+    private fun promptCallTaskHandoff(call:JSONObject) {
+        val callId=call.optInt("id")
+        val titleInput=android.widget.EditText(this).apply {
+            hint="Task title"
+            setText(if(call.optBoolean("callback_requested")) "Return caller's call" else "Review caller request")
+        }
+        val detailsInput=android.widget.EditText(this).apply {
+            hint="Task details"; minLines=3
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setText(call.optString("summary"))
+        }
+        val fields=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(32,8,32,4); addView(titleInput); addView(detailsInput) }
+        val suggested=if(call.optBoolean("callback_requested")) "callback" else "review"
+        AlertDialog.Builder(this).setTitle("Create CHERRY AI task")
+            .setMessage("This creates a reviewable task handoff. It will not place a call or execute a device action.")
+            .setView(fields).setNegativeButton("Cancel",null)
+            .setPositiveButton("Save task") { _, _ ->
+                val title=titleInput.text.toString().trim()
+                if(title.isBlank()) Toast.makeText(this,"Enter a task title.",Toast.LENGTH_SHORT).show()
+                else saveCallTaskHandoff(callId,title,detailsInput.text.toString().trim(),suggested)
+            }.show()
+    }
+
+    private fun saveCallTaskHandoff(callId:Int,title:String,details:String,suggested:String) {
+        thread {
+            try {
+                val payload=JSONObject().put("title",title).put("details",details).put("suggested_action",suggested)
+                val conn=authenticatedConnection("/call-receptionist/calls/$callId/tasks","POST")
+                conn.doOutput=true; conn.setRequestProperty("Content-Type","application/json")
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                val raw=stream?.bufferedReader()?.use { it.readText() } ?: "{}"; conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Task handoff failed (HTTP $code)")
+                val handoff=JSONObject(raw).getJSONObject("handoff")
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("Task saved for review")
+                        .setMessage("${handoff.optString("title")}\n\nNo device action has been executed.")
+                        .setPositiveButton("View task inbox") { _, _ -> loadCallTaskHandoffs() }
+                        .setNegativeButton("Close",null).show()
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Could not save task handoff.",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun loadCallTaskHandoffs() {
+        thread {
+            try {
+                val conn=authenticatedConnection("/call-receptionist/tasks?limit=50")
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                val raw=stream?.bufferedReader()?.use { it.readText() } ?: "{}"; conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Task inbox failed")
+                val tasks=JSONObject(raw).optJSONArray("tasks") ?: JSONArray()
+                val pending=ArrayList<JSONObject>()
+                for(i in 0 until tasks.length()) { val item=tasks.getJSONObject(i); if(item.optString("status")=="pending") pending.add(item) }
+                runOnUiThread {
+                    if(pending.isEmpty()) Toast.makeText(this,"No pending call tasks.",Toast.LENGTH_SHORT).show()
+                    else AlertDialog.Builder(this).setTitle("Call task inbox")
+                        .setItems(pending.map { "${it.optString("title")} • Call #${it.optInt("call_id")}" }.toTypedArray()) { _,which -> reviewCallTaskHandoff(pending[which]) }
+                        .setNegativeButton("Close",null).show()
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Could not load call task inbox.",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun reviewCallTaskHandoff(item:JSONObject) {
+        AlertDialog.Builder(this).setTitle(item.optString("title"))
+            .setMessage(item.optString("details") + "\n\nSuggested action: " + item.optString("suggested_action") + "\n\nReview handoff only; no device command will run.")
+            .setNegativeButton("Dismiss") { _, _ -> updateCallTaskHandoff(item.optString("handoff_id"),"dismissed") }
+            .setPositiveButton("Mark reviewed") { _, _ -> updateCallTaskHandoff(item.optString("handoff_id"),"reviewed") }.show()
+    }
+
+    private fun updateCallTaskHandoff(id:String,state:String) {
+        thread {
+            try {
+                val payload=JSONObject().put("status",state)
+                val conn=authenticatedConnection("/call-receptionist/tasks/$id","PATCH")
+                conn.doOutput=true; conn.setRequestProperty("Content-Type","application/json")
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                stream?.close(); conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Task update failed")
+                runOnUiThread { Toast.makeText(this,"Task handoff updated.",Toast.LENGTH_SHORT).show() }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Could not update task handoff.",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
     private fun notifyCallbackOrUrgent(c:JSONObject) {
         val id=c.optInt("id")
         val urgent=c.optString("urgency")=="urgent"
@@ -371,7 +469,13 @@ class CherryCallHistoryActivity : Activity() {
         if(Build.VERSION.SDK_INT>=26) manager.createNotificationChannel(NotificationChannel(channel,"Call summaries and callbacks",NotificationManager.IMPORTANCE_HIGH))
         val title=if(urgent) "Urgent call needs attention" else "Callback requested"
         val text="${c.optString("caller_number","Unknown caller")}: ${c.optString("summary","").take(120)}"
+        val openIntent=Intent(this,CherryCallHistoryActivity::class.java).apply {
+            putExtra("call_id",id)
+            flags=Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending=PendingIntent.getActivity(this,20000+id,openIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification=NotificationCompat.Builder(this,channel)
+            .setContentIntent(pending)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
