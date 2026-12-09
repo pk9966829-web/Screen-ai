@@ -98,7 +98,7 @@ def read_file_metadata(file_id: str, authorization: str | None = Header(default=
             "modified_time": item.get("modifiedTime"), "web_view_link": item.get("webViewLink"),
             "description": (item.get("description") or "")[:1000],
             "owners": [{"display_name": (owner.get("displayName") or "")[:200],
-                "email": (owner.get("emailAddress") or "")[:254]} for owner in item.get("owners", [])[:10]}}
+                "email": (owner.get("emailAddress") or "")[:254]} for owner in item.get("owners", [])[:10]]}}
     except HTTPException:
         raise
     except Exception as exc:
