@@ -46,6 +46,7 @@ from connectors_api import router as connectors_router
 from connectors_oauth_api import router as connectors_oauth_router
 from connectors_gmail_api import router as connectors_gmail_router
 from connectors_calendar_api import router as connectors_calendar_router
+from connectors_drive_api import router as connectors_drive_router
 app.include_router(agent_router)
 app.include_router(voice_router)
 app.include_router(call_receptionist_router)
@@ -59,6 +60,7 @@ app.include_router(connectors_router)
 app.include_router(connectors_oauth_router)
 app.include_router(connectors_gmail_router)
 app.include_router(connectors_calendar_router)
+app.include_router(connectors_drive_router)
 GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_SCOPES = [GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE]
