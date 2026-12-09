@@ -13,7 +13,7 @@ this foundation does not claim the full phase is complete.
 - Add regression tests for metadata uniqueness, declared scopes, defensive copies,
   and the absence of credential fields.
 
-## Slice 9.2 — OAuth security and credential storage (in progress)
+## Slice 9.2 — OAuth security and credential storage (implemented; live validation pending)
 
 Implemented foundation on this branch:
 - Fernet-encrypted credential payloads in SQLite, keyed by account ID and connector ID.
@@ -26,15 +26,22 @@ Implemented foundation on this branch:
 - Regression tests for encryption round trip, cross-account isolation, metadata redaction,
   disconnect, missing/invalid key, state binding and replay.
 
-Not yet implemented in this slice: provider OAuth kickoff/callback endpoints, PKCE verifier
-handling, Google revocation endpoint call, and real provider credential exchange. Those must
-be connected before calling OAuth lifecycle complete.
+Implemented on this branch:
+- Google OAuth authorization kickoff and callback using authorization-code flow with PKCE.
+- PKCE verifier persisted server-side with hashed OAuth state; state is account/connector bound,
+  short-lived, and consumed once by callback.
+- Token exchange and encrypted persistence of access/refresh token payloads.
+- Google revocation call before disconnect; credentials are retained if revocation fails.
+- Configuration is fail-closed and requires Google client credentials, an HTTPS registered
+  callback URL, and a separately managed Fernet encryption key.
+
+Live OAuth provider validation still requires deployment secrets and a configured Google
+Cloud OAuth client. Unit/API tests are being added; do not consider live provider validation
+complete without running those in the configured environment.
 
 ## Remaining Phase 9 slices
 
-- **9.3 Gmail:** migrate the existing local single-tenant Gmail paths to account-scoped
-  connections; read/search with narrow scopes; send only after user confirmation.
-- **9.3 Gmail:** migrate the existing local single-tenant Gmail paths to account-scoped
+- **9.3 Gmail:** migrate existing local single-tenant Gmail paths to account-scoped
   connections; read/search with narrow scopes; send only after user confirmation.
 - **9.4 Calendar:** read events and create/update events with clear confirmation,
   timezone correctness, conflict checks, and idempotency.
