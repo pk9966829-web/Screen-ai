@@ -6,7 +6,7 @@ import connectors_drive_api as drive
 
 def test_search_rejects_control_characters(monkeypatch):
     monkeypatch.setattr(drive, "_account", lambda authorization: {"user_id": "acct-a"})
-    req = drive.DriveSearchRequest(query="hello\\nworld")
+    req = drive.DriveSearchRequest(query="hello\nworld")
     with pytest.raises(HTTPException) as error:
         drive.search_files(req, authorization="token")
     assert error.value.status_code == 422
