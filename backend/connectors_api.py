@@ -1,9 +1,4 @@
-"""Account-scoped external connector catalog and capability declarations.
-
-This module intentionally exposes metadata only. OAuth token exchange and provider
-operations are implemented by later Phase 9 slices; no credentials are returned
-from these endpoints.
-"""
+"""Account-scoped external connector catalog, status, and disconnect endpoints."""
 from __future__ import annotations
 
 from typing import Any
@@ -11,7 +6,8 @@ from typing import Any
 from fastapi import APIRouter, Header
 
 from identity_api import _account
-from connectors_token_store import connection_metadata, disconnect as disconnect_credentials
+from connectors_token_store import connection_metadata
+from connectors_oauth_api import revoke_connector
 from fastapi import HTTPException
 
 router = APIRouter(prefix="/connectors", tags=["External Connectors"])
@@ -95,7 +91,10 @@ def disconnect_connector(connector_id: str, authorization: str | None = Header(d
     account = _account(authorization)
     if connector_id not in {item["id"] for item in _CONNECTORS}:
         raise HTTPException(status_code=404, detail="Unknown connector.")
-    removed = disconnect_credentials(account["user_id"], connector_id)
+    try:
+        removed = revoke_connector(account["user_id"], connector_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {
         "success": True,
         "account_id": account["user_id"],
