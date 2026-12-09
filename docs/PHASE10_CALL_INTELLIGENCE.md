@@ -36,6 +36,14 @@ Phase 10 develops CHERRY AI's opt-in receptionist and call-summary workflow whil
 - If a provider result is uncertain, mark the follow-up `needs_review`; never automatically retry an external write.
 - Store only the minimum provider result reference in the follow-up record; the owner can inspect connector receipts for recovery.
 
+### 10.6 Call notifications and task handoff
+- Provide actionable Android notifications that open the matching authenticated call record.
+- Let the owner create a structured CHERRY AI task handoff from a call, with editable title/details and a suggested next action.
+- Keep handoffs in an account-scoped review inbox with pending, reviewed, and dismissed states.
+- Creating or reviewing a handoff must never place a call, send a message, create a calendar event, or execute a device command.
+- Validate call ownership on create and every subsequent read/update; bound all user-supplied fields.
+- Preserve notification privacy by keeping displayed caller details and summaries short; the authenticated screen remains the source of full details.
+
 ## Validation notes
 
 Backend unit tests cover structured extraction and false-positive suppression. CI builds the backend and Android APK. Real PSTN, carrier-forwarding, Exotel deployment, and physical Android behavior still require environment credentials and device testing.
