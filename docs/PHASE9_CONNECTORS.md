@@ -67,7 +67,7 @@ Implemented backend dispatch surface:
   remain part of the remaining work.
 
 For a write confirmation, compute SHA-256 over UTF-8 JSON with sorted keys and compact separators:
-`{"connector_id": "...", "operation": "...", "payload": {...}}`. The digest must be calculated
+`{"account_id": "...", "connector_id": "...", "operation": "...", "payload": {...}}`. The digest must be calculated
 from the exact payload shown to and approved by the user. The server independently recomputes it.
 
 ## 9.7 — Final validation (not complete)
