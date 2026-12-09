@@ -471,7 +471,7 @@ class CherryCallHistoryActivity : Activity() {
         val text="${c.optString("caller_number","Unknown caller")}: ${c.optString("summary","").take(120)}"
         val openIntent=Intent(this,CherryCallHistoryActivity::class.java).apply {
             putExtra("call_id",id)
-            flags=Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags=Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pending=PendingIntent.getActivity(this,20000+id,openIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification=NotificationCompat.Builder(this,channel)
