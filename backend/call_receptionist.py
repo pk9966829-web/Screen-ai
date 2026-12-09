@@ -269,7 +269,7 @@ async def exotel_media_bridge(websocket: WebSocket):
                     return
 
             async def model_to_caller():
-                nonlocal sequence
+                nonlocal sequence, call_outcome
                 while True:
                     message = json.loads(await live.recv())
                     event_type = message.get("type")
