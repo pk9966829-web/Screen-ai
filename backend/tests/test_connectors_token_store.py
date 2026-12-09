@@ -54,3 +54,20 @@ def test_invalid_encryption_key_fails_closed(credential_store, monkeypatch):
     monkeypatch.setenv("CHERRY_CONNECTORS_ENCRYPTION_KEY", "not-a-valid-fernet-key")
     with pytest.raises(store.ConnectorCredentialError, match="valid Fernet"):
         store.load_credentials("account-A", "google_gmail")
+
+
+def test_oauth_state_is_account_bound_and_single_use(credential_store):
+    state = store.issue_oauth_state("account-A", "google_gmail")
+    assert store.consume_oauth_state(state, "account-B", "google_gmail") is False
+    assert store.consume_oauth_state(state, "account-A", "google_gmail") is False
+
+
+def test_oauth_state_validates_and_consumes_once(credential_store):
+    state = store.issue_oauth_state("account-A", "google_gmail")
+    assert store.consume_oauth_state(state, "account-A", "google_gmail") is True
+    assert store.consume_oauth_state(state, "account-A", "google_gmail") is False
+
+
+def test_oauth_state_rejects_invalid_lifetime(credential_store):
+    with pytest.raises(ValueError):
+        store.issue_oauth_state("account-A", "google_gmail", ttl_seconds=10)
