@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import re
+from datetime import datetime
 from email.mime.text import MIMEText
 from typing import Any
 
@@ -34,6 +35,7 @@ def _gmail_service(user_id: str, required_scope: str):
         client_id=payload.get("client_id"),
         client_secret=payload.get("client_secret"),
         scopes=scopes,
+        expiry=datetime.fromisoformat(payload["expiry"]) if payload.get("expiry") else None,
     )
     if not credentials.valid:
         if not credentials.expired or not credentials.refresh_token:
