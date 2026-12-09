@@ -89,3 +89,16 @@ def test_unknown_payload_fields_are_rejected_before_dispatch(receipt_db, monkeyp
     with pytest.raises(HTTPException) as error:
         dispatch.dispatch_connector_action(req, authorization="token")
     assert error.value.status_code == 422
+
+def test_confirmation_digest_cannot_be_reused_across_accounts(receipt_db, monkeypatch):
+    monkeypatch.setattr(dispatch, "_account", lambda authorization: {"user_id": "acct-b"})
+    monkeypatch.setattr(dispatch, "_dispatch", lambda *args: pytest.fail("cross-account approval must not dispatch"))
+    payload = {"recipient": "person@example.com", "body": "Hello"}
+    req = dispatch.ConnectorDispatchRequest(
+        connector_id="google_gmail", operation="send", payload=payload,
+        idempotency_key="send-action-key-0004",
+        confirmation_digest=dispatch.confirmation_digest("acct-a", "google_gmail", "send", payload),
+    )
+    with pytest.raises(HTTPException) as error:
+        dispatch.dispatch_connector_action(req, authorization="token")
+    assert error.value.status_code == 403
