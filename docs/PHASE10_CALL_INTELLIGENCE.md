@@ -31,6 +31,7 @@ Phase 10 develops CHERRY AI's opt-in receptionist and call-summary workflow whil
 - Restrict proposals to the Gmail send and Calendar event-create operations with strict payload validation.
 - Bind approval to the exact account, connector, operation, and immutable payload digest. Any changed field requires a new draft and a new approval.
 - Require the authenticated configured call-history owner for listing, drafting, approving, and rejecting follow-ups.
+- Provide Android owner controls to prepare Gmail and Calendar drafts, inspect the exact payload, and explicitly approve or leave the action pending.
 - Use a single-use pending → executing state transition and a stable connector idempotency key. Duplicate approvals cannot dispatch twice.
 - If a provider result is uncertain, mark the follow-up `needs_review`; never automatically retry an external write.
 - Store only the minimum provider result reference in the follow-up record; the owner can inspect connector receipts for recovery.
