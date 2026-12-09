@@ -980,6 +980,7 @@ class AgentRuntime:
         receipt: dict[str, Any] | None = None,
         error: str | None = None,
         retryable: bool = False,
+        receipt_id: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(receipt or {}, dict) or len(json.dumps(receipt or {}, ensure_ascii=False)) > 10000:
             raise AgentRuntimeError("Execution receipt must be an object under 10 KB.")
@@ -1012,6 +1013,26 @@ class AgentRuntime:
             execution_completed = bool(success and receipt)
             completed = bool(execution_completed and not step["verification_required"])
             awaiting_verification = bool(execution_completed and step["verification_required"])
+            if success and receipt and receipt_id:
+                # Consume receipt IDs in this write transaction; concurrent replays
+                # cannot both commit. Internal trusted runtime calls may omit an ID.
+                db.execute(
+                    """CREATE TABLE IF NOT EXISTS consumed_execution_receipts (
+                        receipt_id TEXT PRIMARY KEY,
+                        task_id TEXT NOT NULL,
+                        step_id TEXT NOT NULL,
+                        device_id TEXT NOT NULL,
+                        consumed_at TEXT NOT NULL
+                    )"""
+                )
+                try:
+                    db.execute(
+                        "INSERT INTO consumed_execution_receipts "
+                        "(receipt_id, task_id, step_id, device_id, consumed_at) VALUES (?, ?, ?, ?, ?)",
+                        (receipt_id, task_id, step_id, device_id, _now()),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise AgentRuntimeError("Execution receipt has already been consumed.") from exc
             error_code = str(receipt_data.get("error_code") or "").strip().lower()
             # The server, not the device-supplied retryable flag, decides retry eligibility.
             should_retry = bool(not success and step["capability"] in RETRYABLE_CAPABILITIES and error_code in RETRYABLE_ERROR_CODES and step["attempt_count"] < step["max_attempts"])
