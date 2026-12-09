@@ -26,6 +26,15 @@ Phase 10 develops CHERRY AI's opt-in receptionist and call-summary workflow whil
 - Android CallScreeningService is metadata-only, opt-in, and does not answer, reject, silence, or record cellular calls.
 - AI live audio is provided by the separate Exotel/PSTN route, with caller consent.
 
+### 10.5 Owner-approved follow-up actions
+- Save email-send and calendar-event drafts against an owner-visible call record; draft creation never invokes a provider.
+- Restrict proposals to the Gmail send and Calendar event-create operations with strict payload validation.
+- Bind approval to the exact account, connector, operation, and immutable payload digest. Any changed field requires a new draft and a new approval.
+- Require the authenticated configured call-history owner for listing, drafting, approving, and rejecting follow-ups.
+- Use a single-use pending → executing state transition and a stable connector idempotency key. Duplicate approvals cannot dispatch twice.
+- If a provider result is uncertain, mark the follow-up `needs_review`; never automatically retry an external write.
+- Store only the minimum provider result reference in the follow-up record; the owner can inspect connector receipts for recovery.
+
 ## Validation notes
 
 Backend unit tests cover structured extraction and false-positive suppression. CI builds the backend and Android APK. Real PSTN, carrier-forwarding, Exotel deployment, and physical Android behavior still require environment credentials and device testing.
