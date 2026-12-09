@@ -101,6 +101,14 @@ class CherryCallHistoryActivity : Activity() {
         })
         card.addView(TextView(this).apply { text="Status: ${c.optString("status","new")}"; textSize=12f })
         card.addView(Button(this).apply { text="Open details"; setOnClickListener { loadDetail(id) } })
+        card.addView(Button(this).apply {
+            text="Prepare email follow-up"
+            setOnClickListener { promptFollowup(id, "google_gmail") }
+        })
+        card.addView(Button(this).apply {
+            text="Prepare calendar event"
+            setOnClickListener { promptFollowup(id, "google_calendar") }
+        })
         if(c.optString("status")!="callback_done") card.addView(Button(this).apply {
             text="Mark callback complete"
             setOnClickListener { updateStatus(id,"callback_done") }
