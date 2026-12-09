@@ -44,7 +44,7 @@ def test_event_update_requires_confirmation(monkeypatch):
 
 
 def test_service_restores_persisted_token_expiry(monkeypatch):
-    from datetime import timezone
+    from datetime import datetime, timezone
     expiry = datetime(2099, 1, 2, 3, 4, tzinfo=timezone.utc)
     captured = {}
     class FakeCredentials:
