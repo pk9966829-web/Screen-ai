@@ -30,7 +30,7 @@ def test_confirmation_must_match_exact_payload(receipt_db, monkeypatch):
     req = dispatch.ConnectorDispatchRequest(
         connector_id="google_gmail", operation="send", payload=payload,
         idempotency_key="send-action-key-0002",
-        confirmation_digest=dispatch.confirmation_digest("google_gmail", "send", {"recipient": "other@example.com", "body": "Hello"}),
+        confirmation_digest=dispatch.confirmation_digest("acct-a", "google_gmail", "send", {"recipient": "other@example.com", "body": "Hello"}),
     )
     with pytest.raises(HTTPException) as error:
         dispatch.dispatch_connector_action(req, authorization="token")
@@ -47,7 +47,7 @@ def test_successful_action_is_idempotent_and_receipt_is_account_scoped(receipt_d
     req = dispatch.ConnectorDispatchRequest(
         connector_id="google_gmail", operation="send", payload=payload,
         idempotency_key="send-action-key-0003",
-        confirmation_digest=dispatch.confirmation_digest("google_gmail", "send", payload),
+        confirmation_digest=dispatch.confirmation_digest("acct-a", "google_gmail", "send", payload),
     )
     first = dispatch.dispatch_connector_action(req, authorization="token")
     second = dispatch.dispatch_connector_action(req, authorization="token")
