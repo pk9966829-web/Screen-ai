@@ -86,15 +86,16 @@ def load_credentials(user_id: str, connector_id: str) -> dict[str, Any] | None:
     """Decrypt credentials only for the matching account and connector."""
     if not user_id or not connector_id:
         raise ValueError("user_id and connector_id are required.")
+    cipher = _cipher()  # Validate fail-closed configuration before any credential lookup.
     with _connect() as db:
         row = db.execute(
-            "SELECT encrypted_payload FROM connector_credentials WHERE user_id=? AND connector_id=?",
+            "SELECT encrypted_payload FROM connector_credentials WHERE user_id=? AND connector_id=?,
             (user_id, connector_id),
         ).fetchone()
     if row is None:
         return None
     try:
-        payload = _cipher().decrypt(bytes(row[0]))
+        payload = cipher.decrypt(bytes(row[0]))
         value = json.loads(payload.decode("utf-8"))
     except (InvalidToken, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ConnectorCredentialError("Stored connector credentials could not be decrypted.") from exc
