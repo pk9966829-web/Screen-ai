@@ -31,7 +31,7 @@ _CONNECTORS: tuple[dict[str, Any], ...] = (
         "name": "Google Calendar",
         "provider": "google",
         "category": "calendar",
-        "status": "planned",
+        "status": "available",
         "capabilities": ["calendar.read", "calendar.create", "calendar.update"],
         "consent_scopes": [
             "https://www.googleapis.com/auth/calendar.events",
