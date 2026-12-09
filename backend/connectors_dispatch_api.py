@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from identity_api import _account
 import connectors_gmail_api as gmail
@@ -81,6 +81,52 @@ _WRITE_OPERATIONS = {
 }
 
 
+def _validate_payload(connector_id: str, operation: str, payload: dict[str, Any]) -> None:
+    """Validate request shape and local constraints before reserving an idempotency key."""
+    try:
+        if (connector_id, operation) == ("google_gmail", "search"):
+            gmail.GmailSearchRequest(**payload)
+        elif (connector_id, operation) == ("google_gmail", "read_message"):
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(payload.get("message_id", ""))):
+                raise HTTPException(status_code=422, detail="Invalid Gmail message ID.")
+        elif (connector_id, operation) == ("google_gmail", "send"):
+            req = gmail.GmailSendRequest(**{**payload, "confirmed": True})
+            if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", req.recipient.strip()) or not req.body.strip():
+                raise HTTPException(status_code=422, detail="Gmail send requires a valid recipient and non-empty body.")
+        elif (connector_id, operation) == ("google_calendar", "list_events"):
+            maximum = payload.get("max_results", 10)
+            if type(maximum) is not int or not 1 <= maximum <= 25:
+                raise HTTPException(status_code=422, detail="max_results must be between 1 and 25.")
+            if payload.get("time_min"):
+                calendar._iso_datetime(payload["time_min"])
+        elif (connector_id, operation) == ("google_calendar", "create_event"):
+            req = calendar.CalendarEventRequest(**{**payload, "confirmed": True})
+            start, end = calendar._iso_datetime(req.start), calendar._iso_datetime(req.end)
+            from datetime import datetime
+            if datetime.fromisoformat(end) <= datetime.fromisoformat(start):
+                raise HTTPException(status_code=422, detail="Event end must be after its start.")
+        elif (connector_id, operation) == ("google_calendar", "update_event"):
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", str(payload.get("event_id", ""))):
+                raise HTTPException(status_code=422, detail="Invalid calendar event ID.")
+            fields = {key: value for key, value in payload.items() if key != "event_id"}
+            req = calendar.CalendarUpdateRequest(**{**fields, "confirmed": True})
+            if not any(getattr(req, key) is not None for key in ("summary", "description", "start", "end")):
+                raise HTTPException(status_code=422, detail="Provide at least one event field to update.")
+            start = calendar._iso_datetime(req.start) if req.start else None
+            end = calendar._iso_datetime(req.end) if req.end else None
+            if start and end:
+                from datetime import datetime
+                if datetime.fromisoformat(end) <= datetime.fromisoformat(start):
+                    raise HTTPException(status_code=422, detail="Event end must be after its start.")
+        elif (connector_id, operation) == ("google_drive", "search"):
+            drive.DriveSearchRequest(**payload)
+        elif (connector_id, operation) == ("google_drive", "read_metadata"):
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(payload.get("file_id", ""))):
+                raise HTTPException(status_code=422, detail="Invalid Google Drive file ID.")
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Connector payload validation failed.") from exc
+
+
 def _dispatch(connector_id: str, operation: str, payload: dict[str, Any], authorization: str | None):
     if (connector_id, operation) == ("google_gmail", "search"):
         return gmail.search_messages(gmail.GmailSearchRequest(**payload), authorization)
@@ -127,6 +173,7 @@ def dispatch_connector_action(
     }
     if set(payload) - allowed_fields[(connector_id, operation)]:
         raise HTTPException(status_code=422, detail="Connector payload contains unsupported fields.")
+    _validate_payload(connector_id, operation, payload)
     if (connector_id, operation) in _WRITE_OPERATIONS:
         expected = confirmation_digest(connector_id, operation, payload)
         if not request.confirmation_digest or not re.fullmatch(r"[0-9a-f]{64}", request.confirmation_digest):
