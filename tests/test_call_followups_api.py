@@ -73,3 +73,35 @@ def test_uncertain_dispatch_requires_manual_review_and_never_retries(tmp_path,mo
     assert r.json()["status"]=="needs_review"
     assert client().post(f"/call-receptionist/followups/{item['followup_id']}/approve",headers=h,json={"confirmation_digest":item["confirmation_digest"]}).status_code==409
     assert calls==[1]
+
+
+def test_call_task_handoff_is_owner_scoped_and_never_executes(tmp_path,monkeypatch):
+    call_id=setup(tmp_path,monkeypatch)
+    h={"Authorization":"Bearer valid-session"}
+    monkeypatch.setattr(followups.connectors_dispatch_api,"dispatch_connector_action",
+        lambda *a:pytest.fail("task handoff must never execute a connector"))
+    r=client().post(f"/call-receptionist/calls/{call_id}/tasks",headers=h,json={
+        "title":"Return caller's call","details":"Caller requested a callback.",
+        "suggested_action":"callback"})
+    assert r.status_code==201
+    handoff=r.json()["handoff"]
+    assert handoff["status"]=="pending"
+    assert "No device action has been executed" in r.json()["message"]
+    assert client().get("/call-receptionist/tasks",headers=h).json()["tasks"][0]["handoff_id"]==handoff["handoff_id"]
+    auth(monkeypatch,"other-account")
+    assert client().get("/call-receptionist/tasks",headers=h).status_code==403
+    assert client().patch(f"/call-receptionist/tasks/{handoff['handoff_id']}",headers=h,
+        json={"status":"reviewed"}).status_code==403
+
+def test_call_task_handoff_requires_existing_call_and_terminal_review(tmp_path,monkeypatch):
+    call_id=setup(tmp_path,monkeypatch)
+    h={"Authorization":"Bearer valid-session"}
+    assert client().post("/call-receptionist/calls/999/tasks",headers=h,
+        json={"title":"Review caller request"}).status_code==404
+    r=client().post(f"/call-receptionist/calls/{call_id}/tasks",headers=h,
+        json={"title":"Review caller request"})
+    handoff=r.json()["handoff"]
+    assert client().patch(f"/call-receptionist/tasks/{handoff['handoff_id']}",headers=h,
+        json={"status":"reviewed"}).json()["status"]=="reviewed"
+    assert client().patch(f"/call-receptionist/tasks/{handoff['handoff_id']}",headers=h,
+        json={"status":"dismissed"}).status_code==404
