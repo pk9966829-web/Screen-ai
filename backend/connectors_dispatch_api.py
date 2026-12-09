@@ -51,9 +51,9 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
-def confirmation_digest(connector_id: str, operation: str, payload: dict[str, Any]) -> str:
+def confirmation_digest(user_id: str, connector_id: str, operation: str, payload: dict[str, Any]) -> str:
     canonical = json.dumps(
-        {"connector_id": connector_id, "operation": operation, "payload": payload},
+        {"account_id": user_id, "connector_id": connector_id, "operation": operation, "payload": payload},
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -181,7 +181,7 @@ def dispatch_connector_action(
         raise HTTPException(status_code=422, detail="Connector payload contains unsupported fields.")
     _validate_payload(connector_id, operation, payload)
     if (connector_id, operation) in _WRITE_OPERATIONS:
-        expected = confirmation_digest(connector_id, operation, payload)
+        expected = confirmation_digest(account["user_id"], connector_id, operation, payload)
         if not request.confirmation_digest or not re.fullmatch(r"[0-9a-f]{64}", request.confirmation_digest):
             raise HTTPException(status_code=403, detail="This action requires confirmation of its exact payload.")
         if not hmac.compare_digest(expected, request.confirmation_digest):
