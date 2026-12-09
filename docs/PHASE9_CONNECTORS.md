@@ -13,10 +13,27 @@ this foundation does not claim the full phase is complete.
 - Add regression tests for metadata uniqueness, declared scopes, defensive copies,
   and the absence of credential fields.
 
+## Slice 9.2 — OAuth security and credential storage (in progress)
+
+Implemented foundation on this branch:
+- Fernet-encrypted credential payloads in SQLite, keyed by account ID and connector ID.
+- Fail-closed configuration via `CHERRY_CONNECTORS_ENCRYPTION_KEY`; never generate a production
+  key silently. Protect and back up this key independently of the database.
+- Account-filtered safe connection metadata and a disconnect endpoint that removes only
+  the authenticated account's credential row.
+- OAuth state generated with cryptographic randomness, stored as SHA-256 hashes, bound to
+  account and connector, bounded lifetime (60–900 seconds), and consumed once to prevent replay.
+- Regression tests for encryption round trip, cross-account isolation, metadata redaction,
+  disconnect, missing/invalid key, state binding and replay.
+
+Not yet implemented in this slice: provider OAuth kickoff/callback endpoints, PKCE verifier
+handling, Google revocation endpoint call, and real provider credential exchange. Those must
+be connected before calling OAuth lifecycle complete.
+
 ## Remaining Phase 9 slices
 
-- **9.2 OAuth lifecycle:** per-account OAuth state, CSRF/state validation, PKCE where
-  supported, encrypted refresh-token persistence, revocation, reconnect and disconnect.
+- **9.3 Gmail:** migrate the existing local single-tenant Gmail paths to account-scoped
+  connections; read/search with narrow scopes; send only after user confirmation.
 - **9.3 Gmail:** migrate the existing local single-tenant Gmail paths to account-scoped
   connections; read/search with narrow scopes; send only after user confirmation.
 - **9.4 Calendar:** read events and create/update events with clear confirmation,
