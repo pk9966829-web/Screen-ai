@@ -43,7 +43,7 @@ _CONNECTORS: tuple[dict[str, Any], ...] = (
         "name": "Google Drive",
         "provider": "google",
         "category": "files",
-        "status": "planned",
+        "status": "available",
         "capabilities": ["files.search", "files.read_metadata"],
         "consent_scopes": [
             "https://www.googleapis.com/auth/drive.metadata.readonly",
