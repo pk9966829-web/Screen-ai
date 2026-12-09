@@ -109,6 +109,10 @@ class CherryCallHistoryActivity : Activity() {
             text="Prepare calendar event"
             setOnClickListener { promptFollowup(id, "google_calendar") }
         })
+        card.addView(Button(this).apply {
+            text="Review saved follow-ups"
+            setOnClickListener { loadFollowups(id) }
+        })
         if(c.optString("status")!="callback_done") card.addView(Button(this).apply {
             text="Mark callback complete"
             setOnClickListener { updateStatus(id,"callback_done") }
