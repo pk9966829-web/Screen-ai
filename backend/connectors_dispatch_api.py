@@ -85,14 +85,18 @@ def _validate_payload(connector_id: str, operation: str, payload: dict[str, Any]
     """Validate request shape and local constraints before reserving an idempotency key."""
     try:
         if (connector_id, operation) == ("google_gmail", "search"):
-            gmail.GmailSearchRequest(**payload)
+            req = gmail.GmailSearchRequest(**payload)
+            if any(ord(ch) < 32 for ch in (req.query or "")):
+                raise HTTPException(status_code=422, detail="Search query contains invalid characters.")
         elif (connector_id, operation) == ("google_gmail", "read_message"):
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(payload.get("message_id", ""))):
                 raise HTTPException(status_code=422, detail="Invalid Gmail message ID.")
         elif (connector_id, operation) == ("google_gmail", "send"):
             req = gmail.GmailSendRequest(**{**payload, "confirmed": True})
-            if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", req.recipient.strip()) or not req.body.strip():
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", req.recipient.strip()) or not req.body.strip():
                 raise HTTPException(status_code=422, detail="Gmail send requires a valid recipient and non-empty body.")
+            if any(ord(ch) < 32 and ch not in "\\n\\r\\t" for ch in (req.subject or "") + req.body):
+                raise HTTPException(status_code=422, detail="Email contains unsupported control characters.")
         elif (connector_id, operation) == ("google_calendar", "list_events"):
             maximum = payload.get("max_results", 10)
             if type(maximum) is not int or not 1 <= maximum <= 25:
@@ -119,7 +123,9 @@ def _validate_payload(connector_id: str, operation: str, payload: dict[str, Any]
                 if datetime.fromisoformat(end) <= datetime.fromisoformat(start):
                     raise HTTPException(status_code=422, detail="Event end must be after its start.")
         elif (connector_id, operation) == ("google_drive", "search"):
-            drive.DriveSearchRequest(**payload)
+            req = drive.DriveSearchRequest(**payload)
+            if any(ord(ch) < 32 for ch in (req.query or "")):
+                raise HTTPException(status_code=422, detail="Drive search query contains invalid characters.")
         elif (connector_id, operation) == ("google_drive", "read_metadata"):
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(payload.get("file_id", ""))):
                 raise HTTPException(status_code=422, detail="Invalid Google Drive file ID.")
