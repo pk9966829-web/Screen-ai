@@ -11,6 +11,8 @@ from typing import Any
 from fastapi import APIRouter, Header
 
 from identity_api import _account
+from connectors_token_store import connection_metadata, disconnect as disconnect_credentials
+from fastapi import HTTPException
 
 router = APIRouter(prefix="/connectors", tags=["External Connectors"])
 
@@ -76,11 +78,28 @@ def get_connector_catalog(authorization: str | None = Header(default=None)):
 def get_connector_status(authorization: str | None = Header(default=None)):
     """Return account-safe connection status; never expose token material."""
     account = _account(authorization)
+    saved = connection_metadata(account["user_id"])
     return {
         "success": True,
         "account_id": account["user_id"],
         "connections": [
-            {"connector_id": item["id"], "status": "not_connected"}
+            {"connector_id": item["id"], **saved.get(item["id"], {"status": "not_connected"})}
             for item in connector_catalog()
         ],
+    }
+
+
+@router.delete("/connections/{connector_id}")
+def disconnect_connector(connector_id: str, authorization: str | None = Header(default=None)):
+    """Disconnect only the authenticated account's credential record."""
+    account = _account(authorization)
+    if connector_id not in {item["id"] for item in _CONNECTORS}:
+        raise HTTPException(status_code=404, detail="Unknown connector.")
+    removed = disconnect_credentials(account["user_id"], connector_id)
+    return {
+        "success": True,
+        "account_id": account["user_id"],
+        "connector_id": connector_id,
+        "disconnected": True,
+        "credential_removed": removed,
     }
