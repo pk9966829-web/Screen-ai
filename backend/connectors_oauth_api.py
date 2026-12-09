@@ -65,6 +65,8 @@ def start_oauth(connector_id: str, authorization: str | None = Header(default=No
     client_config = _client_config()
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="OAuth callback is missing code or state.")
     digest = hashlib.sha256(state.encode()).hexdigest()
     expiry = int(time.time()) + 600
     with closing(_state_db()) as db, db:
@@ -83,7 +85,7 @@ def start_oauth(connector_id: str, authorization: str | None = Header(default=No
 
 
 @router.get("/callback")
-def oauth_callback(code: str = Query(..., min_length=1), state: str = Query(..., min_length=1),
+def oauth_callback(code: str | None = Query(default=None, min_length=1), state: str | None = Query(default=None, min_length=1),
                   error: str | None = Query(default=None)):
     if error:
         raise HTTPException(status_code=400, detail="Google authorization was denied or cancelled.")
