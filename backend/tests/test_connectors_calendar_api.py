@@ -40,3 +40,23 @@ def test_event_update_requires_confirmation(monkeypatch):
     with pytest.raises(HTTPException) as error:
         calendar.update_event("evt-123", calendar.CalendarUpdateRequest(summary="Updated", confirmed=False), authorization="token")
     assert error.value.status_code == 403
+
+
+
+def test_service_restores_persisted_token_expiry(monkeypatch):
+    from datetime import timezone
+    expiry = datetime(2099, 1, 2, 3, 4, tzinfo=timezone.utc)
+    captured = {}
+    class FakeCredentials:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self.valid = True
+    monkeypatch.setattr(calendar, "load_credentials", lambda *args: {
+        "token": "access", "refresh_token": "refresh", "token_uri": "uri",
+        "client_id": "client", "client_secret": "secret",
+        "scopes": [calendar.CALENDAR_SCOPE], "expiry": expiry.isoformat(),
+    })
+    monkeypatch.setattr(calendar, "Credentials", FakeCredentials)
+    monkeypatch.setattr(calendar, "build", lambda *args, **kwargs: "service")
+    assert calendar._calendar_service("acct-a") == "service"
+    assert captured["expiry"] == expiry
