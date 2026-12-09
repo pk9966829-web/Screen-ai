@@ -107,3 +107,27 @@ def test_oauth_callback_rejects_missing_code_on_denial(oauth_environment):
     with pytest.raises(HTTPException) as error:
         oauth.oauth_callback(code=None, state=None, error="access_denied")
     assert error.value.status_code == 400
+
+def test_disconnect_revokes_provider_token_before_deleting_local_credentials(monkeypatch):
+    disconnected = []
+    monkeypatch.setattr(oauth, "load_credentials", lambda user_id, connector_id: {"refresh_token": "refresh-secret"})
+    monkeypatch.setattr(oauth, "disconnect", lambda user_id, connector_id: disconnected.append((user_id, connector_id)) or True)
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: Response())
+    assert oauth.revoke_connector("acct-a", "google_gmail") is True
+    assert disconnected == [("acct-a", "google_gmail")]
+
+
+def test_disconnect_preserves_credentials_when_provider_revocation_fails(monkeypatch):
+    disconnected = []
+    monkeypatch.setattr(oauth, "load_credentials", lambda user_id, connector_id: {"refresh_token": "refresh-secret"})
+    monkeypatch.setattr(oauth, "disconnect", lambda *args: disconnected.append(args) or True)
+    def fail_request(request, timeout):
+        raise OSError("provider unavailable")
+    monkeypatch.setattr("urllib.request.urlopen", fail_request)
+    with pytest.raises(RuntimeError, match="stored credentials were retained"):
+        oauth.revoke_connector("acct-a", "google_gmail")
+    assert disconnected == []
