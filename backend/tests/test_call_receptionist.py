@@ -71,3 +71,5 @@ def test_caller_disconnect_is_a_handled_interruption():
     source = inspect.getsource(exotel_media_bridge)
     assert "except WebSocketDisconnect:" in source
     assert "call_outcome = \"interrupted\"" in source
+    assert "nonlocal sequence, call_outcome" in source
+    assert 'event_type in {"session.closed", "error"}' in source
