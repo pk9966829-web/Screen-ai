@@ -48,3 +48,26 @@ def test_successful_task_preserves_completed_outcome():
         return _outcome_from_task_errors({task})
 
     assert asyncio.run(run()) == "completed"
+
+
+def test_model_session_close_marks_call_interrupted():
+    # A model-side close/error is not equivalent to the caller's explicit stop event.
+    from call_receptionist import _outcome_from_task_errors
+
+    async def run():
+        task = asyncio.create_task(asyncio.sleep(0))
+        await task
+        return _outcome_from_task_errors({task}, default="interrupted")
+
+    assert asyncio.run(run()) == "interrupted"
+
+
+def test_caller_disconnect_is_a_handled_interruption():
+    # The bridge catches WebSocketDisconnect inside caller_to_model so its
+    # shared finalizer can still persist any transcript collected so far.
+    import inspect
+    from call_receptionist import exotel_media_bridge
+
+    source = inspect.getsource(exotel_media_bridge)
+    assert "except WebSocketDisconnect:" in source
+    assert "call_outcome = \"interrupted\"" in source
