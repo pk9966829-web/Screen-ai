@@ -87,7 +87,7 @@ def load_credentials(user_id: str, connector_id: str) -> dict[str, Any] | None:
     if not user_id or not connector_id:
         raise ValueError("user_id and connector_id are required.")
     cipher = _cipher()  # Validate fail-closed configuration before any credential lookup.
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         row = db.execute(
             "SELECT encrypted_payload FROM connector_credentials WHERE user_id=? AND connector_id=?",
             (user_id, connector_id),
@@ -106,7 +106,7 @@ def load_credentials(user_id: str, connector_id: str) -> dict[str, Any] | None:
 
 def connection_metadata(user_id: str) -> dict[str, dict[str, str]]:
     """List safe metadata for this account; never include token payloads."""
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         rows = db.execute(
             "SELECT connector_id, scopes_json, connected_at FROM connector_credentials WHERE user_id=?",
             (user_id,),
@@ -120,7 +120,7 @@ def disconnect(user_id: str, connector_id: str) -> bool:
     """Remove the account's local encrypted credential record."""
     if not user_id or not connector_id:
         raise ValueError("user_id and connector_id are required.")
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         cursor = db.execute(
             "DELETE FROM connector_credentials WHERE user_id=? AND connector_id=?",
             (user_id, connector_id),
@@ -139,7 +139,7 @@ def issue_oauth_state(user_id: str, connector_id: str, ttl_seconds: int = 600) -
     state = secrets.token_urlsafe(32)
     digest = hashlib.sha256(state.encode("utf-8")).hexdigest()
     expires_at = int(time.time()) + ttl_seconds
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS connector_oauth_states (
                 state_hash TEXT PRIMARY KEY,
@@ -162,7 +162,7 @@ def consume_oauth_state(state: str, user_id: str, connector_id: str) -> bool:
         return False
     digest = hashlib.sha256(state.encode("utf-8")).hexdigest()
     now = int(time.time())
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS connector_oauth_states (
                 state_hash TEXT PRIMARY KEY,
