@@ -39,10 +39,21 @@ Live OAuth provider validation still requires deployment secrets and a configure
 Cloud OAuth client. Unit/API tests are being added; do not consider live provider validation
 complete without running those in the configured environment.
 
+## Slice 9.3 — Account-scoped Gmail operations (implementation started)
+
+Implemented connector API module and mounted routes:
+- `POST /connectors/google_gmail/search` performs bounded Gmail search (1–25) and returns
+  message metadata/snippets only.
+- `GET /connectors/google_gmail/messages/{message_id}` reads bounded metadata/snippet.
+- `POST /connectors/google_gmail/send` validates recipient/body and rejects sending unless
+  the explicit `confirmed` flag is true.
+- All endpoints require authenticated CHERRY AI account identity and load Gmail credentials
+  using that account ID from the encrypted connector store. OAuth scope is checked per action.
+- Existing legacy `/gmail/*` endpoints remain in place for compatibility; completing the
+  migration/deprecation and comprehensive validation is still pending.
+
 ## Remaining Phase 9 slices
 
-- **9.3 Gmail:** migrate existing local single-tenant Gmail paths to account-scoped
-  connections; read/search with narrow scopes; send only after user confirmation.
 - **9.4 Calendar:** read events and create/update events with clear confirmation,
   timezone correctness, conflict checks, and idempotency.
 - **9.5 Drive/files:** scoped search and metadata read; download only bounded,
