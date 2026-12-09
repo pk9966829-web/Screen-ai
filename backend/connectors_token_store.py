@@ -89,7 +89,7 @@ def load_credentials(user_id: str, connector_id: str) -> dict[str, Any] | None:
     cipher = _cipher()  # Validate fail-closed configuration before any credential lookup.
     with _connect() as db:
         row = db.execute(
-            "SELECT encrypted_payload FROM connector_credentials WHERE user_id=? AND connector_id=?,
+            "SELECT encrypted_payload FROM connector_credentials WHERE user_id=? AND connector_id=?",
             (user_id, connector_id),
         ).fetchone()
     if row is None:
