@@ -30,6 +30,12 @@ def _connect():
         result_reference TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         FOREIGN KEY(call_id) REFERENCES call_summaries(id))""")
     db.execute("CREATE INDEX IF NOT EXISTS idx_call_followups_owner ON call_followups(owner_user_id, created_at DESC)")
+    db.execute("""CREATE TABLE IF NOT EXISTS call_task_handoffs (
+        handoff_id TEXT PRIMARY KEY, call_id INTEGER NOT NULL, owner_user_id TEXT NOT NULL,
+        title TEXT NOT NULL, details TEXT NOT NULL, suggested_action TEXT NOT NULL,
+        status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        FOREIGN KEY(call_id) REFERENCES call_summaries(id))""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_call_task_handoffs_owner ON call_task_handoffs(owner_user_id, created_at DESC)")
     return db
 
 def _public(row):
@@ -121,3 +127,63 @@ def reject_call_followup(followup_id: str, authorization: str | None=Header(defa
             (datetime.now(timezone.utc).isoformat(),followup_id,owner)).rowcount
     if changed!=1: raise HTTPException(status_code=404,detail="Pending follow-up not found.")
     return {"success":True,"followup_id":followup_id,"status":"rejected"}
+
+
+class CallTaskHandoffRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    details: str = Field(default="", max_length=1200)
+    suggested_action: str = Field(default="review", pattern=r"^(review|callback|calendar_followup|email_followup)$")
+
+class CallTaskHandoffStatusRequest(BaseModel):
+    status: str = Field(pattern=r"^(reviewed|dismissed)$")
+
+def _public_handoff(row):
+    return {"handoff_id":row["handoff_id"],"call_id":row["call_id"],
+        "title":row["title"],"details":row["details"],
+        "suggested_action":row["suggested_action"],"status":row["status"],
+        "created_at":row["created_at"],"updated_at":row["updated_at"]}
+
+@router.post("/calls/{call_id}/tasks", status_code=201)
+def create_call_task_handoff(call_id:int, request:CallTaskHandoffRequest,
+                              authorization:str|None=Header(default=None)):
+    owner=call_summary_store._require_owner(authorization)
+    title=" ".join(request.title.split()).strip()
+    details=" ".join(request.details.split()).strip()
+    if not title:
+        raise HTTPException(status_code=422,detail="Task title cannot be blank.")
+    handoff_id,now=str(uuid.uuid4()),datetime.now(timezone.utc).isoformat()
+    with closing(_connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM call_summaries WHERE id=? AND owner_user_id=?",(call_id,owner)).fetchone():
+            raise HTTPException(status_code=404,detail="Call record not found.")
+        db.execute("""INSERT INTO call_task_handoffs
+            (handoff_id,call_id,owner_user_id,title,details,suggested_action,status,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,'pending',?,?)""",
+            (handoff_id,call_id,owner,title,details,request.suggested_action,now,now))
+        row=db.execute("SELECT * FROM call_task_handoffs WHERE handoff_id=?",(handoff_id,)).fetchone()
+        db.commit()
+    return {"success":True,"handoff":_public_handoff(row),
+        "message":"Task handoff saved for owner review. No device action has been executed."}
+
+@router.get("/tasks")
+def list_call_task_handoffs(limit:int=50,authorization:str|None=Header(default=None)):
+    owner=call_summary_store._require_owner(authorization)
+    if not 1<=limit<=100:
+        raise HTTPException(status_code=422,detail="limit must be between 1 and 100.")
+    with closing(_connect()) as db:
+        rows=db.execute("SELECT * FROM call_task_handoffs WHERE owner_user_id=? ORDER BY created_at DESC LIMIT ?",(owner,limit)).fetchall()
+    return {"success":True,"tasks":[_public_handoff(row) for row in rows]}
+
+@router.patch("/tasks/{handoff_id}")
+def update_call_task_handoff(handoff_id:str,request:CallTaskHandoffStatusRequest,
+                             authorization:str|None=Header(default=None)):
+    owner=call_summary_store._require_owner(authorization)
+    if not re.fullmatch(r"[0-9a-f-]{36}",handoff_id):
+        raise HTTPException(status_code=404,detail="Task handoff not found.")
+    with closing(_connect()) as db:
+        changed=db.execute("""UPDATE call_task_handoffs SET status=?,updated_at=?
+            WHERE handoff_id=? AND owner_user_id=? AND status='pending'""",
+            (request.status,datetime.now(timezone.utc).isoformat(),handoff_id,owner)).rowcount
+    if changed!=1:
+        raise HTTPException(status_code=404,detail="Pending task handoff not found.")
+    return {"success":True,"handoff_id":handoff_id,"status":request.status}
