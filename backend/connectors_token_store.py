@@ -124,3 +124,57 @@ def disconnect(user_id: str, connector_id: str) -> bool:
             (user_id, connector_id),
         )
         return cursor.rowcount > 0
+
+# OAuth state values are stored only as hashes and are single-use.
+import hashlib
+import secrets
+import time
+
+
+def issue_oauth_state(user_id: str, connector_id: str, ttl_seconds: int = 600) -> str:
+    if not user_id or not connector_id or not 60 <= ttl_seconds <= 900:
+        raise ValueError("user_id, connector_id, and a state lifetime between 60 and 900 seconds are required.")
+    state = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    expires_at = int(time.time()) + ttl_seconds
+    with _connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS connector_oauth_states (
+                state_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+        """)
+        db.execute("DELETE FROM connector_oauth_states WHERE expires_at < ?", (int(time.time()),))
+        db.execute(
+            "INSERT INTO connector_oauth_states (state_hash, user_id, connector_id, expires_at) VALUES (?, ?, ?, ?)",
+            (digest, user_id, connector_id, expires_at),
+        )
+    return state
+
+
+def consume_oauth_state(state: str, user_id: str, connector_id: str) -> bool:
+    """Atomically validate and consume the callback state for its account."""
+    if not state or not user_id or not connector_id:
+        return False
+    digest = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    now = int(time.time())
+    with _connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS connector_oauth_states (
+                state_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                connector_id TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+        """)
+        row = db.execute(
+            "SELECT user_id, connector_id, expires_at FROM connector_oauth_states WHERE state_hash=?",
+            (digest,),
+        ).fetchone()
+        if row is None:
+            return False
+        # Delete regardless of outcome: prevents replay after a mismatched callback.
+        db.execute("DELETE FROM connector_oauth_states WHERE state_hash=?", (digest,))
+        return row[0] == user_id and row[1] == connector_id and row[2] >= now
