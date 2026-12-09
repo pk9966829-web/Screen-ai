@@ -44,6 +44,6 @@ Phase 10 develops CHERRY AI's opt-in receptionist and call-summary workflow whil
 - Validate call ownership on create and every subsequent read/update; bound all user-supplied fields.
 - Preserve notification privacy by keeping displayed caller details and summaries short; the authenticated screen remains the source of full details.
 
-## Validation notes
+### 10.7 End-to-end reliability and recovery\n- Treat an Exotel caller disconnect as an interrupted call and persist any caller transcript already collected.\n- Treat unexpected live-model closure/errors as interrupted, not completed; only the explicit Exotel stop event marks normal completion.\n- Do not expose provider exception text, API keys, audio, or transcript content in transport errors.\n- Keep uncertain Gmail/Calendar dispatch outcomes in `needs_review`; never automatically replay an external write.\n- Validate owner isolation, duplicate approval blocking, terminal handoff transitions, bounded media payloads, and partial-record persistence in automated tests.\n- Live PSTN/carrier behavior and physical Android notification taps remain deployment/device smoke tests, not claims made by CI.\n\n## Validation notes
 
 Backend unit tests cover structured extraction and false-positive suppression. CI builds the backend and Android APK. Real PSTN, carrier-forwarding, Exotel deployment, and physical Android behavior still require environment credentials and device testing.
