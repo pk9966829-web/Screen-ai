@@ -120,3 +120,40 @@ def test_failed_dispatch_leaves_non_replayable_failure_receipt(receipt_db, monke
     with pytest.raises(HTTPException) as replay_error:
         dispatch.dispatch_connector_action(req, authorization="token")
     assert replay_error.value.status_code == 409
+
+def test_receipts_never_expose_or_persist_request_content(receipt_db, monkeypatch):
+    monkeypatch.setattr(dispatch, "_account", lambda authorization: {"user_id": "acct-private"})
+    secret_body = "sensitive message body that must not enter receipt storage"
+    monkeypatch.setattr(dispatch, "_dispatch", lambda *args: {
+        "success": True, "message_id": "provider-message-safe-ref", "body": secret_body
+    })
+    payload = {"recipient": "person@example.com", "body": secret_body}
+    req = dispatch.ConnectorDispatchRequest(
+        connector_id="google_gmail", operation="send", payload=payload,
+        idempotency_key="send-private-receipt-0001",
+        confirmation_digest=dispatch.confirmation_digest("acct-private", "google_gmail", "send", payload),
+    )
+    dispatch.dispatch_connector_action(req, authorization="token")
+    receipts = dispatch.list_connector_receipts(20, authorization="token")
+    assert secret_body not in repr(receipts)
+    with dispatch._connect() as db:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(connector_action_receipts)")}
+        stored = db.execute("SELECT * FROM connector_action_receipts").fetchone()
+    assert "payload" not in columns and "body" not in columns and "access_token" not in columns
+    assert secret_body not in repr(dict(stored))
+
+
+def test_idempotency_keys_are_isolated_between_accounts(receipt_db, monkeypatch):
+    current_account = {"user_id": "acct-a"}
+    monkeypatch.setattr(dispatch, "_account", lambda authorization: dict(current_account))
+    calls = []
+    monkeypatch.setattr(dispatch, "_dispatch", lambda *args: calls.append(args) or {"success": True})
+    req = dispatch.ConnectorDispatchRequest(
+        connector_id="google_gmail", operation="search", payload={"query": "invoice"},
+        idempotency_key="shared-search-key-0001",
+    )
+    dispatch.dispatch_connector_action(req, authorization="token")
+    current_account["user_id"] = "acct-b"
+    second = dispatch.dispatch_connector_action(req, authorization="token")
+    assert second["replayed"] is False
+    assert len(calls) == 2
