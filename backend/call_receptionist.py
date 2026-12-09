@@ -245,22 +245,28 @@ async def exotel_media_bridge(websocket: WebSocket):
 
             async def caller_to_model():
                 nonlocal call_outcome
-                while True:
-                    incoming = json.loads(await websocket.receive_text())
-                    event_type = incoming.get("event")
-                    if event_type == "stop":
-                        call_outcome = "completed"
-                        return
-                    if event_type == "media":
-                        audio = decode_exotel_media(incoming)
-                        if audio:
-                            await live.send(json.dumps({
-                                "type": "session.input_audio.append",
-                                "audio": base64.b64encode(audio).decode("ascii"),
-                            }))
-                    elif event_type == "dtmf":
-                        # Do not interpret keypad input as authorization or payment.
-                        continue
+                try:
+                    while True:
+                        incoming = json.loads(await websocket.receive_text())
+                        event_type = incoming.get("event")
+                        if event_type == "stop":
+                            call_outcome = "completed"
+                            return
+                        if event_type == "media":
+                            audio = decode_exotel_media(incoming)
+                            if audio:
+                                await live.send(json.dumps({
+                                    "type": "session.input_audio.append",
+                                    "audio": base64.b64encode(audio).decode("ascii"),
+                                }))
+                        elif event_type == "dtmf":
+                            # Do not interpret keypad input as authorization or payment.
+                            continue
+                except WebSocketDisconnect:
+                    # Treat a transport disconnect as an interrupted call, but return
+                    # normally so the shared finalizer can persist the partial transcript.
+                    call_outcome = "interrupted"
+                    return
 
             async def model_to_caller():
                 nonlocal sequence
@@ -301,6 +307,9 @@ async def exotel_media_bridge(websocket: WebSocket):
                     elif event_type == "session.input_audio.speech_started":
                         await websocket.send_text(json.dumps({"event": "clear", "stream_sid": stream_sid}))
                     elif event_type in {"session.closed", "error"}:
+                        # A model-side close before Exotel's explicit stop is not a
+                        # successful call completion; preserve the partial transcript.
+                        call_outcome = "interrupted"
                         return
 
             inbound = asyncio.create_task(caller_to_model())
