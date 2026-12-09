@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -85,15 +86,15 @@ def _dispatch(connector_id: str, operation: str, payload: dict[str, Any], author
     if (connector_id, operation) == ("google_gmail", "read_message"):
         return gmail.read_message(str(payload.get("message_id", "")), authorization)
     if (connector_id, operation) == ("google_gmail", "send"):
-        return gmail.send_message(gmail.GmailSendRequest(**payload, confirmed=True), authorization)
+        return gmail.send_message(gmail.GmailSendRequest(**{**payload, 'confirmed': True}), authorization)
     if (connector_id, operation) == ("google_calendar", "list_events"):
         return calendar.list_events(**payload, authorization=authorization)
     if (connector_id, operation) == ("google_calendar", "create_event"):
-        return calendar.create_event(calendar.CalendarEventRequest(**payload, confirmed=True), authorization)
+        return calendar.create_event(calendar.CalendarEventRequest(**{**payload, 'confirmed': True}), authorization)
     if (connector_id, operation) == ("google_calendar", "update_event"):
         event_id = payload.get("event_id")
         fields = {key: value for key, value in payload.items() if key != "event_id"}
-        return calendar.update_event(str(event_id or ""), calendar.CalendarUpdateRequest(**fields, confirmed=True), authorization)
+        return calendar.update_event(str(event_id or ""), calendar.CalendarUpdateRequest(**{**fields, 'confirmed': True}), authorization)
     if (connector_id, operation) == ("google_drive", "search"):
         return drive.search_files(drive.DriveSearchRequest(**payload), authorization)
     if (connector_id, operation) == ("google_drive", "read_metadata"):
@@ -117,7 +118,7 @@ def dispatch_connector_action(
         expected = confirmation_digest(connector_id, operation, payload)
         if not request.confirmation_digest or not re.fullmatch(r"[0-9a-f]{64}", request.confirmation_digest):
             raise HTTPException(status_code=403, detail="This action requires confirmation of its exact payload.")
-        if not hashlib.compare_digest(expected, request.confirmation_digest):
+        if not hmac.compare_digest(expected, request.confirmation_digest):
             raise HTTPException(status_code=403, detail="Confirmation does not match the action payload.")
 
     digest = hashlib.sha256(json.dumps(
@@ -159,10 +160,10 @@ def dispatch_connector_action(
 
     result_reference = None
     if isinstance(result, dict):
-        result_reference = (
-            result.get("message_id") or result.get("event_id")
-            or (result.get("message") or {}).get("id") if isinstance(result.get("message"), dict) else None
-        )
+        result_reference = result.get("message_id") or result.get("event_id")
+        message = result.get("message")
+        if result_reference is None and isinstance(message, dict):
+            result_reference = message.get("id")
     completed_at = datetime.now(timezone.utc).isoformat()
     with _connect() as db:
         db.execute(
