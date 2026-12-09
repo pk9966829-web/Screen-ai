@@ -1,7 +1,11 @@
 import sqlite3
 import sys
+import time
+import uuid
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -11,6 +15,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 import agent_api  # noqa: E402
 from agent_runtime import AgentRuntime  # noqa: E402
 from device_registry import DeviceRegistry  # noqa: E402
+from receipt_security import arguments_sha256, sign_receipt  # noqa: E402
 
 
 def make_client():
@@ -260,11 +265,20 @@ def test_phone_can_request_supported_android_tasks_and_read_its_task_updates(mon
         headers=admin,
         json={"platform": "android", "label": "VOSI phone"},
     ).json()["pairing"]
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    private_key_pem = private_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("ascii")
+    public_key_pem = private_key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
     phone = client.post(
         "/agent/devices/pair",
         json={
             "pairing_code": pairing["pairing_code"],
             "capabilities": ["agent.task.request", "device.volume.set", "device.alarm.create"],
+            "public_key_pem": public_key_pem,
         },
     ).json()["device"]
     headers = {"Authorization": f"Bearer {phone['device_token']}"}
@@ -293,19 +307,32 @@ def test_phone_can_request_supported_android_tasks_and_read_its_task_updates(mon
     claim = client.post(f"/agent/tasks/{task_id}/claim", headers=headers)
     assert claim.status_code == 200
     assert claim.json()["step"]["capability"] == "device.volume.set"
+    claimed_step = claim.json()["step"]
+    issued_at = int(time.time())
+    receipt_payload = {
+        "version": 1, "receipt_id": uuid.uuid4().hex,
+        "account_id": claimed_step["receipt_context"]["account_id"],
+        "device_id": phone["device_id"], "task_id": task_id,
+        "step_id": claimed_step["step_id"], "capability": claimed_step["capability"],
+        "args_sha256": arguments_sha256(claimed_step["arguments"]),
+        "success": True, "verified": True,
+        "issued_at": issued_at, "expires_at": issued_at + 120,
+        "evidence": {"confirmation": "Phone volume set to 70%."},
+    }
+    signed_receipt = sign_receipt(receipt_payload, private_key_pem)
     result = client.post(
         f"/agent/tasks/{task_id}/steps/phone-volume/result",
         headers=headers,
         json={
             "success": True,
             "verified": True,
-            "receipt": {"capability": "device.volume.set", "confirmation": "Phone volume set to 70%."},
+            "receipt": signed_receipt,
         },
     )
     assert result.status_code == 200
     updates = client.get("/agent/tasks/updates", headers=headers).json()["updates"]
     assert updates[0]["state"] == "completed"
-    assert updates[0]["steps"][0]["receipt"]["confirmation"] == "Phone volume set to 70%."
+    assert updates[0]["steps"][0]["receipt"]["evidence"]["confirmation"] == "Phone volume set to 70%."
 
 
 def test_phone_task_updates_are_scoped_to_the_requesting_device(monkeypatch, tmp_path):
@@ -623,7 +650,7 @@ def test_device_result_api_accepts_bounded_retry_hint(monkeypatch, tmp_path):
     response = client.post(
         f"/agent/tasks/{task['task_id']}/steps/volume/result",
         headers=device_headers,
-        json={"success": False, "verified": False, "error": "Temporary service error.", "receipt": {"error_code": "device_busy"}, "retryable": True},
+        json={"success": False, "verified": False, "receipt": {"error_code": "device_busy"}, "error": "Temporary service error.", "retryable": True},
     )
     assert response.status_code == 200
     assert response.json()["task"]["state"] == "ready"
