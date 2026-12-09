@@ -286,6 +286,74 @@ class CherryCallHistoryActivity : Activity() {
         }
     }
 
+
+    private fun loadFollowups(callId:Int) {
+        thread {
+            try {
+                val conn=authenticatedConnection("/call-receptionist/followups?limit=100")
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                val raw=stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Follow-up list failed (HTTP $code)")
+                val all=JSONObject(raw).optJSONArray("followups") ?: JSONArray()
+                val pending=ArrayList<JSONObject>()
+                for(i in 0 until all.length()) {
+                    val item=all.getJSONObject(i)
+                    if(item.optInt("call_id")==callId && item.optString("status")=="pending") pending.add(item)
+                }
+                runOnUiThread {
+                    if(pending.isEmpty()) {
+                        Toast.makeText(this,"No pending saved follow-ups for this call.",Toast.LENGTH_SHORT).show()
+                    } else {
+                        val labels=pending.map { item ->
+                            val provider=if(item.optString("connector_id")=="google_gmail") "Email" else "Calendar"
+                            "$provider • ${item.optString("operation")} • Pending"
+                        }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("Saved follow-ups")
+                            .setItems(labels) { _, which -> showSavedFollowupReview(pending[which]) }
+                            .setNegativeButton("Close",null).show()
+                    }
+                }
+            } catch(e:Exception) {
+                runOnUiThread { Toast.makeText(this,"Could not load saved follow-ups.",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun showSavedFollowupReview(item:JSONObject) {
+        val payload=item.optJSONObject("payload") ?: JSONObject()
+        val email=item.optString("connector_id")=="google_gmail"
+        val details=if(email)
+            "To: ${payload.optString("recipient")}\nSubject: ${payload.optString("subject")}\n\n${payload.optString("body")}"
+        else
+            "Event: ${payload.optString("summary")}\nStart: ${payload.optString("start")}\nEnd: ${payload.optString("end")}\nTimezone: ${payload.optString("timezone")}"
+        AlertDialog.Builder(this)
+            .setTitle(if(email) "Review saved email" else "Review saved calendar event")
+            .setMessage(details + "\n\nApprove only if the exact details are correct.")
+            .setNegativeButton("Close",null)
+            .setNeutralButton("Reject") { _, _ -> rejectFollowup(item.optString("followup_id")) }
+            .setPositiveButton(if(email) "Approve & send" else "Approve & create") { _, _ ->
+                approveFollowup(item.optString("followup_id"),item.optString("confirmation_digest"))
+            }.show()
+    }
+
+    private fun rejectFollowup(followupId:String) {
+        thread {
+            try {
+                val conn=authenticatedConnection("/call-receptionist/followups/$followupId/reject","POST")
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                stream?.close()
+                conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Reject failed (HTTP $code)")
+                runOnUiThread { Toast.makeText(this,"Follow-up rejected.",Toast.LENGTH_SHORT).show() }
+            } catch(e:Exception) {
+                runOnUiThread { Toast.makeText(this,"Could not reject follow-up.",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     private fun notifyCallbackOrUrgent(c:JSONObject) {
         val id=c.optInt("id")
         val urgent=c.optString("urgency")=="urgent"
