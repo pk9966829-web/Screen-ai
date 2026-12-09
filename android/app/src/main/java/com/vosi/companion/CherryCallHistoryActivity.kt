@@ -187,6 +187,105 @@ class CherryCallHistoryActivity : Activity() {
         }
     }
 
+
+    /** Save a provider-free draft; dispatch is available only from the separate approval dialog. */
+    private fun promptFollowup(callId:Int, connectorId:String) {
+        val email = connectorId == "google_gmail"
+        val fields = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(32,12,32,4) }
+        fun addField(hint:String, multiline:Boolean=false): android.widget.EditText {
+            return android.widget.EditText(this).apply {
+                this.hint=hint
+                if(multiline) { minLines=3; inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE }
+                fields.addView(this)
+            }
+        }
+        val recipient=if(email) addField("Recipient email address") else null
+        val subject=if(email) addField("Email subject") else null
+        val body=if(email) addField("Email body",true) else null
+        val summary=if(!email) addField("Event title") else null
+        val description=if(!email) addField("Event description",true) else null
+        val start=if(!email) addField("Start (ISO 8601 with offset)") else null
+        val end=if(!email) addField("End (ISO 8601 with offset)") else null
+        val timezone=if(!email) addField("Timezone (e.g. Asia/Kolkata)") else null
+        AlertDialog.Builder(this)
+            .setTitle(if(email) "Prepare email draft" else "Prepare calendar draft")
+            .setMessage("Saving a draft does not send an email or create an event.")
+            .setView(fields).setNegativeButton("Cancel",null)
+            .setPositiveButton("Save draft") { _, _ ->
+                val payload=JSONObject()
+                if(email) {
+                    payload.put("recipient",recipient?.text?.toString()?.trim().orEmpty())
+                    payload.put("subject",subject?.text?.toString()?.trim().orEmpty())
+                    payload.put("body",body?.text?.toString()?.trim().orEmpty())
+                } else {
+                    payload.put("summary",summary?.text?.toString()?.trim().orEmpty())
+                    payload.put("description",description?.text?.toString()?.trim().orEmpty())
+                    payload.put("start",start?.text?.toString()?.trim().orEmpty())
+                    payload.put("end",end?.text?.toString()?.trim().orEmpty())
+                    payload.put("timezone",timezone?.text?.toString()?.trim().orEmpty())
+                }
+                createFollowupDraft(callId,connectorId,if(email) "send" else "create_event",payload)
+            }.show()
+    }
+
+    private fun createFollowupDraft(callId:Int, connectorId:String, operation:String, payload:JSONObject) {
+        thread {
+            try {
+                val conn=authenticatedConnection("/call-receptionist/calls/$callId/followups","POST")
+                conn.doOutput=true
+                conn.setRequestProperty("Content-Type","application/json")
+                val request=JSONObject().put("connector_id",connectorId).put("operation",operation).put("payload",payload)
+                conn.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                val raw=stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                conn.disconnect()
+                if(code !in 200..299) throw IllegalStateException("Draft validation failed (HTTP $code)")
+                val item=JSONObject(raw).getJSONObject("followup")
+                val id=item.getString("followup_id")
+                val digest=item.getString("confirmation_digest")
+                runOnUiThread {
+                    val isEmail=connectorId=="google_gmail"
+                    val review=if(isEmail)
+                        "To: ${payload.optString("recipient")}\nSubject: ${payload.optString("subject")}\n\n${payload.optString("body")}\n\nNothing has been sent yet."
+                    else
+                        "Event: ${payload.optString("summary")}\nStart: ${payload.optString("start")}\nEnd: ${payload.optString("end")}\nTimezone: ${payload.optString("timezone")}\n\nNothing has been created yet."
+                    AlertDialog.Builder(this).setTitle(if(isEmail) "Review email before sending" else "Review event before creating")
+                        .setMessage(review + "\n\nApprove only if every detail is correct.")
+                        .setNegativeButton("Keep as draft",null)
+                        .setPositiveButton(if(isEmail) "Approve & send" else "Approve & create") { _, _ -> approveFollowup(id,digest) }
+                        .show()
+                }
+            } catch(e:Exception) {
+                runOnUiThread { Toast.makeText(this,"Could not save follow-up draft. Check the details and connection.",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun approveFollowup(followupId:String, digest:String) {
+        thread {
+            try {
+                val conn=authenticatedConnection("/call-receptionist/followups/$followupId/approve","POST")
+                conn.doOutput=true
+                conn.setRequestProperty("Content-Type","application/json")
+                val request=JSONObject().put("confirmation_digest",digest)
+                conn.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+                val code=conn.responseCode
+                val stream=if(code in 200..299) conn.inputStream else conn.errorStream
+                val raw=stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                conn.disconnect()
+                val response=JSONObject(raw)
+                if(code !in 200..299) throw IllegalStateException("Approval failed (HTTP $code)")
+                val completed=response.optString("status")=="completed"
+                runOnUiThread {
+                    Toast.makeText(this,if(completed) "Approved action completed." else "Action needs manual review. Do not retry automatically.",Toast.LENGTH_LONG).show()
+                }
+            } catch(e:Exception) {
+                runOnUiThread { Toast.makeText(this,"Approval outcome could not be confirmed. Check follow-up status and connector receipts before retrying.",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     private fun notifyCallbackOrUrgent(c:JSONObject) {
         val id=c.optInt("id")
         val urgent=c.optString("urgency")=="urgent"
