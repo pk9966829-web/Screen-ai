@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -114,6 +115,18 @@ def dispatch_connector_action(
         raise HTTPException(status_code=403, detail="This connector operation is not allow-listed.")
 
     payload = dict(request.payload)
+    allowed_fields = {
+        ("google_gmail", "search"): {"query", "count"},
+        ("google_gmail", "read_message"): {"message_id"},
+        ("google_gmail", "send"): {"recipient", "subject", "body"},
+        ("google_calendar", "list_events"): {"max_results", "time_min"},
+        ("google_calendar", "create_event"): {"summary", "description", "start", "end", "timezone"},
+        ("google_calendar", "update_event"): {"event_id", "summary", "description", "start", "end", "timezone"},
+        ("google_drive", "search"): {"query", "count", "page_token"},
+        ("google_drive", "read_metadata"): {"file_id"},
+    }
+    if set(payload) - allowed_fields[(connector_id, operation)]:
+        raise HTTPException(status_code=422, detail="Connector payload contains unsupported fields.")
     if (connector_id, operation) in _WRITE_OPERATIONS:
         expected = confirmation_digest(connector_id, operation, payload)
         if not request.confirmation_digest or not re.fullmatch(r"[0-9a-f]{64}", request.confirmation_digest):
@@ -127,7 +140,7 @@ def dispatch_connector_action(
     ).encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc).isoformat()
     receipt_id = str(uuid.uuid4())
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute(
             "SELECT * FROM connector_action_receipts WHERE user_id=? AND idempotency_key=?",
