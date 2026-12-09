@@ -220,8 +220,18 @@ def dispatch_connector_action(
     try:
         result = _dispatch(connector_id, operation, payload, authorization)
     except HTTPException:
+        with closing(_connect()) as db, db:
+            db.execute(
+                "UPDATE connector_action_receipts SET status='failed', updated_at=? WHERE receipt_id=? AND user_id=?",
+                (datetime.now(timezone.utc).isoformat(), receipt_id, account["user_id"]),
+            )
         raise
     except Exception as exc:
+        with closing(_connect()) as db, db:
+            db.execute(
+                "UPDATE connector_action_receipts SET status='failed', updated_at=? WHERE receipt_id=? AND user_id=?",
+                (datetime.now(timezone.utc).isoformat(), receipt_id, account["user_id"]),
+            )
         raise HTTPException(status_code=502, detail="Connector action failed.") from exc
 
     result_reference = None
@@ -231,7 +241,7 @@ def dispatch_connector_action(
         if result_reference is None and isinstance(message, dict):
             result_reference = message.get("id")
     completed_at = datetime.now(timezone.utc).isoformat()
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         db.execute(
             "UPDATE connector_action_receipts SET status='completed', result_reference=?, updated_at=? WHERE receipt_id=? AND user_id=?",
             (str(result_reference)[:200] if result_reference else None, completed_at, receipt_id, account["user_id"]),
@@ -254,7 +264,7 @@ def list_connector_receipts(
     account = _account(authorization)
     if not 1 <= limit <= 100:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 100.")
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         rows = db.execute("""
             SELECT receipt_id,connector_id,operation,status,result_reference,created_at,updated_at
             FROM connector_action_receipts WHERE user_id=? ORDER BY created_at DESC LIMIT ?
