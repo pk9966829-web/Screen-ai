@@ -102,3 +102,21 @@ def test_confirmation_digest_cannot_be_reused_across_accounts(receipt_db, monkey
     with pytest.raises(HTTPException) as error:
         dispatch.dispatch_connector_action(req, authorization="token")
     assert error.value.status_code == 403
+
+def test_failed_dispatch_leaves_non_replayable_failure_receipt(receipt_db, monkeypatch):
+    monkeypatch.setattr(dispatch, "_account", lambda authorization: {"user_id": "acct-a"})
+    def fail_dispatch(*args):
+        raise HTTPException(status_code=502, detail="provider unavailable")
+    monkeypatch.setattr(dispatch, "_dispatch", fail_dispatch)
+    req = dispatch.ConnectorDispatchRequest(
+        connector_id="google_gmail", operation="search", payload={"query": "invoice"},
+        idempotency_key="search-action-key-0002",
+    )
+    with pytest.raises(HTTPException) as error:
+        dispatch.dispatch_connector_action(req, authorization="token")
+    assert error.value.status_code == 502
+    receipts = dispatch.list_connector_receipts(20, authorization="token")["receipts"]
+    assert receipts[0]["status"] == "failed"
+    with pytest.raises(HTTPException) as replay_error:
+        dispatch.dispatch_connector_action(req, authorization="token")
+    assert replay_error.value.status_code == 409
