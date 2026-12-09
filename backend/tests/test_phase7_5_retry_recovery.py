@@ -48,10 +48,10 @@ def test_retry_flag_cannot_override_server_error_classification(tmp_path):
 def test_retry_becomes_claimable_after_backoff_and_stops_at_attempt_limit(tmp_path):
     runtime = AgentRuntime(tmp_path / "retry_limit.db")
     task = runtime.create_task("Bound retries", [_step()])
-    for attempt in range(1, 4):
+    for attempt in range(1, 3):
         claimed = runtime.claim_next_step(task["task_id"], "phone", "android", {"device.volume.set"})
         assert claimed["attempt_count"] == attempt
-        if attempt < 3:
+        if attempt < 2:
             runtime.record_step_result(
                 task["task_id"], "volume", "phone", False, False,
                 {"error_code": "network_timeout"}, "Temporary network timeout.",

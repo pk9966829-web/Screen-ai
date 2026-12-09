@@ -623,7 +623,7 @@ def test_device_result_api_accepts_bounded_retry_hint(monkeypatch, tmp_path):
     response = client.post(
         f"/agent/tasks/{task['task_id']}/steps/volume/result",
         headers=device_headers,
-        json={"success": False, "verified": False, "error": "Temporary service error.", "retryable": True},
+        json={"success": False, "verified": False, "error": "Temporary service error.", "receipt": {"error_code": "device_busy"}, "retryable": True},
     )
     assert response.status_code == 200
     assert response.json()["task"]["state"] == "ready"

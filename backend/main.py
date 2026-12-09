@@ -42,6 +42,12 @@ from personal_memory_api import router as personal_memory_router
 from identity_api import router as identity_router
 from pairing_api import router as pairing_router
 from browser_agent_api import router as browser_agent_router
+from connectors_api import router as connectors_router
+from connectors_oauth_api import router as connectors_oauth_router
+from connectors_gmail_api import router as connectors_gmail_router
+from connectors_calendar_api import router as connectors_calendar_router
+from connectors_drive_api import router as connectors_drive_router
+from connectors_dispatch_api import router as connectors_dispatch_router
 app.include_router(agent_router)
 app.include_router(voice_router)
 app.include_router(call_receptionist_router)
@@ -51,6 +57,12 @@ app.include_router(identity_router)
 app.include_router(personal_memory_router)
 app.include_router(pairing_router)
 app.include_router(browser_agent_router)
+app.include_router(connectors_router)
+app.include_router(connectors_oauth_router)
+app.include_router(connectors_gmail_router)
+app.include_router(connectors_calendar_router)
+app.include_router(connectors_drive_router)
+app.include_router(connectors_dispatch_router)
 GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_SCOPES = [GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE]

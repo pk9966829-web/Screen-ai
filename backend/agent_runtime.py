@@ -633,7 +633,7 @@ class AgentRuntime:
                 "checkpoint_after": checkpoint_after,
                 "verification_required": verification_required,
                 "approval_required": bool(metadata["requires_approval"]),
-                "max_attempts": 3 if capability in RETRYABLE_CAPABILITIES else 1,
+                "max_attempts": 2 if capability in RETRYABLE_CAPABILITIES else 1,
                 "state": "awaiting_approval" if metadata["requires_approval"] else "pending",
                 "idempotency_key": uuid.uuid4().hex,
             })
