@@ -56,14 +56,13 @@ Implemented connector API module and mounted routes:
 
 - **9.4 Calendar:** read events and create/update events with clear confirmation,
   timezone correctness, conflict checks, and idempotency.
-- **9.5 Drive/files:** scoped search and metadata read; download only bounded,
-  user-authorized files; validate content types and size.
+- **9.5 Drive/files:** scoped search and metadata read (download remains deferred to a later hardened slice).
 - **9.6 Connector dispatch:** safe natural-language routing and consistent permission
   checks, audit records, task receipts, and user-visible errors.
 - **9.7 Validation:** account-isolation, OAuth security, provider contract tests,
   complete backend suite, and frontend/mobile integration checks.
 
-## Validation boundary
+## Slice 9.5 — Google Drive search and metadata reads (implementation started)\n\nImplemented account-scoped Drive endpoints backed by the encrypted OAuth store:\n- `POST /connectors/google_drive/search` searches file names and returns bounded metadata (1–25 results).\n- `GET /connectors/google_drive/files/{file_id}` returns bounded metadata for an explicitly requested file.\n- OAuth scope checked per request; expired access tokens refreshed and stored encrypted.\n- Search excludes trashed files, validates query controls and file IDs, and does not expose file content or download bytes.\n- Provider-mock tests cover search bounds/account scope and input validation; CI validation pending.\n\nFile downloads are deliberately not implemented in this slice: they require a separate bounded-content, MIME validation, and explicit user authorization policy.\n\n## Validation boundary
 
 The catalog/status foundation is testable without provider credentials. Live OAuth and
 real Gmail/Calendar/Drive operations require user-configured Google OAuth credentials
