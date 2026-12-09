@@ -86,7 +86,7 @@ def test_oauth_callback_state_is_single_use(oauth_environment, fake_flow):
     state = parse_qs(urlparse(started["authorization_url"]).query)["state"][0]
     oauth.oauth_callback(code="code", state=state, error=None)
     with pytest.raises(HTTPException) as error:
-        oauth.oauth_callback(code="code", state=state)
+        oauth.oauth_callback(code="code", state=state, error=None)
     assert error.value.status_code == 400
 
 
