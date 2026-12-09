@@ -26,7 +26,8 @@ def _calendar_service(user_id: str):
         raise HTTPException(status_code=403, detail="Calendar connection lacks event permission. Reconnect the connector.")
     credentials = Credentials(token=payload.get("token"), refresh_token=payload.get("refresh_token"),
         token_uri=payload.get("token_uri"), client_id=payload.get("client_id"),
-        client_secret=payload.get("client_secret"), scopes=scopes)
+        client_secret=payload.get("client_secret"), scopes=scopes,
+        expiry=datetime.fromisoformat(payload["expiry"]) if payload.get("expiry") else None)
     if not credentials.valid:
         if not credentials.expired or not credentials.refresh_token:
             raise HTTPException(status_code=401, detail="Calendar authorization expired. Reconnect the connector.")
