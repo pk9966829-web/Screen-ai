@@ -72,7 +72,7 @@ def test_oauth_start_uses_pkce_and_account_bound_state(oauth_environment, fake_f
 def test_oauth_callback_exchanges_code_and_encrypts_tokens(oauth_environment, fake_flow):
     started = oauth.start_oauth("google_gmail", authorization="session")
     state = parse_qs(urlparse(started["authorization_url"]).query)["state"][0]
-    result = oauth.oauth_callback(code="authorization-code", state=state)
+    result = oauth.oauth_callback(code="authorization-code", state=state, error=None)
     assert result["success"] is True
     assert result["status"] == "connected"
     saved = store.load_credentials("account-1", "google_gmail")
@@ -84,7 +84,7 @@ def test_oauth_callback_exchanges_code_and_encrypts_tokens(oauth_environment, fa
 def test_oauth_callback_state_is_single_use(oauth_environment, fake_flow):
     started = oauth.start_oauth("google_gmail", authorization="session")
     state = parse_qs(urlparse(started["authorization_url"]).query)["state"][0]
-    oauth.oauth_callback(code="code", state=state)
+    oauth.oauth_callback(code="code", state=state, error=None)
     with pytest.raises(HTTPException) as error:
         oauth.oauth_callback(code="code", state=state)
     assert error.value.status_code == 400
