@@ -95,7 +95,7 @@ def _validate_payload(connector_id: str, operation: str, payload: dict[str, Any]
             req = gmail.GmailSendRequest(**{**payload, "confirmed": True})
             if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", req.recipient.strip()) or not req.body.strip():
                 raise HTTPException(status_code=422, detail="Gmail send requires a valid recipient and non-empty body.")
-            if any(ord(ch) < 32 and ch not in "\\n\\r\\t" for ch in (req.subject or "") + req.body):
+            if any(ord(ch) < 32 and ch not in "\n\r\t" for ch in (req.subject or "") + req.body):
                 raise HTTPException(status_code=422, detail="Email contains unsupported control characters.")
         elif (connector_id, operation) == ("google_calendar", "list_events"):
             maximum = payload.get("max_results", 10)
