@@ -10,6 +10,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from contextlib import closing
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -62,7 +63,7 @@ def save_credentials(user_id: str, connector_id: str, credentials: dict[str, Any
         raise ValueError("scopes must be a list of non-empty strings.")
     encrypted = _cipher().encrypt(json.dumps(credentials, separators=(",", ":")).encode("utf-8"))
     now = datetime.now(timezone.utc).isoformat()
-    with _connect() as db:
+    with closing(_connect()) as db, db:
         existing = db.execute(
             "SELECT connected_at FROM connector_credentials WHERE user_id=? AND connector_id=?",
             (user_id, connector_id),
