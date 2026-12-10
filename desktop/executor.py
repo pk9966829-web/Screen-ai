@@ -221,6 +221,8 @@ class DesktopExecutor:
         self.stop_event = stop_event or threading.Event()
         self._active_task_id: str | None = None
         self._screen_change_baselines: dict[str, dict[str, Any]] = {}
+        from desktop.screen_observation_lifecycle import ScreenObservationSessionStore
+        self._screen_observation_sessions = ScreenObservationSessionStore(ttl_seconds=30, max_sessions=8)
         self.device_token, self.device_id = self.credentials.load()
         self.signing_private_key_pem = (
             self.credentials.load_signing_key()
@@ -1332,6 +1334,15 @@ class DesktopExecutor:
                     local_result = capture_screen_context()
                     task_id = self._active_task_id
                     observation = local_result.get("observation", {}) if isinstance(local_result, dict) else {}
+                    if task_id and isinstance(local_result, dict):
+                        lifecycle = self._screen_observation_sessions.begin(task_id, local_result)
+                        observation["lifecycle"] = lifecycle
+                    else:
+                        observation["lifecycle"] = {
+                            "state": "not_task_bound",
+                            "storage": "ephemeral_process_memory",
+                            "screenshot_retained": False,
+                        }
                     baseline = build_screen_change_baseline(observation)
                     if task_id and baseline is not None:
                         self._screen_change_baselines[task_id] = {
@@ -1597,6 +1608,7 @@ class DesktopExecutor:
             task_result = response.get("task") if isinstance(response, dict) else None
             if isinstance(task_result, dict) and task_result.get("state") in {"completed", "failed", "cancelled"}:
                 self._screen_change_baselines.pop(task_id, None)
+                self._screen_observation_sessions.clear_task(task_id)
             processed += 1
             LOGGER.info(
                 "Task step processed: task=%s step=%s capability=%s success=%s verified=%s",
