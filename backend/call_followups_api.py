@@ -105,7 +105,9 @@ def approve_call_followup(followup_id: str, request: FollowupApprovalRequest,
         result=connectors_dispatch_api.dispatch_connector_action(dispatch_request,authorization)
         receipt=result.get("receipt",{}) if isinstance(result,dict) else {}
         reference=receipt.get("result_reference")
-        nested_result=result.get("result") if isinstance(result,dict) else None\n        provider_success = not (isinstance(nested_result,dict) and nested_result.get("success") is False)\n        status="completed" if result.get("success") and provider_success else "needs_review"
+        nested_result=result.get("result") if isinstance(result,dict) else None
+        provider_success = not (isinstance(nested_result,dict) and nested_result.get("success") is False)
+        status="completed" if result.get("success") and provider_success else "needs_review"
         response={"success":status=="completed","result":result}
     except HTTPException as exc:
         status,reference="needs_review",None
