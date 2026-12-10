@@ -36,6 +36,7 @@ from local_command import route_local_command
 from voice_api import router as voice_router
 from call_receptionist import router as call_receptionist_router
 from call_summary_store import router as call_summary_router
+from call_followups_api import router as call_followups_router
 from cloud_worker import router as cloud_worker_router
 import identity_api
 from personal_memory_api import router as personal_memory_router
@@ -52,6 +53,7 @@ app.include_router(agent_router)
 app.include_router(voice_router)
 app.include_router(call_receptionist_router)
 app.include_router(call_summary_router)
+app.include_router(call_followups_router)
 app.include_router(cloud_worker_router)
 app.include_router(identity_router)
 app.include_router(personal_memory_router)

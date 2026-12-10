@@ -51,6 +51,18 @@ def _authorized_websocket(websocket: WebSocket) -> bool:
 def _exotel_stream_id(message: dict[str, Any]) -> str:
     return str(message.get("stream_sid") or message.get("stream sid") or "")
 
+def _outcome_from_task_errors(tasks: set[asyncio.Task[Any]], default: str = "completed") -> str:
+    """Classify a completed bridge task group without losing a partial call record."""
+    for task in tasks:
+        if task.cancelled():
+            continue
+        try:
+            if task.exception() is not None:
+                return "interrupted"
+        except asyncio.CancelledError:
+            continue
+    return default
+
 
 def has_caller_consent(start: dict[str, Any]) -> bool:
     """Require the Exotel call flow to collect DTMF consent before opening AI audio."""
@@ -233,25 +245,31 @@ async def exotel_media_bridge(websocket: WebSocket):
 
             async def caller_to_model():
                 nonlocal call_outcome
-                while True:
-                    incoming = json.loads(await websocket.receive_text())
-                    event_type = incoming.get("event")
-                    if event_type == "stop":
-                        call_outcome = "completed"
-                        return
-                    if event_type == "media":
-                        audio = decode_exotel_media(incoming)
-                        if audio:
-                            await live.send(json.dumps({
-                                "type": "session.input_audio.append",
-                                "audio": base64.b64encode(audio).decode("ascii"),
-                            }))
-                    elif event_type == "dtmf":
-                        # Do not interpret keypad input as authorization or payment.
-                        continue
+                try:
+                    while True:
+                        incoming = json.loads(await websocket.receive_text())
+                        event_type = incoming.get("event")
+                        if event_type == "stop":
+                            call_outcome = "completed"
+                            return
+                        if event_type == "media":
+                            audio = decode_exotel_media(incoming)
+                            if audio:
+                                await live.send(json.dumps({
+                                    "type": "session.input_audio.append",
+                                    "audio": base64.b64encode(audio).decode("ascii"),
+                                }))
+                        elif event_type == "dtmf":
+                            # Do not interpret keypad input as authorization or payment.
+                            continue
+                except WebSocketDisconnect:
+                    # Treat a transport disconnect as an interrupted call, but return
+                    # normally so the shared finalizer can persist the partial transcript.
+                    call_outcome = "interrupted"
+                    return
 
             async def model_to_caller():
-                nonlocal sequence
+                nonlocal sequence, call_outcome
                 while True:
                     message = json.loads(await live.recv())
                     event_type = message.get("type")
@@ -289,6 +307,9 @@ async def exotel_media_bridge(websocket: WebSocket):
                     elif event_type == "session.input_audio.speech_started":
                         await websocket.send_text(json.dumps({"event": "clear", "stream_sid": stream_sid}))
                     elif event_type in {"session.closed", "error"}:
+                        # A model-side close before Exotel's explicit stop is not a
+                        # successful call completion; preserve the partial transcript.
+                        call_outcome = "interrupted"
                         return
 
             inbound = asyncio.create_task(caller_to_model())
@@ -297,10 +318,9 @@ async def exotel_media_bridge(websocket: WebSocket):
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
-            for task in done:
-                exception = task.exception()
-                if exception:
-                    raise exception
+            call_outcome = _outcome_from_task_errors(done, call_outcome)
+            # Store a partial text transcript even if a caller disconnects or the
+            # live provider closes unexpectedly. Never propagate task exception text.
             try:
                 from call_summary_store import store_call
                 call_ended = datetime.now(timezone.utc)

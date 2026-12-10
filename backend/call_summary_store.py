@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 from fastapi import APIRouter, Header, HTTPException
 import identity_api
+from call_intelligence import analyze_transcript
 
 DB_PATH = Path(__file__).resolve().parent / "cherry_calls.db"
 router = APIRouter(prefix="/call-receptionist", tags=["CHERRY AI Call Receptionist"])
@@ -14,14 +15,21 @@ def _owner_id() -> str:
     return os.getenv("CHERRY_CALL_OWNER_USER_ID", "").strip()
 
 
-def _require_owner(authorization: str | None) -> str:
-    owner = _owner_id()
-    if not owner:
+def _authenticated_user_id(authorization: str | None) -> str:
+    if not _owner_id():
         raise HTTPException(status_code=503, detail="Call history is not configured. Set CHERRY_CALL_OWNER_USER_ID.")
     account = identity_api._account(authorization)
-    user_id = str(account.get("user_id", ""))
-    if not user_id or user_id != owner:
-        raise HTTPException(status_code=403, detail="This account cannot access these call records.")
+    user_id = str(account.get("user_id", "")).strip()
+    if not user_id:
+        raise HTTPException(status_code=401, detail="A valid account session is required.")
+    return user_id
+
+
+def _require_owner(authorization: str | None) -> str:
+    owner = _owner_id()
+    user_id = _authenticated_user_id(authorization)
+    if user_id != owner:
+        raise HTTPException(status_code=403, detail="This account cannot access call history.")
     return owner
 
 
@@ -50,18 +58,20 @@ def store_call(started_at, ended_at, caller, destination, outcome, duration, tra
     if not owner:
         raise RuntimeError("Set CHERRY_CALL_OWNER_USER_ID before accepting receptionist calls.")
     init_db()
-    clean = " ".join((transcript or "").split())
-    low = clean.lower()
-    urgency = "urgent" if any(k in low for k in ("urgent", "emergency", "immediately", "as soon as possible")) else ("normal" if clean else "unknown")
-    callback = int(any(k in low for k in ("call back", "callback", "call me", "return the call")))
-    summary = clean[:1200] if clean else "No transcript captured; caller details need manual review."
+    analysis = analyze_transcript(transcript)
+    # Persist only caller-labeled speech; receptionist prompts are not caller data.
+    clean = "\n".join(analysis.caller_utterances)
+    urgency = analysis.urgency
+    callback = int(analysis.callback_requested)
+    summary = analysis.summary
     with sqlite3.connect(DB_PATH) as db:
         cur = db.execute("""INSERT INTO call_summaries
             (started_at,ended_at,caller_number,destination_number,outcome,duration_seconds,
-             transcript,summary,purpose,urgency,callback_requested,status,owner_user_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,'new',?)""",
+             transcript,summary,caller_name,purpose,urgency,callback_requested,callback_time,status,owner_user_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?)""",
             (started_at, ended_at, caller, destination, outcome, max(0, int(duration)),
-             transcript or "", summary, clean[:500], urgency, callback, owner))
+             clean, summary, analysis.caller_name, analysis.purpose, urgency, callback,
+             analysis.callback_time, owner))
         return cur.lastrowid
 
 
@@ -81,12 +91,12 @@ def history(limit: int = 25, authorization: str | None = Header(default=None)):
 
 @router.get("/calls/{call_id}")
 def detail(call_id: int, authorization: str | None = Header(default=None)):
-    owner = _require_owner(authorization)
+    user_id = _authenticated_user_id(authorization)
     init_db()
     with sqlite3.connect(DB_PATH) as db:
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM call_summaries WHERE id=? AND owner_user_id=?",
-                         (call_id, owner)).fetchone()
+                         (call_id, user_id)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Call record not found")
     return {"success": True, "call": dict(row)}
@@ -94,13 +104,27 @@ def detail(call_id: int, authorization: str | None = Header(default=None)):
 
 @router.patch("/calls/{call_id}/status")
 def update_status(call_id: int, status: str, authorization: str | None = Header(default=None)):
-    owner = _require_owner(authorization)
+    user_id = _authenticated_user_id(authorization)
     if status not in {"new", "reviewed", "callback_done"}:
         raise HTTPException(status_code=400, detail="Status must be new, reviewed, or callback_done")
     init_db()
     with sqlite3.connect(DB_PATH) as db:
         cur = db.execute("UPDATE call_summaries SET status=? WHERE id=? AND owner_user_id=?",
-                         (status, call_id, owner))
+                         (status, call_id, user_id))
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="Call record not found")
     return {"success": True, "id": call_id, "status": status}
+
+@router.delete("/calls/{call_id}")
+def delete_call(call_id: int, authorization: str | None = Header(default=None)):
+    """Delete a call record only when it belongs to the authenticated owner."""
+    user_id = _authenticated_user_id(authorization)
+    init_db()
+    with sqlite3.connect(DB_PATH) as db:
+        cur = db.execute(
+            "DELETE FROM call_summaries WHERE id=? AND owner_user_id=?",
+            (call_id, user_id),
+        )
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Call record not found")
+    return {"success": True, "id": call_id, "deleted": True}
