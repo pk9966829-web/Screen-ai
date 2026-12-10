@@ -77,6 +77,15 @@ def enforce_screen_context_freshness(
         observation["interactive_elements"] = []
     if not (ocr_fresh or ui_fresh):
         observation["window_title"] = None
+    else:
+        # The displayed title must come from a source that itself passed freshness.
+        preferred_source = "ocr" if ocr_fresh else "ui_automation"
+        preferred_observation = source_observations.get(preferred_source)
+        preferred_title = (
+            str(preferred_observation.get("window_title") or "")
+            if isinstance(preferred_observation, dict) else ""
+        )
+        observation["window_title"] = preferred_title or None
     observation["source_observations"] = source_observations
     observation["freshness"] = {
         "evaluated_at": evaluated_at.isoformat(),
