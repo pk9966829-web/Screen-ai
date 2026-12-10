@@ -66,3 +66,25 @@ def test_store_capacity_evicts_oldest_session():
 def test_task_id_validation(task_id):
     with pytest.raises(ValueError):
         ScreenObservationSessionStore().begin(task_id, _context())
+
+
+def test_each_retained_region_and_control_field_is_individually_bounded():
+    store = ScreenObservationSessionStore()
+    fixture = {"observation": {
+        "text": "safe",
+        "text_regions": [{"text": "r" * 1000, "confidence": 140, "bounds": {"left": 999999}}],
+        "interactive_elements": [{"name": "n" * 1000, "element_id": "i" * 500, "untrusted_extra": "z" * 10000}],
+        "source_status": {"ocr": "available", "unexpected": "x" * 1000},
+        "source_captured_at": {"ocr": "t" * 1000},
+        "freshness": {"evaluated_at": "e" * 1000, "context_usable": True},
+    }}
+    lifecycle = store.begin("bounded", fixture)
+    saved = store.get(lifecycle["session_id"])["observation"]
+    assert len(saved["text_regions"][0]["text"]) == 128
+    assert saved["text_regions"][0]["confidence"] == 100.0
+    assert saved["text_regions"][0]["bounds"]["left"] == 100000
+    assert len(saved["interactive_elements"][0]["name"]) == 160
+    assert len(saved["interactive_elements"][0]["element_id"]) == 128
+    assert "untrusted_extra" not in saved["interactive_elements"][0]
+    assert len(saved["source_captured_at"]["ocr"]) == 80
+    assert len(saved["freshness"]["evaluated_at"]) == 80
