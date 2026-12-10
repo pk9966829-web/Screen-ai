@@ -118,3 +118,21 @@ def test_invalid_or_missing_source_timestamps_fail_closed():
 def test_freshness_window_bounds_are_validated(max_age):
     with pytest.raises(ValueError):
         enforce_screen_context_freshness(_freshness_fixture(datetime.now(timezone.utc).isoformat()), max_age_seconds=max_age)
+
+
+def test_fresh_source_can_survive_stale_peer_without_stale_title_or_text():
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    stale = (now - timedelta(seconds=50)).isoformat()
+    fresh = (now - timedelta(seconds=2)).isoformat()
+    fixture = _freshness_fixture(stale)
+    fixture["observation"]["source_captured_at"]["ui_automation"] = fresh
+    fixture["observation"]["source_observations"]["ocr"]["window_title"] = "Old sensitive window"
+    fixture["observation"]["source_observations"]["ui_automation"]["window_title"] = "Current editor"
+    result = enforce_screen_context_freshness(fixture, now=now)
+    obs = result["observation"]
+    assert result["success"] is True
+    assert obs["text"] == ""
+    assert obs["interactive_elements"] == [{"name": "Save"}]
+    assert obs["window_title"] == "Current editor"
+    assert obs["source_observations"]["ocr"] == {"withheld": True, "reason": "stale"}
+    assert obs["freshness"]["sources"]["ui_automation"]["status"] == "fresh"
