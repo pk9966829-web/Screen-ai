@@ -10,7 +10,7 @@ Phase 11 adds privacy-aware screen observation and visual context while preservi
 - Keep matching entirely local; do not send window names or heuristic signals to a service.
 - This guard is a defense-in-depth heuristic, not a guarantee that every sensitive screen is recognized. The existing explicit capture approval, foreground identity consistency checks, bounded OCR output, no screenshot retention, and user review remain required.
 
-## Validation requirements
+## 11.2 — Freshness/provenance-aware screen context\n\n- Attach a bounded freshness assessment per source (OCR and UI Automation) using each source's own capture timestamp.\n- Require timezone-aware timestamps and an age from zero to 30 seconds at handoff; future, malformed, missing, or stale timestamps fail closed.\n- Withhold stale source text, OCR regions, UI controls, and raw source payloads instead of leaving stale content available to downstream consumers.\n- Preserve per-source captured-at values, age/status, and a clear `context_usable` marker.\n- Screen content remains untrusted evidence and cannot authorize device actions.\n\n## Validation requirements
 
 - Unit tests cover known sensitive app identities, sensitive title cues, ordinary productivity windows, and missing identity.
 - Run the complete backend/desktop test suite, web/Tauri build, and Android build for the PR's head.
