@@ -34,10 +34,59 @@ class ScreenObservationSessionStore:
             raise ValueError("Screen context must contain an observation object.")
         text = observation.get("text")
         text = text[:4000] if isinstance(text, str) else ""
-        regions = observation.get("text_regions")
-        regions = regions[:30] if isinstance(regions, list) else []
-        elements = observation.get("interactive_elements")
-        elements = elements[:60] if isinstance(elements, list) else []
+        raw_regions = observation.get("text_regions")
+        raw_regions = raw_regions[:30] if isinstance(raw_regions, list) else []
+        regions = []
+        for item in raw_regions:
+            if not isinstance(item, dict):
+                continue
+            region = {"text": str(item.get("text") or "")[:128]}
+            confidence = item.get("confidence")
+            if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
+                region["confidence"] = max(0.0, min(100.0, float(confidence)))
+            bounds = item.get("bounds")
+            if isinstance(bounds, dict):
+                safe_bounds = {}
+                for key in ("left", "top", "right", "bottom"):
+                    value = bounds.get(key)
+                    if isinstance(value, int) and not isinstance(value, bool):
+                        safe_bounds[key] = max(-100000, min(100000, value))
+                if safe_bounds:
+                    region["bounds"] = safe_bounds
+            regions.append(region)
+        raw_elements = observation.get("interactive_elements")
+        raw_elements = raw_elements[:60] if isinstance(raw_elements, list) else []
+        elements = []
+        for item in raw_elements:
+            if not isinstance(item, dict):
+                continue
+            element = {}
+            for key, limit in (("element_id", 128), ("name", 160), ("control_type", 64), ("automation_id", 128)):
+                value = item.get(key)
+                if isinstance(value, str) and value:
+                    element[key] = value[:limit]
+            for key in ("enabled", "visible"):
+                if isinstance(item.get(key), bool):
+                    element[key] = item[key]
+            if element:
+                elements.append(element)
+        source_status = observation.get("source_status")
+        source_status = source_status if isinstance(source_status, dict) else {}
+        captured_at = observation.get("source_captured_at")
+        captured_at = captured_at if isinstance(captured_at, dict) else {}
+        freshness = observation.get("freshness")
+        freshness = freshness if isinstance(freshness, dict) else {}
+        freshness_sources = freshness.get("sources")
+        freshness_sources = freshness_sources if isinstance(freshness_sources, dict) else {}
+        safe_freshness_sources = {}
+        for source in ("ocr", "ui_automation"):
+            status = freshness_sources.get(source)
+            if isinstance(status, dict):
+                safe_freshness_sources[source] = {
+                    "status": str(status.get("status") or "")[:16],
+                    "age_seconds": status.get("age_seconds") if isinstance(status.get("age_seconds"), (int, float)) else None,
+                    "captured_at": str(status.get("captured_at") or "")[:80] or None,
+                }
         return {
             "schema_version": 1,
             "window_title": str(observation.get("window_title") or "")[:200] or None,
@@ -45,9 +94,14 @@ class ScreenObservationSessionStore:
             "text": text,
             "text_regions": regions,
             "interactive_elements": elements,
-            "source_status": dict(observation.get("source_status") or {}),
-            "source_captured_at": dict(observation.get("source_captured_at") or {}),
-            "freshness": dict(observation.get("freshness") or {}),
+            "source_status": {source: str(source_status.get(source) or "")[:16] for source in ("ocr", "ui_automation")},
+            "source_captured_at": {source: str(captured_at.get(source) or "")[:80] or None for source in ("ocr", "ui_automation")},
+            "freshness": {
+                "evaluated_at": str(freshness.get("evaluated_at") or "")[:80] or None,
+                "max_age_seconds": freshness.get("max_age_seconds") if isinstance(freshness.get("max_age_seconds"), int) else None,
+                "context_usable": freshness.get("context_usable") is True,
+                "sources": safe_freshness_sources,
+            },
             "screenshot_retained": False,
         }
 
