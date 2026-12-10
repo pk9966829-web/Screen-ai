@@ -105,7 +105,7 @@ def test_call_task_handoff_requires_existing_call_and_terminal_review(tmp_path,m
         json={"status":"reviewed"}).json()["status"]=="reviewed"
     assert client().patch(f"/call-receptionist/tasks/{handoff['handoff_id']}",headers=h,
         json={"status":"dismissed"}).status_code==404
-\n\n
+
 def test_provider_declared_failure_is_not_reported_completed(tmp_path,monkeypatch):
     call_id=setup(tmp_path,monkeypatch); h={"Authorization":"Bearer valid-session"}
     item=client().post(f"/call-receptionist/calls/{call_id}/followups",headers=h,json=draft()).json()["followup"]
