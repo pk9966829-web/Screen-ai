@@ -17,6 +17,10 @@ _SENSITIVE_APP_NAMES = {
     "lastpass.exe",
     "dashlane.exe",
     "authy.exe",
+    "keeper password manager.exe",
+    "nordpass.exe",
+    "enpass.exe",
+    "roboform.exe",
     "proton pass.exe",
     "protonpass.exe",
 }
@@ -43,6 +47,7 @@ _SENSITIVE_TITLE_TERMS = (
     "authentication",
     "windows security",
     "credential",
+    "authenticator",
 )
 
 
