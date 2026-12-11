@@ -79,14 +79,18 @@ def verify_backup(archive_path: str | Path) -> dict:
                 source = archive.extractfile(member)
                 if source is None:
                     raise ValueError(f"Backup database {name} could not be read.")
-                with snapshot.open("wb") as target:
+                with source, snapshot.open("wb") as target:
                     while chunk := source.read(1024 * 1024):
                         target.write(chunk)
+                connection = None
                 try:
-                    with sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True) as db:
-                        integrity = db.execute("PRAGMA integrity_check").fetchone()
+                    connection = sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)
+                    integrity = connection.execute("PRAGMA integrity_check").fetchone()
                 except sqlite3.DatabaseError as exc:
                     raise ValueError(f"Backup database {name} is not a valid SQLite database.") from exc
+                finally:
+                    if connection is not None:
+                        connection.close()
                 if not integrity or integrity[0] != "ok":
                     raise ValueError(f"Backup database {name} failed its integrity check.")
 
