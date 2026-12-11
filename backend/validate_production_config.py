@@ -114,6 +114,8 @@ def validate_environment(environ: dict[str, str] | None = None) -> list[str]:
         worker_account_token = env.get("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN", "").strip()
         if not _present_real_value(worker_account_token) or len(worker_account_token) < 32:
             errors.append("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN must be a dedicated account session of at least 32 characters when the cloud worker is enabled.")
+        if worker_account_token and worker_account_token in {*secrets.values(), worker_token}:
+            errors.append("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN must be different from every API, identity, and worker secret.")
         worker_id = env.get("VOSI_CLOUD_WORKER_ID", "browser-worker-1").strip()
         if not worker_id or len(worker_id) > 80:
             errors.append("VOSI_CLOUD_WORKER_ID must contain between 1 and 80 characters.")
