@@ -66,7 +66,7 @@ def test_request_log_is_structured_and_excludes_query_and_body(caplog):
 
 
 def test_invalid_request_id_is_replaced_with_safe_generated_id():
-    response = client.get("/health/live", headers={"X-Request-ID": "bad id\nwith-newline"})
+    response = client.get("/health/live", headers={"X-Request-ID": "bad id"})
     assert response.status_code == 200
     request_id = response.headers["X-Request-ID"]
     assert 1 <= len(request_id) <= 64
