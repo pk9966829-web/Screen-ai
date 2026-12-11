@@ -52,8 +52,6 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    env_file:
-      - .env
     environment:
       VOSI_AGENT_DB_PATH: /data/vosi_agent.db
       VOSI_COMPANION_DB_PATH: /data/vosi_companion.sqlite3
@@ -87,11 +85,12 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile.cloud-worker
-    env_file:
-      - .env
     environment:
       VOSI_CLOUD_API_URL: https://${VOSI_DOMAIN}
+      VOSI_CLOUD_WORKER_TOKEN: ${VOSI_CLOUD_WORKER_TOKEN:-}
       VOSI_CLOUD_WORKER_ACCOUNT_TOKEN: ${VOSI_CLOUD_WORKER_ACCOUNT_TOKEN:-}
+      VOSI_CLOUD_WORKER_ID: ${VOSI_CLOUD_WORKER_ID:-browser-worker-1}
+      VOSI_WORKER_LOG_LEVEL: ${VOSI_WORKER_LOG_LEVEL:-INFO}
     restart: unless-stopped
     init: true
     shm_size: "1gb"
