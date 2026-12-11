@@ -70,6 +70,20 @@ def validate_environment(environ: dict[str, str] | None = None) -> list[str]:
     if env.get("VOSI_MULTI_TENANT", "").strip().lower() not in {"1", "true", "yes"}:
         errors.append("VOSI_MULTI_TENANT must be true for the production profile.")
 
+    image_ref = env.get("VOSI_API_IMAGE", "").strip()
+    image_component = image_ref.rsplit("/", 1)[-1]
+    if not _present_real_value(image_ref) or ":" not in image_component:
+        errors.append("VOSI_API_IMAGE must use an explicit versioned image tag.")
+    else:
+        image_tag = image_component.rsplit(":", 1)[-1]
+        image_repository = image_component.rsplit(":", 1)[0]
+        if (
+            not image_repository
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", image_tag)
+            or image_tag.lower() in {"latest", "local", "dev"}
+        ):
+            errors.append("VOSI_API_IMAGE must use a valid release tag, not latest/local/dev.")
+
     domain = env.get("VOSI_DOMAIN", "").strip()
     if not _valid_hostname(domain) or not _present_real_value(domain):
         errors.append("VOSI_DOMAIN must be a real public DNS hostname, without a scheme or port.")
