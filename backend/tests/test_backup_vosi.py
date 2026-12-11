@@ -109,3 +109,26 @@ def test_backup_refuses_symlinked_uploads(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="symbolic link|unsupported file entry"):
         backup_vosi.main()
     assert not list(output.glob("vosi-backup-*.tar.gz"))
+
+
+def test_backup_verifier_rejects_unknown_manifest_fields(tmp_path):
+    archive_path = tmp_path / "unexpected-manifest.tar.gz"
+    manifest = {
+        "format": 1,
+        "created_at": "2026-12-12T00:00:00+00:00",
+        "databases": [],
+        "account_uploads_included": False,
+        "secrets_included": False,
+        "unexpected_secret_field": "must not be accepted",
+    }
+    payload = json.dumps(manifest).encode("utf-8")
+    with tarfile.open(archive_path, "w:gz") as archive:
+        root = tarfile.TarInfo("vosi")
+        root.type = tarfile.DIRTYPE
+        archive.addfile(root)
+        item = tarfile.TarInfo("vosi/manifest.json")
+        item.size = len(payload)
+        archive.addfile(item, io.BytesIO(payload))
+
+    with pytest.raises(ValueError, match="manifest is invalid"):
+        verify_backup(archive_path)
