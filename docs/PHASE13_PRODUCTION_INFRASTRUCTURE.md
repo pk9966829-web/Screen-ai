@@ -14,9 +14,9 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 - Test degraded storage, safe error responses, probe independence, and log privacy.
 
 ## 13.3 — Backup and disaster recovery
-- Use SQLite's online backup API, reject symlinks/special upload entries, and publish archives atomically with restrictive file permissions.
-- Verify archive paths, manifest declarations, secret-exclusion metadata, bounded sizes, and every SQLite integrity check before any restore.
-- Keep off-host encryption, retention policy, and restore drills as operator responsibilities unless an approved storage provider is configured.
+- Use SQLite's online backup API, reject symlinks/special upload entries, verify each archive before publishing it atomically, and apply restrictive file permissions.
+- Verify archive paths, manifest declarations, secret-exclusion metadata, bounded sizes, and every SQLite integrity check before any restore. The verifier never extracts files or modifies live data.
+- Treat backups as confidential because they contain account databases and user uploads even though deployment secret files are excluded. Document a starting 24-hour RPO / four-hour RTO planning target, encrypted off-host storage, 30-day retention, and require timed restore drills to measure actual recovery.
 
 ## 13.4 — Safe update and migration lifecycle
 - Define versioned deployment and database migration behavior.
