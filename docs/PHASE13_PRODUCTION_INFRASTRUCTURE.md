@@ -25,9 +25,10 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 - Never auto-update desktop/mobile binaries without platform signing, user consent, and release-channel controls.
 
 ## 13.5 — Performance and resource bounds
-- Measure API latency and memory/CPU usage using repeatable tests.
-- Bound expensive requests, background work, uploads, and database operations.
-- Avoid performance changes that weaken account isolation or approval checks.
+- Add a global 16 MB streaming request-body ceiling while preserving the stricter 8 MB screen-image limit.
+- Add a repeatable health-endpoint benchmark reporting p50/p95/p99 latency, throughput, and errors; document Docker CPU/memory observation during representative workloads.
+- Keep benchmark traffic free of prompts, screenshots, credentials, and personal data; avoid brittle CI latency thresholds tied to shared runners.
+- Preserve existing bounded task/agent payloads and avoid performance changes that weaken account isolation or approval checks.
 
 ## 13.6 — Fault tolerance and recovery
 - Test transient provider, SMTP, SQLite, worker, and network failures.
