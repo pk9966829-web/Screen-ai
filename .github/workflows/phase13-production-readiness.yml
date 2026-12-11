@@ -35,6 +35,7 @@ jobs:
       - name: Exercise production preflight command with disposable CI values
         env:
           VOSI_MULTI_TENANT: "true"
+          VOSI_API_IMAGE: cherry-ai-api:ci-2026-12-12
           VOSI_DOMAIN: api.cherry-ci.invalid
           VOSI_PUBLIC_API_URL: https://api.cherry-ci.invalid
           VOSI_AGENT_TOKEN: ci-agent-token-not-for-deployment-000000000000
@@ -61,6 +62,7 @@ jobs:
         run: |
           cat > .env <<'EOF'
           VOSI_DOMAIN=api.cherry-ci.invalid
+          VOSI_API_IMAGE=cherry-ai-api:ci-2026-12-12
           VOSI_CORS_ORIGINS=https://app.cherry-ci.invalid
           VOSI_CLOUD_WORKER_ACCOUNT_TOKEN=
           VOSI_AGENT_TOKEN=ci-only-not-a-real-secret
@@ -72,6 +74,8 @@ jobs:
           VOSI_SMTP_FROM=ci@cherry-ci.invalid
           EOF
           docker compose config --quiet
+      - name: Validate update script syntax
+        run: bash -n backend/deploy_production_update.sh
       - name: Build production API image
         working-directory: .
         run: docker build -f backend/Dockerfile -t cherry-ai-api:phase13 .
