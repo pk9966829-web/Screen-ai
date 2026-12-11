@@ -1,8 +1,12 @@
 import json
 import sqlite3
 import tarfile
+import io
+
+import pytest
 
 import backup_vosi
+from verify_backup_vosi import verify_backup
 
 
 def test_backup_contains_integrity_checked_databases_and_account_uploads(tmp_path, monkeypatch):
@@ -42,3 +46,62 @@ def test_backup_contains_integrity_checked_databases_and_account_uploads(tmp_pat
             with sqlite3.connect(restored) as db:
                 assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
                 assert db.execute("SELECT value FROM sample").fetchone()[0] == name
+
+
+
+def test_backup_verifier_checks_database_integrity_and_manifest(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    output = tmp_path / "backups"
+    uploads = data / "account_uploads"
+    uploads.mkdir(parents=True)
+    database_path = data / "agent.sqlite3"
+    with sqlite3.connect(database_path) as db:
+        db.execute("CREATE TABLE sample (value TEXT)")
+        db.execute("INSERT INTO sample VALUES ('verified')")
+
+    monkeypatch.setattr(backup_vosi, "DATA_DIR", data)
+    monkeypatch.setattr(backup_vosi, "OUTPUT_DIR", output)
+    monkeypatch.setattr(backup_vosi, "UPLOAD_DIR", uploads)
+    monkeypatch.setattr(backup_vosi, "DATABASES", {"agent": database_path})
+
+    assert backup_vosi.main() == 0
+    archive = next(output.glob("vosi-backup-*.tar.gz"))
+    result = verify_backup(archive)
+    assert result["databases_verified"] == ["agent"]
+    assert result["upload_files"] == 0
+    assert result["secrets_included"] is False
+
+
+def test_backup_verifier_rejects_path_traversal(tmp_path):
+    archive_path = tmp_path / "malicious.tar.gz"
+    payload = b"not a valid backup"
+    with tarfile.open(archive_path, "w:gz") as archive:
+        member = tarfile.TarInfo("vosi/../../outside.txt")
+        member.size = len(payload)
+        archive.addfile(member, io.BytesIO(payload))
+
+    with pytest.raises(ValueError, match="unsafe path"):
+        verify_backup(archive_path)
+
+
+def test_backup_refuses_symlinked_uploads(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    output = tmp_path / "backups"
+    uploads = data / "account_uploads"
+    uploads.mkdir(parents=True)
+    outside = tmp_path / "outside-secret.txt"
+    outside.write_text("must never enter backup", encoding="utf-8")
+    link = uploads / "linked-secret.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available on this runner.")
+
+    monkeypatch.setattr(backup_vosi, "DATA_DIR", data)
+    monkeypatch.setattr(backup_vosi, "OUTPUT_DIR", output)
+    monkeypatch.setattr(backup_vosi, "UPLOAD_DIR", uploads)
+    monkeypatch.setattr(backup_vosi, "DATABASES", {})
+
+    with pytest.raises(RuntimeError, match="symbolic link|unsupported file entry"):
+        backup_vosi.main()
+    assert not list(output.glob("vosi-backup-*.tar.gz"))
