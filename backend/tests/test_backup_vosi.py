@@ -132,3 +132,36 @@ def test_backup_verifier_rejects_unknown_manifest_fields(tmp_path):
 
     with pytest.raises(ValueError, match="manifest is invalid"):
         verify_backup(archive_path)
+
+
+def test_backup_rejects_database_directory_instead_of_silently_skipping(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    output = tmp_path / "backups"
+    data.mkdir()
+    invalid_database = data / "agent.sqlite3"
+    invalid_database.mkdir()
+    monkeypatch.setattr(backup_vosi, "DATA_DIR", data)
+    monkeypatch.setattr(backup_vosi, "OUTPUT_DIR", output)
+    monkeypatch.setattr(backup_vosi, "UPLOAD_DIR", data / "account_uploads")
+    monkeypatch.setattr(backup_vosi, "DATABASES", {"agent": invalid_database})
+
+    with pytest.raises(RuntimeError, match="not a regular file"):
+        backup_vosi.main()
+    assert not list(output.glob("vosi-backup-*.tar.gz"))
+
+
+def test_backup_enforces_total_upload_size_before_publishing(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    output = tmp_path / "backups"
+    uploads = data / "account_uploads"
+    uploads.mkdir(parents=True)
+    (uploads / "large.bin").write_bytes(b"12345")
+    monkeypatch.setattr(backup_vosi, "DATA_DIR", data)
+    monkeypatch.setattr(backup_vosi, "OUTPUT_DIR", output)
+    monkeypatch.setattr(backup_vosi, "UPLOAD_DIR", uploads)
+    monkeypatch.setattr(backup_vosi, "DATABASES", {})
+    monkeypatch.setattr(backup_vosi, "MAX_TOTAL_BYTES", 4)
+
+    with pytest.raises(RuntimeError, match="remaining backup size limit"):
+        backup_vosi.main()
+    assert not list(output.glob("vosi-backup-*.tar.gz"))
