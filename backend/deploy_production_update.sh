@@ -58,8 +58,31 @@ docker compose start api
 api_stopped=0
 trap - EXIT
 
+rollback_api() {
+  echo "Rolling back API to the previous image: $previous_image" >&2
+  if ! VOSI_API_IMAGE="$previous_image" docker compose up -d --no-deps --no-build api; then
+    echo "Rollback container recreation failed. Keep traffic disabled and restore the verified backup: $latest_backup" >&2
+    return 1
+  fi
+  for attempt in $(seq 1 30); do
+    if curl --fail --silent --show-error --max-time 5 "https://$VOSI_DOMAIN/health/ready" >/dev/null; then
+      echo "Previous API image is healthy again. Verified backup retained at: $latest_backup" >&2
+      echo "If the new release performed an incompatible migration, restore the verified backup manually." >&2
+      return 0
+    fi
+    sleep 5
+  done
+  echo "Rollback image did not become ready. Keep traffic disabled and follow the documented restore procedure." >&2
+  echo "Verified backup retained at: $latest_backup" >&2
+  return 1
+}
+
 echo "Switching API container to the new release."
-docker compose up -d --no-deps --no-build api
+if ! docker compose up -d --no-deps --no-build api; then
+  echo "New API container recreation failed; attempting rollback." >&2
+  rollback_api || true
+  exit 1
+fi
 
 for attempt in $(seq 1 30); do
   if curl --fail --silent --show-error --max-time 5 "https://$VOSI_DOMAIN/health/ready" >/dev/null; then
@@ -69,20 +92,6 @@ for attempt in $(seq 1 30); do
   sleep 5
 done
 
-echo "New API release did not become ready. Rolling back to $previous_image." >&2
-if ! VOSI_API_IMAGE="$previous_image" docker compose up -d --no-deps --no-build api; then
-  echo "Rollback container recreation failed. Keep traffic disabled and restore the verified backup: $latest_backup" >&2
-  exit 1
-fi
-for attempt in $(seq 1 30); do
-  if curl --fail --silent --show-error --max-time 5 "https://$VOSI_DOMAIN/health/ready" >/dev/null; then
-    echo "Previous API image is healthy again. Verified backup retained at: $latest_backup" >&2
-    echo "If the new release performed an incompatible migration, restore the verified backup manually." >&2
-    exit 1
-  fi
-  sleep 5
-done
-
-echo "Rollback image did not become ready. Keep traffic disabled and follow the documented restore procedure." >&2
-echo "Verified backup retained at: $latest_backup" >&2
+echo "New API release did not become ready." >&2
+rollback_api || true
 exit 1
