@@ -72,6 +72,14 @@ Keep one API replica. SQLite is the supported store in this deployment profile; 
 - The cloud-worker lease API accepts an authenticated `X-VOSI-Account-Token` in multi-tenant mode and scopes claims, heartbeats, results and expired-claim recovery to that account. The external worker must keep its account session and worker token in a secret store; do not share one worker session between accounts.
 - Gmail, WhatsApp, the legacy browser bridge and shared letter-file routes remain disabled in multi-tenant mode until account-specific connector authorization is implemented.
 
+## Failure handling and retries
+
+- OpenAI-compatible provider requests use a 35-second timeout with SDK retries disabled. The configured provider chain is attempted once per unique endpoint/model; failures expose only provider names and exception types, never API keys or raw exception messages.
+- SMTP approval delivery uses a 15-second connection timeout and returns a sanitized gateway error when delivery fails.
+- SQLite connections use a 10-second busy timeout. Persistent lock/contention failures should be investigated rather than retried indefinitely.
+- Cloud-worker leases are bounded to 30–900 seconds. Only low-risk reversible capabilities may be requeued after expiry; claims requiring approval or with ambiguous/high-risk outcomes remain for manual reconciliation.
+- Agent retries are server-controlled, limited to allow-listed idempotent capabilities, at most two attempts, with bounded backoff. The worker-supplied retry flag cannot authorize a retry.
+
 ## Current production limits
 
 - SQLite single-instance only; PostgreSQL migration and multi-instance coordination are not included.
