@@ -109,6 +109,8 @@ jobs:
           assert "docker compose stop api" in script
           assert "trap resume_api_after_backup EXIT" in script
           assert "-printf '%T@ %p\\n'" in script
+          assert "if ! docker compose up -d --no-deps --no-build api; then" in script
+          assert script.count("rollback_api || true") == 2
           PY
       - name: Build production API image
         working-directory: .
