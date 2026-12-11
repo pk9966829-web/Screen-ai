@@ -29,11 +29,14 @@ if [[ -z "$previous_image" || "$previous_image" == "$VOSI_API_IMAGE" ]]; then
   exit 2
 fi
 
-mkdir -p backups
-echo "Creating a pre-update backup using the currently deployed API image."
-VOSI_API_IMAGE="$previous_image" docker compose --profile backup run --rm backup
+echo "Building API release image: $VOSI_API_IMAGE"
+docker compose build api
 
-latest_backup="$(find backups -maxdepth 1 -type f -name 'vosi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+mkdir -p backups
+echo "Creating a pre-update backup using the newly built backup utility."
+docker compose --profile backup run --rm backup
+
+latest_backup="$(find backups -maxdepth 1 -type f -name 'vosi-backup-*.tar.gz' -printf '%T@ %p\\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
 if [[ -z "$latest_backup" ]]; then
   echo "No backup archive was created; update aborted." >&2
   exit 1
