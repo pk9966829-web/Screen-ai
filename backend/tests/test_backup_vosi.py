@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tarfile
 import io
+import os
 
 import pytest
 
@@ -70,6 +71,9 @@ def test_backup_verifier_checks_database_integrity_and_manifest(tmp_path, monkey
     assert result["databases_verified"] == ["agent"]
     assert result["upload_files"] == 0
     assert result["secrets_included"] is False
+    if os.name == "posix":
+        import stat
+        assert stat.S_IMODE(archive.stat().st_mode) == 0o600
 
 
 def test_backup_verifier_rejects_path_traversal(tmp_path):
