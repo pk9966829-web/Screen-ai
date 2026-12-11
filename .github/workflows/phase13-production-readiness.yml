@@ -95,6 +95,7 @@ jobs:
               leaked = forbidden.intersection(environment)
               assert not leaked, f"{service_name} received unnecessary secret variables: {sorted(leaked)}"
           assert "VOSI_CLOUD_WORKER_TOKEN" in worker.get("environment", {})
+          assert services["api"].get("environment", {}).get("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN") == ""
           PY
       - name: Validate update and benchmark command syntax
         run: |
