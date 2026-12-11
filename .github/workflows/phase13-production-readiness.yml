@@ -31,7 +31,7 @@ jobs:
       - name: Run deployment preflight and backup regression tests
         env:
           PYTHONPATH: backend
-        run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py tests/test_operational_health.py
+        run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py backend/tests/test_benchmark_api.py tests/test_operational_health.py tests/test_request_limits.py
       - name: Exercise production preflight command with disposable CI values
         env:
           VOSI_MULTI_TENANT: "true"
@@ -74,8 +74,10 @@ jobs:
           VOSI_SMTP_FROM=ci@cherry-ci.invalid
           EOF
           docker compose config --quiet
-      - name: Validate update script syntax
-        run: bash -n backend/deploy_production_update.sh
+      - name: Validate update and benchmark command syntax
+        run: |
+          bash -n backend/deploy_production_update.sh
+          python backend/benchmark_api.py --help
       - name: Build production API image
         working-directory: .
         run: docker build -f backend/Dockerfile -t cherry-ai-api:phase13 .
