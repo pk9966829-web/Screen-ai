@@ -55,7 +55,10 @@ for attempt in $(seq 1 30); do
 done
 
 echo "New API release did not become ready. Rolling back to $previous_image." >&2
-VOSI_API_IMAGE="$previous_image" docker compose up -d --no-deps --no-build api
+if ! VOSI_API_IMAGE="$previous_image" docker compose up -d --no-deps --no-build api; then
+  echo "Rollback container recreation failed. Keep traffic disabled and restore the verified backup: $latest_backup" >&2
+  exit 1
+fi
 for attempt in $(seq 1 30); do
   if curl --fail --silent --show-error --max-time 5 "https://$VOSI_DOMAIN/health/ready" >/dev/null; then
     echo "Previous API image is healthy again. Verified backup retained at: $latest_backup" >&2
