@@ -61,3 +61,23 @@ def test_audit_retention_removes_events_older_than_ninety_days(tmp_path):
     audit.record("account.session_revoked", actor_id="account-a")
     ids = {event["event_id"] for event in audit.list_events()}
     assert "old-event" not in ids
+
+
+
+def test_identity_session_lifecycle_emits_audit_events_without_credentials(tmp_path):
+    from identity_store import IdentityStore
+
+    store = IdentityStore(tmp_path / "identity-audit.sqlite3")
+    secret = "audit-test-challenge-secret-long-enough"
+    account, code = store.create_account("audit@example.test", "correct horse battery", secret)
+    store.verify_email("audit@example.test", code, secret)
+    _, token = store.login("audit@example.test", "correct horse battery")
+    store.revoke_session(token)
+
+    events = store.audit.list_events()
+    kinds = {event["event_type"] for event in events}
+    assert {"account.email_verified", "account.session_created", "account.session_revoked"} <= kinds
+    serialized = repr(events)
+    assert token not in serialized
+    assert "audit@example.test" not in serialized
+    assert account["user_id"] in serialized
