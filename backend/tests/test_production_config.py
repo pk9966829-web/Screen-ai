@@ -72,3 +72,19 @@ def test_domain_rejects_scheme_port_and_localhost():
         env = valid_environment()
         env["VOSI_DOMAIN"] = domain
         assert any("VOSI_DOMAIN" in error for error in config.validate_environment(env))
+
+
+def test_preflight_environment_reads_dotenv_and_process_values_override(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "VOSI_DOMAIN=api.from-file.example.net\\n"
+        "VOSI_AGENT_TOKEN=file-token-value\\n",
+        encoding="utf-8",
+    )
+    loaded = config.load_preflight_environment(
+        {"VOSI_DOMAIN": "api.from-process.example.net", "VOSI_IDENTITY_CHALLENGE_SECRET": "process-secret"},
+        env_file,
+    )
+    assert loaded["VOSI_DOMAIN"] == "api.from-process.example.net"
+    assert loaded["VOSI_AGENT_TOKEN"] == "file-token-value"
+    assert loaded["VOSI_IDENTITY_CHALLENGE_SECRET"] == "process-secret"
