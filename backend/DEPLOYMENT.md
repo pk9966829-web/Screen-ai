@@ -46,6 +46,16 @@ The Compose profile reads the same `.env` file. Do not use the sample placeholde
    curl https://$VOSI_DOMAIN/health/ready
    ```
 
+## Performance and resource baseline
+
+The API enforces a 16 MB maximum HTTP request body; the screen-image endpoint keeps its stricter 8 MB image limit. Run a repeatable health-path baseline after deployment and after infrastructure changes:
+
+```bash
+python benchmark_api.py --base-url https://$VOSI_DOMAIN --requests 200 --concurrency 8
+```
+
+The benchmark reports p50/p95/p99 latency, throughput, and errors for liveness and readiness only; it does not send prompts, screen images, or user data and is not an AI workload benchmark. Repeat it under comparable load and compare p95/error rate rather than relying on a single run. During a representative workload, use `docker stats --no-stream api` to record container CPU and memory; CI does not impose machine-dependent latency thresholds.
+
 ## Persistence and backups
 
 All application SQLite databases and account screenshots are stored in the `vosi_data` named volume mounted at `/data`. Back up this volume regularly, encrypt backups, and test restores before upgrades. Stop the API or use SQLite's online backup mechanism for consistent snapshots; do not copy a live SQLite database file with an ordinary file copy.
