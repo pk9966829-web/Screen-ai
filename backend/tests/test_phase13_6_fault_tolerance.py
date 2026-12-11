@@ -1,10 +1,14 @@
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException
 
 import database
 import pairing_api
+import cloud_worker
+import companion_brain
+from agent_runtime import AgentRuntime
 
 
 def test_sqlite_connection_uses_bounded_busy_timeout(tmp_path, monkeypatch):
