@@ -19,8 +19,9 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 - Treat backups as confidential because they contain account databases and user uploads even though deployment secret files are excluded. Document a starting 24-hour RPO / four-hour RTO planning target, encrypted off-host storage, 30-day retention, and require timed restore drills to measure actual recovery.
 
 ## 13.4 — Safe update and migration lifecycle
-- Define versioned deployment and database migration behavior.
-- Require health verification after updates and a documented rollback path.
+- Require unique, explicit API image release tags; reject floating `latest`, `local`, and `dev` tags in production configuration.
+- Back up and verify the live data before building/switching an API release; run an HTTPS readiness gate and roll back to the previous image if the new API does not become ready.
+- Keep database migrations additive and backward-compatible within a release; require a verified backup and a rehearsed restore before any destructive migration. The update script does not automatically overwrite live data during rollback.
 - Never auto-update desktop/mobile binaries without platform signing, user consent, and release-channel controls.
 
 ## 13.5 — Performance and resource bounds
