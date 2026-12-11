@@ -1,0 +1,45 @@
+# CHERRY AI Phase 13 — Production Infrastructure and Reliability
+
+Phase 13 makes the existing deployment foundation safer to operate and more predictable under failure. The repository already has a single-node Docker/Caddy deployment, health endpoints, SQLite persistence, and a backup utility. This phase hardens and validates those components rather than replacing them with a different hosting architecture.
+
+## 13.1 — Production deployment readiness
+- Validate production configuration before containers start.
+- Require strict multi-tenant mode, distinct non-placeholder secrets, HTTPS public API/provider endpoints, explicit CORS origins, matching API/domain configuration, and configured SMTP/provider values.
+- Validate Docker Compose configuration in CI and document the operator preflight.
+- Keep the supported deployment model explicit: one API instance with SQLite; no unsupported horizontal scaling claims.
+
+## 13.2 — Monitoring and health checks
+- Separate process liveness from dependency readiness.
+- Add bounded, privacy-safe operational metrics and structured logs without credentials, prompts, screen contents, or personal data.
+- Test degraded dependencies and readiness transitions.
+
+## 13.3 — Backup and disaster recovery
+- Review backup consistency, archive integrity, file permissions, retention, and secret exclusion.
+- Add restore verification and documented recovery-point/recovery-time expectations.
+- Keep off-host encryption and restore drills as operator responsibilities unless an approved storage provider is configured.
+
+## 13.4 — Safe update and migration lifecycle
+- Define versioned deployment and database migration behavior.
+- Require health verification after updates and a documented rollback path.
+- Never auto-update desktop/mobile binaries without platform signing, user consent, and release-channel controls.
+
+## 13.5 — Performance and resource bounds
+- Measure API latency and memory/CPU usage using repeatable tests.
+- Bound expensive requests, background work, uploads, and database operations.
+- Avoid performance changes that weaken account isolation or approval checks.
+
+## 13.6 — Fault tolerance and recovery
+- Test transient provider, SMTP, SQLite, worker, and network failures.
+- Ensure retries are bounded and idempotent; prevent duplicate actions and corrupted task state.
+- Define graceful degradation and restart behavior.
+
+## 13.7 — Final production validation
+- Run full backend, desktop, frontend, Android, container, and security checks on the exact final commit.
+- Review deployment, monitoring, backup/restore, update, performance, and recovery evidence.
+- Clearly separate automated CI evidence from required real-device and real-domain operator checks.
+
+## Completion rule
+
+A subphase is complete only when its implementation, regression tests, documentation, and exact-head CI checks pass. CI does not prove production DNS/TLS, SMTP delivery, physical-device behavior, restore drills, or live-provider reliability. Do not claim those checks passed unless they were actually performed.
+
+Phase 13 remains unmerged until the user requests the merge process.
