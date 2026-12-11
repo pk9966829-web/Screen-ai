@@ -77,7 +77,7 @@ def test_domain_rejects_scheme_port_and_localhost():
 def test_preflight_environment_reads_dotenv_and_process_values_override(tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "VOSI_DOMAIN=api.from-file.example.net\\n"
+        "VOSI_DOMAIN=api.from-file.example.net\n"
         "VOSI_AGENT_TOKEN=file-token-value\\n",
         encoding="utf-8",
     )
