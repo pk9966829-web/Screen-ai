@@ -50,17 +50,21 @@ def verify_backup(archive_path: str | Path) -> dict:
         manifest = json.load(manifest_stream)
         if (
             not isinstance(manifest, dict)
+            or set(manifest) != {"format", "created_at", "databases", "account_uploads_included", "secrets_included"}
+            or type(manifest.get("format")) is not int
             or manifest.get("format") != 1
             or manifest.get("secrets_included") is not False
             or not isinstance(manifest.get("created_at"), str)
+            or not 1 <= len(manifest["created_at"]) <= 64
             or not isinstance(manifest.get("databases"), list)
+            or len(manifest["databases"]) > len(_ALLOWED_DATABASES)
             or not isinstance(manifest.get("account_uploads_included"), bool)
         ):
             raise ValueError("Backup manifest is invalid or does not guarantee secret exclusion.")
 
         declared = set()
         for entry in manifest["databases"]:
-            if not isinstance(entry, dict) or entry.get("name") not in _ALLOWED_DATABASES:
+            if not isinstance(entry, dict) or set(entry) != {"name", "file"} or entry.get("name") not in _ALLOWED_DATABASES:
                 raise ValueError("Backup manifest contains an unsupported database entry.")
             name = entry["name"]
             expected_path = f"databases/{name}.sqlite3"
@@ -101,10 +105,12 @@ def verify_backup(archive_path: str | Path) -> dict:
         upload_directory_present = "vosi/account_uploads" in by_name or bool(upload_members)
         if manifest["account_uploads_included"] != upload_directory_present:
             raise ValueError("Backup upload contents do not match the manifest.")
-        allowed_exact = {"vosi", "vosi/manifest.json", "vosi/databases", "vosi/account_uploads"}
-        allowed_prefixes = ("vosi/databases/", "vosi/account_uploads/")
-        for name in by_name:
-            if name not in allowed_exact and not name.startswith(allowed_prefixes):
+        allowed_directories = {"vosi", "vosi/databases", "vosi/account_uploads"}
+        for name, member in by_name.items():
+            if member.isdir():
+                if name not in allowed_directories and not name.startswith("vosi/account_uploads/"):
+                    raise ValueError("Backup archive contains unexpected directories.")
+            elif name != "vosi/manifest.json" and not name.startswith("vosi/databases/") and not name.startswith("vosi/account_uploads/"):
                 raise ValueError("Backup archive contains unexpected files.")
 
         return {
