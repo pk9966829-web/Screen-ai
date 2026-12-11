@@ -24,11 +24,13 @@ Without stopping writes, SQLite still gives each database a consistent individua
 
 ## Verify a backup
 
+Run the verifier before extracting or restoring any archive:
+
 ```bash
-tar -tzf backups/vosi-backup-*.tar.gz
+python verify_backup_vosi.py backups/vosi-backup-YYYYMMDDTHHMMSS.ffffffZ.tar.gz
 ```
 
-Check for vosi/manifest.json and the expected database files. The utility runs PRAGMA integrity_check on each database snapshot before packaging it.
+The verifier rejects traversal paths, links, special files, undeclared content, oversized entries, invalid manifests, and corrupt SQLite snapshots. It reports only verified database names and upload-file counts. It does not extract files or modify the live data volume. You can also inspect the archive listing with `tar -tzf` after verification.
 
 ## Restore procedure
 
