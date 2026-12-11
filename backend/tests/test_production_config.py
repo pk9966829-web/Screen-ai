@@ -124,3 +124,12 @@ def test_optional_cloud_worker_rejects_placeholder_and_reused_credentials():
     env["VOSI_CLOUD_WORKER_TOKEN"] = env["VOSI_AGENT_TOKEN"]
     errors = config.validate_environment(env)
     assert any("different from the API and identity secrets" in error for error in errors)
+
+
+
+def test_cloud_worker_account_session_cannot_reuse_worker_or_api_secret():
+    env = valid_environment()
+    env["VOSI_CLOUD_WORKER_TOKEN"] = "W" * 48
+    env["VOSI_CLOUD_WORKER_ACCOUNT_TOKEN"] = env["VOSI_CLOUD_WORKER_TOKEN"]
+    errors = config.validate_environment(env)
+    assert any("different from every API, identity, and worker secret" in error for error in errors)
