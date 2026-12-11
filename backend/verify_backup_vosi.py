@@ -28,7 +28,7 @@ def verify_backup(archive_path: str | Path) -> dict:
         total_size = 0
         for member in members:
             path = PurePosixPath(member.name)
-            if "\\\\" in member.name or path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "vosi":
+            if "\\" in member.name or path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "vosi":
                 raise ValueError("Backup archive contains an unsafe path.")
             if member.name in by_name:
                 raise ValueError("Backup archive contains duplicate paths.")
