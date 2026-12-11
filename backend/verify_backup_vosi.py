@@ -28,7 +28,7 @@ def verify_backup(archive_path: str | Path) -> dict:
         total_size = 0
         for member in members:
             path = PurePosixPath(member.name)
-            if path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "vosi":
+            if "\\\\" in member.name or path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "vosi":
                 raise ValueError("Backup archive contains an unsafe path.")
             if member.name in by_name:
                 raise ValueError("Backup archive contains duplicate paths.")
@@ -79,7 +79,7 @@ def verify_backup(archive_path: str | Path) -> dict:
                     while chunk := source.read(1024 * 1024):
                         target.write(chunk)
                 try:
-                    with sqlite3.connect(f"file:{snapshot}?mode=ro", uri=True) as db:
+                    with sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True) as db:
                         integrity = db.execute("PRAGMA integrity_check").fetchone()
                 except sqlite3.DatabaseError as exc:
                     raise ValueError(f"Backup database {name} is not a valid SQLite database.") from exc
@@ -98,7 +98,8 @@ def verify_backup(archive_path: str | Path) -> dict:
             name for name, member in by_name.items()
             if name.startswith("vosi/account_uploads/") and member.isfile()
         ]
-        if manifest["account_uploads_included"] != bool(upload_members):
+        upload_directory_present = "vosi/account_uploads" in by_name or bool(upload_members)
+        if manifest["account_uploads_included"] != upload_directory_present:
             raise ValueError("Backup upload contents do not match the manifest.")
         allowed_prefixes = ("vosi/manifest.json", "vosi/databases/", "vosi/account_uploads/")
         for name in by_name:
