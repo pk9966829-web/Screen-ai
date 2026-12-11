@@ -10,7 +10,7 @@ From the backend directory, after configuring .env:
 docker compose --profile backup run --rm backup
 ```
 
-The archive is written to the host-mounted backups directory with mode 0600. Store a second encrypted copy outside the VM. Do not commit backups to Git.
+The archive is written to the host-mounted backups directory with mode 0600 by a root-owned, network-isolated backup container. Restrict access to the host root/backup operator, transfer it using a controlled privileged process, and store a second encrypted copy outside the VM. Do not commit backups to Git.
 
 For a consistent point-in-time backup across all three independent SQLite databases, briefly stop API writes before running the backup:
 
