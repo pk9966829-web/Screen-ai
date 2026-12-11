@@ -80,4 +80,13 @@ jobs:
           python backend/benchmark_api.py --help
       - name: Build production API image
         working-directory: .
-        run: docker build -f backend/Dockerfile -t cherry-ai-api:phase13 .
+        run: docker build -f backend/Dockerfile -t cherry-ai-api:ci-2026-12-12 .
+      - name: Exercise isolated backup and verifier containers
+        working-directory: backend
+        run: |
+          mkdir -p backups
+          docker compose --profile backup run --rm backup
+          archive_name="$(basename "$(find backups -maxdepth 1 -type f -name 'vosi-backup-*.tar.gz' -print -quit)")"
+          test -n "$archive_name"
+          docker compose --profile backup run --rm --entrypoint python backup verify_backup_vosi.py "/backups/$archive_name"
+          sudo rm -rf backups
