@@ -103,6 +103,21 @@ def validate_environment(environ: dict[str, str] | None = None) -> list[str]:
     if secrets["VOSI_AGENT_TOKEN"] and secrets["VOSI_AGENT_TOKEN"] == secrets["VOSI_IDENTITY_CHALLENGE_SECRET"]:
         errors.append("VOSI_AGENT_TOKEN and VOSI_IDENTITY_CHALLENGE_SECRET must be different secrets.")
 
+    # The cloud worker is optional. If enabled, require a separate strong worker
+    # credential and a dedicated account session; never activate it with a sample value.
+    worker_token = env.get("VOSI_CLOUD_WORKER_TOKEN", "").strip()
+    if worker_token:
+        if not _present_real_value(worker_token) or len(worker_token) < 32:
+            errors.append("VOSI_CLOUD_WORKER_TOKEN must be a unique, non-placeholder secret of at least 32 characters when configured.")
+        if worker_token in secrets.values():
+            errors.append("VOSI_CLOUD_WORKER_TOKEN must be different from the API and identity secrets.")
+        worker_account_token = env.get("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN", "").strip()
+        if not _present_real_value(worker_account_token) or len(worker_account_token) < 32:
+            errors.append("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN must be a dedicated account session of at least 32 characters when the cloud worker is enabled.")
+        worker_id = env.get("VOSI_CLOUD_WORKER_ID", "browser-worker-1").strip()
+        if not worker_id or len(worker_id) > 80:
+            errors.append("VOSI_CLOUD_WORKER_ID must contain between 1 and 80 characters.")
+
     provider_key = env.get("OPENAI_API_KEY", "").strip()
     if not _present_real_value(provider_key):
         errors.append("OPENAI_API_KEY must contain a configured provider credential.")
