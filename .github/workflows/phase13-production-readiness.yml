@@ -101,6 +101,14 @@ jobs:
         run: |
           bash -n backend/deploy_production_update.sh
           python backend/benchmark_api.py --help
+          python - <<'PY'
+          from pathlib import Path
+
+          script = Path("backend/deploy_production_update.sh").read_text(encoding="utf-8")
+          assert "docker compose stop api" in script
+          assert "trap resume_api_after_backup EXIT" in script
+          assert "-printf '%T@ %p\\n'" in script
+          PY
       - name: Build production API image
         working-directory: .
         run: docker build -f backend/Dockerfile -t cherry-ai-api:ci-2026-12-12 .
