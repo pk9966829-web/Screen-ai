@@ -93,6 +93,8 @@ def main() -> int:
         for name, configured in DATABASES.items():
             candidate = configured if configured.is_absolute() else DATA_DIR / configured
             source = _inside_data_dir(candidate, f"{name} database") if candidate.exists() else candidate
+            if candidate.is_symlink():
+                raise RuntimeError(f"{name} database must not be a symbolic link.")
             if source.exists():
                 relative = f"databases/{name}.sqlite3"
                 snapshot_database(source, root / relative)
