@@ -116,6 +116,7 @@ def test_origin_approval_route_denies_capability_outside_its_allowlist(tmp_path,
 
 def test_origin_approval_cannot_cross_account_or_origin_device(tmp_path, monkeypatch):
     agent_api.runtime = AgentRuntime(tmp_path / "phase12-3-owner.db")
+    _origin(monkeypatch)
     task = _task(agent_api.runtime)
     client = _client()
     digest = _digest(client)
