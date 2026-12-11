@@ -31,7 +31,7 @@ jobs:
       - name: Run deployment preflight and backup regression tests
         env:
           PYTHONPATH: backend
-        run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py
+        run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py tests/test_operational_health.py
       - name: Exercise production preflight command with disposable CI values
         env:
           VOSI_MULTI_TENANT: "true"
