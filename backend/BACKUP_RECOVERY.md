@@ -41,3 +41,10 @@ The verifier rejects traversal paths, links, special files, undeclared content, 
 5. Start the API and check /health/ready, account sign-in, chat history, task history and screen history before resuming traffic.
 
 A backup is not proven until a restore has been rehearsed. Run a restore drill before production launch and periodically thereafter. Keep encrypted off-host copies and define a retention policy appropriate to your data.
+
+
+## Data sensitivity and recovery objectives
+
+The `secrets_included: false` manifest flag means deployment secret files and raw provider credentials are not packaged. The archive is **not free of sensitive data**: it contains application databases (including password hashes, session-token hashes, account records, and task history) and may contain private account uploads. Treat every archive as confidential, restrict access, and encrypt it before copying it off the VM.
+
+A practical starting policy for a single-node deployment is one encrypted off-host backup every 24 hours with 30-day retention. That schedule gives at most a 24-hour recovery point objective (RPO) only when the backup completes and is monitored. A four-hour recovery time objective (RTO) may be used as an initial planning target, but it is not guaranteed until a timed restore drill demonstrates it. Record the actual measured restore time and adjust the target to the tested result.
