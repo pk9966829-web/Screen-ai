@@ -4,6 +4,7 @@ import validate_production_config as config
 def valid_environment():
     return {
         "VOSI_MULTI_TENANT": "true",
+        "VOSI_API_IMAGE": "cherry-ai-api:v1.2.3",
         "VOSI_DOMAIN": "api.cherry.example.net",
         "VOSI_PUBLIC_API_URL": "https://api.cherry.example.net",
         "VOSI_AGENT_TOKEN": "A" * 48,
@@ -78,7 +79,7 @@ def test_preflight_environment_reads_dotenv_and_process_values_override(tmp_path
     env_file = tmp_path / ".env"
     env_file.write_text(
         "VOSI_DOMAIN=api.from-file.example.net\n"
-        "VOSI_AGENT_TOKEN=file-token-value\\n",
+        "VOSI_AGENT_TOKEN=file-token-value\n",
         encoding="utf-8",
     )
     loaded = config.load_preflight_environment(
@@ -88,3 +89,12 @@ def test_preflight_environment_reads_dotenv_and_process_values_override(tmp_path
     assert loaded["VOSI_DOMAIN"] == "api.from-process.example.net"
     assert loaded["VOSI_AGENT_TOKEN"] == "file-token-value"
     assert loaded["VOSI_IDENTITY_CHALLENGE_SECRET"] == "process-secret"
+
+
+
+def test_production_image_requires_explicit_non_mutable_release_tag():
+    env = valid_environment()
+    assert config.validate_environment(env) == []
+    for image in ("cherry-ai-api:latest", "cherry-ai-api:local", "cherry-ai-api", "replace_with_image:tag"):
+        env["VOSI_API_IMAGE"] = image
+        assert any("VOSI_API_IMAGE" in error for error in config.validate_environment(env))
