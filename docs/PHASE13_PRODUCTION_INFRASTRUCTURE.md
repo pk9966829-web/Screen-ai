@@ -9,9 +9,9 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 - Keep the supported deployment model explicit: one API instance with SQLite; no unsupported horizontal scaling claims.
 
 ## 13.2 — Monitoring and health checks
-- Separate process liveness from dependency readiness.
-- Add bounded, privacy-safe operational metrics and structured logs without credentials, prompts, screen contents, or personal data.
-- Test degraded dependencies and readiness transitions.
+- Separate process liveness from dependency readiness; readiness probes perform read-only database checks and never run schema initialization on each poll.
+- Emit bounded JSON request telemetry using route templates, status, duration, and validated request IDs; omit query strings, bodies, credentials, screen contents, and personal data.
+- Test degraded storage, safe error responses, probe independence, and log privacy.
 
 ## 13.3 — Backup and disaster recovery
 - Review backup consistency, archive integrity, file permissions, retention, and secret exclusion.
