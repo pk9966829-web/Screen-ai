@@ -7,7 +7,6 @@ import os
 import shutil
 import sqlite3
 import sys
-import tarfile
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
