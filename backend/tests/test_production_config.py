@@ -1,0 +1,74 @@
+import validate_production_config as config
+
+
+def valid_environment():
+    return {
+        "VOSI_MULTI_TENANT": "true",
+        "VOSI_DOMAIN": "api.cherry.example.net",
+        "VOSI_PUBLIC_API_URL": "https://api.cherry.example.net",
+        "VOSI_AGENT_TOKEN": "A" * 48,
+        "VOSI_IDENTITY_CHALLENGE_SECRET": "B" * 48,
+        "OPENAI_API_KEY": "sk-live-provider-key",
+        "OPENAI_BASE_URL": "https://api.openai.com/v1",
+        "VOSI_MODEL": "gpt-6",
+        "VOSI_SMTP_HOST": "smtp.mailhost.net",
+        "VOSI_SMTP_PORT": "587",
+        "VOSI_SMTP_USERNAME": "mailer",
+        "VOSI_SMTP_PASSWORD": "mail-password-value",
+        "VOSI_SMTP_FROM": "no-reply@cherry.example.net",
+        "VOSI_CORS_ORIGINS": "https://app.cherry.example.net,tauri://localhost",
+    }
+
+
+def test_valid_production_environment_passes_without_mutating_values():
+    env = valid_environment()
+    before = dict(env)
+    assert config.validate_environment(env) == []
+    assert env == before
+
+
+def test_missing_and_placeholder_secrets_are_rejected_without_echoing_them():
+    env = valid_environment()
+    env["VOSI_AGENT_TOKEN"] = "replace_with_a_long_random_secret"
+    errors = config.validate_environment(env)
+    assert any("VOSI_AGENT_TOKEN" in error for error in errors)
+    assert all("replace_with_a_long_random_secret" not in error for error in errors)
+
+
+def test_public_api_origin_must_be_https_and_match_deployment_domain():
+    env = valid_environment()
+    env["VOSI_PUBLIC_API_URL"] = "http://other.example.net"
+    errors = config.validate_environment(env)
+    assert any("VOSI_PUBLIC_API_URL" in error for error in errors)
+
+
+def test_wildcard_and_insecure_browser_origins_are_rejected():
+    env = valid_environment()
+    env["VOSI_CORS_ORIGINS"] = "*,http://app.cherry.example.net"
+    errors = config.validate_environment(env)
+    assert any("VOSI_CORS_ORIGINS" in error for error in errors)
+
+
+def test_production_requires_multi_tenant_mode_and_distinct_secrets():
+    env = valid_environment()
+    env["VOSI_MULTI_TENANT"] = "false"
+    env["VOSI_IDENTITY_CHALLENGE_SECRET"] = env["VOSI_AGENT_TOKEN"]
+    errors = config.validate_environment(env)
+    assert any("VOSI_MULTI_TENANT" in error for error in errors)
+    assert any("different secrets" in error for error in errors)
+
+
+def test_invalid_smtp_port_and_insecure_provider_url_are_rejected():
+    env = valid_environment()
+    env["VOSI_SMTP_PORT"] = "70000"
+    env["OPENAI_BASE_URL"] = "http://api.openai.com/v1"
+    errors = config.validate_environment(env)
+    assert any("VOSI_SMTP_PORT" in error for error in errors)
+    assert any("OPENAI_BASE_URL" in error for error in errors)
+
+
+def test_domain_rejects_scheme_port_and_localhost():
+    for domain in ("https://api.example.net", "api.example.net:8443", "localhost"):
+        env = valid_environment()
+        env["VOSI_DOMAIN"] = domain
+        assert any("VOSI_DOMAIN" in error for error in config.validate_environment(env))
