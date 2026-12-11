@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
@@ -13,9 +12,22 @@ from urllib.request import Request, urlopen
 
 
 def validate_base_url(base_url: str) -> str:
-    parsed = urlsplit(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError("base_url must be an HTTP(S) origin without embedded credentials.")
+    try:
+        parsed = urlsplit(base_url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("base_url must be a valid HTTP(S) origin.") from exc
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or port not in (None, 80, 443)
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("base_url must be an HTTP(S) origin without credentials, path, or query.")
     if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("Remote benchmark targets must use HTTPS.")
     return base_url.rstrip("/")
@@ -55,7 +67,7 @@ def measure_endpoint(
         raise ValueError("requests must be an integer between 1 and 10000.")
     if type(concurrency) is not int or not 1 <= concurrency <= 64:
         raise ValueError("concurrency must be an integer between 1 and 64.")
-    if not 0 < timeout <= 30:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
         raise ValueError("timeout must be between 0 and 30 seconds.")
 
     started = time.perf_counter()
