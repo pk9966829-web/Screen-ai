@@ -27,10 +27,10 @@ Without stopping writes, SQLite still gives each database a consistent individua
 Run the verifier before extracting or restoring any archive:
 
 ```bash
-python verify_backup_vosi.py backups/vosi-backup-YYYYMMDDTHHMMSS.ffffffZ.tar.gz
+docker compose --profile backup run --rm --entrypoint python backup verify_backup_vosi.py /backups/vosi-backup-YYYYMMDDTHHMMSS.ffffffZ.tar.gz
 ```
 
-The verifier rejects traversal paths, links, special files, undeclared content, oversized entries, invalid manifests, and corrupt SQLite snapshots. It reports only verified database names and upload-file counts. It does not extract files or modify the live data volume. You can also inspect the archive listing with `tar -tzf` after verification.
+The verifier rejects traversal paths, links, special files, undeclared content, oversized entries, invalid manifests, and corrupt SQLite snapshots. It reports only verified database names and upload-file counts. It does not extract files or modify the live data volume. The backup container runs isolated with no network, a read-only data mount, a read-only root filesystem, and a dedicated writable backup mount. Run verification inside that container so the host-root-owned mode-0600 archive does not need to be made world-readable:
 
 ## Restore procedure
 
