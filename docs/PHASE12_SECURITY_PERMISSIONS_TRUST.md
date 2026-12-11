@@ -27,5 +27,12 @@ Phase 12 strengthens account boundaries, device authorization, action consent, c
 - Bound retention and prevent credentials, private payloads, or unnecessary personal data from entering audit records.
 - Run full repository validation plus targeted threat-model regression and document any platform-specific manual checks.
 
+### 12.5 audit controls and validation notes
+- Persist only allow-listed event types, opaque account/device identifiers, outcomes, and timestamps; never accept arbitrary event metadata.
+- Apply a 90-day retention window, a 10,000-event storage ceiling, and bounded audit queries.
+- Audit account verification/session lifecycle and explicit device pairing/linking/revocation events.
+- CI validates audit-store privacy, allow-list enforcement, retention, query bounds, and identity session event emission.
+- Manual follow-up: verify Android unlink/revoke behavior and Windows desktop pairing/revocation on physical devices; CI cannot prove those real-device flows.
+
 ## Phase 12 completion rule
 A subphase is complete only after code review and relevant automated checks pass on the exact latest commit. CI does not substitute for manual device/platform checks where those are explicitly required. Phase 12 remains unmerged until the user requests the merge process.
