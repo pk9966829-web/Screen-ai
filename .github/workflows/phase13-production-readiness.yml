@@ -32,6 +32,23 @@ jobs:
         env:
           PYTHONPATH: backend
         run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py
+      - name: Exercise production preflight command with disposable CI values
+        env:
+          VOSI_MULTI_TENANT: "true"
+          VOSI_DOMAIN: api.cherry-ci.invalid
+          VOSI_PUBLIC_API_URL: https://api.cherry-ci.invalid
+          VOSI_AGENT_TOKEN: ci-agent-token-not-for-deployment-000000000000
+          VOSI_IDENTITY_CHALLENGE_SECRET: ci-identity-secret-not-for-deployment-000000
+          OPENAI_API_KEY: ci-provider-placeholder-value
+          OPENAI_BASE_URL: https://api.openai.com/v1
+          VOSI_MODEL: gpt-6
+          VOSI_SMTP_HOST: mail.cherry-ci.invalid
+          VOSI_SMTP_PORT: "587"
+          VOSI_SMTP_USERNAME: ci-user
+          VOSI_SMTP_PASSWORD: ci-password-not-for-deployment
+          VOSI_SMTP_FROM: ci@cherry-ci.invalid
+          VOSI_CORS_ORIGINS: https://app.cherry-ci.invalid,tauri://localhost
+        run: python backend/validate_production_config.py
 
   compose-validation:
     name: Production Docker Compose validation
