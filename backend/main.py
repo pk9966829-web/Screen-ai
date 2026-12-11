@@ -1,6 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from typing import Optional
 from pathlib import Path
@@ -16,7 +16,19 @@ from email.mime.text import MIMEText
 from docx import Document
 from docx.shared import Inches, Pt
 
+from request_limits import RequestBodyTooLarge, RequestSizeLimitMiddleware
+
+MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024
 app = FastAPI(title="VOSI Screen AI")
+app.add_middleware(RequestSizeLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
+
+
+@app.exception_handler(RequestBodyTooLarge)
+async def request_body_too_large_handler(request: Request, exc: RequestBodyTooLarge):
+    return JSONResponse(
+        status_code=413,
+        content={"detail": "Request body exceeds the 16 MB limit."},
+    )
 
 # Gmail access is handled locally by this backend; no VOSI AI provider is used.
 import os
