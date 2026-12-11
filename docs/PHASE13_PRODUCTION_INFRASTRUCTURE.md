@@ -31,9 +31,10 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 - Preserve existing bounded task/agent payloads and avoid performance changes that weaken account isolation or approval checks.
 
 ## 13.6 — Fault tolerance and recovery
-- Test transient provider, SMTP, SQLite, worker, and network failures.
-- Ensure retries are bounded and idempotent; prevent duplicate actions and corrupted task state.
-- Define graceful degradation and restart behavior.
+- Keep provider requests, SMTP, and SQLite waits bounded; disable hidden SDK retries and fail over once per unique provider endpoint/model.
+- Test sanitized provider/SMTP failures, SQLite busy-timeout configuration, and ambiguous expired worker claims.
+- Requeue only low-risk reversible worker actions; keep approval-gated or ambiguous claims for reconciliation. Preserve server-controlled idempotency and two-attempt retry ceilings.
+- Document graceful degradation: local/device features remain available when AI providers fail, and email/worker failures do not falsely report successful actions.
 
 ## 13.7 — Final production validation
 - Run full backend, desktop, frontend, Android, container, and security checks on the exact final commit.
