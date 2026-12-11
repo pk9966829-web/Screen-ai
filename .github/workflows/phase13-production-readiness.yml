@@ -39,7 +39,7 @@ jobs:
           VOSI_PUBLIC_API_URL: https://api.cherry-ci.invalid
           VOSI_AGENT_TOKEN: ci-agent-token-not-for-deployment-000000000000
           VOSI_IDENTITY_CHALLENGE_SECRET: ci-identity-secret-not-for-deployment-000000
-          OPENAI_API_KEY: ci-provider-placeholder-value
+          OPENAI_API_KEY: ci-provider-key-no-live-access
           OPENAI_BASE_URL: https://api.openai.com/v1
           VOSI_MODEL: gpt-6
           VOSI_SMTP_HOST: mail.cherry-ci.invalid
