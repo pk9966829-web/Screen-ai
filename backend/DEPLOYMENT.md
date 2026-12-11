@@ -37,7 +37,7 @@ The Compose profile reads the same `.env` file. Do not use the sample placeholde
    ```bash
    docker compose up -d --build
    ```
-8. For later API updates, set a new `VOSI_API_IMAGE` tag in `.env` and run `bash deploy_production_update.sh`. The script verifies configuration, takes and validates a backup using the currently running image, builds the new tag, switches the API, checks HTTPS readiness, and rolls back to the previous image if readiness fails. It never automatically restores or deletes database data.
+8. For later API updates, set a new `VOSI_API_IMAGE` tag in `.env` and run `bash deploy_production_update.sh`. The script verifies configuration, takes and validates a backup using the currently running image, builds the new tag, switches the API, checks HTTPS readiness, and rolls back to the previous image if readiness fails. It never automatically restores or deletes database data. It updates only the API container; desktop and Android releases remain separate signed, user-approved release processes. Database changes must remain additive/backward-compatible until a separately versioned migration and restore process is validated.
 9. Check status and readiness:
 
    ```bash
