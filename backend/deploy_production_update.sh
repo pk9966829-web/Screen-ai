@@ -33,15 +33,30 @@ echo "Building API release image: $VOSI_API_IMAGE"
 docker compose build api
 
 mkdir -p backups
+echo "Pausing API writes for a cross-database consistent pre-update backup."
+api_stopped=0
+resume_api_after_backup() {
+  if [[ "$api_stopped" == "1" ]]; then
+    docker compose start api || echo "WARNING: the previous API container could not be restarted automatically." >&2
+  fi
+}
+trap resume_api_after_backup EXIT
+
+docker compose stop api
+api_stopped=1
 echo "Creating a pre-update backup using the newly built backup utility."
 docker compose --profile backup run --rm backup
 
-latest_backup="$(find backups -maxdepth 1 -type f -name 'vosi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+latest_backup="$(find backups -maxdepth 1 -type f -name 'vosi-backup-*.tar.gz' -printf '%T@ %p\\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
 if [[ -z "$latest_backup" ]]; then
   echo "No backup archive was created; update aborted." >&2
   exit 1
 fi
 docker compose --profile backup run --rm --entrypoint python backup verify_backup_vosi.py "/backups/$(basename "$latest_backup")"
+
+docker compose start api
+api_stopped=0
+trap - EXIT
 
 echo "Switching API container to the new release."
 docker compose up -d --no-deps --no-build api
