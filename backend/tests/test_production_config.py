@@ -98,3 +98,29 @@ def test_production_image_requires_explicit_non_mutable_release_tag():
     for image in ("cherry-ai-api:latest", "cherry-ai-api:local", "cherry-ai-api", "replace_with_image:tag"):
         env["VOSI_API_IMAGE"] = image
         assert any("VOSI_API_IMAGE" in error for error in config.validate_environment(env))
+
+
+
+def test_optional_cloud_worker_requires_dedicated_strong_credentials_when_enabled():
+    env = valid_environment()
+    # Leaving the optional worker credential unset keeps the worker API disabled.
+    assert config.validate_environment(env) == []
+
+    env["VOSI_CLOUD_WORKER_TOKEN"] = "W" * 48
+    errors = config.validate_environment(env)
+    assert any("VOSI_CLOUD_WORKER_ACCOUNT_TOKEN" in error for error in errors)
+
+    env["VOSI_CLOUD_WORKER_ACCOUNT_TOKEN"] = "S" * 48
+    assert config.validate_environment(env) == []
+
+
+def test_optional_cloud_worker_rejects_placeholder_and_reused_credentials():
+    env = valid_environment()
+    env["VOSI_CLOUD_WORKER_TOKEN"] = "replace_with_a_separate_worker_secret"
+    env["VOSI_CLOUD_WORKER_ACCOUNT_TOKEN"] = "account-session-token-value-long-enough"
+    errors = config.validate_environment(env)
+    assert any("VOSI_CLOUD_WORKER_TOKEN" in error for error in errors)
+
+    env["VOSI_CLOUD_WORKER_TOKEN"] = env["VOSI_AGENT_TOKEN"]
+    errors = config.validate_environment(env)
+    assert any("different from the API and identity secrets" in error for error in errors)
