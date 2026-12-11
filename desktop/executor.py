@@ -1316,10 +1316,15 @@ class DesktopExecutor:
             elif specification.get("kind") == "screen_observe":
                 local_result = self._dispatch_approved_screen_observation()
             elif specification.get("kind") == "screen_capture_ocr":
+                from desktop.screen_context import ScreenContextError, _read_foreground_window_metadata
                 from desktop.screen_vision import ScreenVisionError, capture_foreground_ocr
                 try:
-                    local_result = capture_foreground_ocr()
-                except ScreenVisionError as exc:
+                    # Supply trustworthy foreground identity to the privacy guard.
+                    # The OCR adapter independently rechecks the foreground title
+                    # and HWND after consent to prevent stale metadata from bypassing it.
+                    foreground_metadata = _read_foreground_window_metadata()
+                    local_result = capture_foreground_ocr(foreground_metadata)
+                except (ScreenVisionError, ScreenContextError) as exc:
                     raise UnsupportedCapability(str(exc)) from exc
             elif specification.get("kind") == "screen_inspect_elements":
                 from desktop.ui_automation import UIAutomationError, inspect_foreground_elements
