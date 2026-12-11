@@ -6,6 +6,9 @@ from typing import Optional
 from pathlib import Path
 from uuid import uuid4
 from datetime import datetime
+import json
+import logging
+import time
 import re
 import base64
 import hashlib
@@ -606,6 +609,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_operational_logger = logging.getLogger("cherry_ai.operational")
+_operational_logger.setLevel(logging.INFO)
+
+
+@app.middleware("http")
+async def operational_request_log(request: Request, call_next):
+    """Emit bounded JSON request telemetry without logging user data or query strings."""
+    supplied_id = request.headers.get("x-request-id", "")
+    request_id = supplied_id if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", supplied_id) else uuid4().hex
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        route = request.scope.get("route")
+        route_template = getattr(route, "path", "unmatched")
+        _operational_logger.info(json.dumps({
+            "event": "http_request",
+            "request_id": request_id,
+            "method": request.method,
+            "route": route_template,
+            "status_code": status_code,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        }, separators=(",", ":"), sort_keys=True))
+
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
 LETTER_DIR = Path.home() / "Documents" / "VOSI" / "Letters"
@@ -719,9 +750,10 @@ def health_live():
 def health_ready():
     """Verify persistent stores and required production security configuration."""
     try:
-        from database import initialize_database, get_connection
+        from database import get_connection
 
-        initialize_database()
+        # ScreenPipeline initializes the schema once at process startup. A readiness
+        # probe must be read-only and must not run migrations/DDL on every poll.
         with get_connection() as db:
             db.execute("SELECT 1")
         with agent_runtime._connect() as db:
