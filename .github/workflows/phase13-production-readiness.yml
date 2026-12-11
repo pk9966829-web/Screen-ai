@@ -74,6 +74,28 @@ jobs:
           VOSI_SMTP_FROM=ci@cherry-ci.invalid
           EOF
           docker compose config --quiet
+          docker compose config --format json > /tmp/cherry-compose.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path("/tmp/cherry-compose.json").read_text(encoding="utf-8"))
+          services = config["services"]
+          backup = services["backup"]
+          worker = services["cloud-browser-worker"]
+          forbidden = {
+              "OPENAI_API_KEY",
+              "VOSI_SMTP_PASSWORD",
+              "VOSI_AGENT_TOKEN",
+              "VOSI_IDENTITY_CHALLENGE_SECRET",
+          }
+          for service_name, service in (("backup", backup), ("cloud-browser-worker", worker)):
+              assert "env_file" not in service, f"{service_name} must not inherit the full production .env"
+              environment = service.get("environment", {})
+              leaked = forbidden.intersection(environment)
+              assert not leaked, f"{service_name} received unnecessary secret variables: {sorted(leaked)}"
+          assert "VOSI_CLOUD_WORKER_TOKEN" in worker.get("environment", {})
+          PY
       - name: Validate update and benchmark command syntax
         run: |
           bash -n backend/deploy_production_update.sh
