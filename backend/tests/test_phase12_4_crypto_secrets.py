@@ -63,7 +63,7 @@ def test_oversized_profile_ciphertext_is_rejected_before_decode():
     assert error.value.status_code == 422
 
 
-def test_non_finite_nested_json_values_are_rejected():
+def test_unrecognized_nested_metadata_is_rejected_before_persistence():
     envelope = _valid_envelope()
     envelope["metadata"] = float("nan")
     with pytest.raises(HTTPException) as error:
