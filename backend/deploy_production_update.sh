@@ -40,8 +40,6 @@ if [[ -z "$latest_backup" ]]; then
 fi
 python verify_backup_vosi.py "$latest_backup"
 
-echo "Building API release image: $VOSI_API_IMAGE"
-docker compose build api
 echo "Switching API container to the new release."
 docker compose up -d --no-deps --no-build api
 
