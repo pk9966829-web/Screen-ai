@@ -9,11 +9,8 @@ import pairing_api
 
 def test_sqlite_connection_uses_bounded_busy_timeout(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DATABASE_PATH", tmp_path / "busy-timeout.sqlite3")
-    connection = database.get_connection()
-    try:
+    with database.get_connection() as connection:
         assert connection.execute("PRAGMA busy_timeout").fetchone()[0] == 10_000
-    finally:
-        connection.close()
 
 
 def test_smtp_timeout_is_bounded_and_failure_message_does_not_leak_credentials(monkeypatch):
