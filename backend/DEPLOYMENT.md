@@ -1,6 +1,18 @@
-# VOSI single-node production deployment
+# CHERRY AI single-node production deployment
 
 This is the first production deployment profile for a **single API instance**. It uses persistent SQLite databases and a persistent account-upload volume. It is not a horizontally scalable PostgreSQL deployment.
+
+## Production preflight
+
+Before starting the stack, copy `.env.production.example` to `.env` in this directory and replace every placeholder. Then run the dependency-free configuration gate:
+
+```bash
+python validate_production_config.py
+```
+
+Run it from the `backend/` directory. It checks strict multi-tenant mode, real DNS/HTTPS origins, matching public API and deployment hostnames, distinct high-entropy secrets, provider configuration, SMTP delivery, and explicit CORS origins. It never prints secret values. The command must exit successfully before deployment.
+
+The Compose profile reads the same `.env` file. Do not use the sample placeholder values in a live deployment.
 
 ## What the stack provides
 
@@ -16,15 +28,16 @@ This is the first production deployment profile for a **single API instance**. I
 
 1. Provision a Linux VM with Docker Engine and the Docker Compose plugin.
 2. Point the DNS A/AAAA record for `VOSI_DOMAIN` to the VM. Allow inbound TCP ports 80 and 443 (and UDP 443 for HTTP/3).
-3. Copy `.env.production.example` to `.env` in this directory and replace every placeholder. Use a long random `VOSI_AGENT_TOKEN`, a separate random `VOSI_IDENTITY_CHALLENGE_SECRET` of at least 32 characters, a real AI provider key, and SMTP credentials.
-4. Set `VOSI_DOMAIN` and `VOSI_CORS_ORIGINS` to your real API domain and exact frontend origins. Never use `*` in production.
-5. Ensure the desktop and mobile clients send `X-VOSI-Account-Token` when calling legacy `/ask`, `/screen`, `/history`, `/workflow`, `/state`, `/task`, `/awareness`, and companion-memory routes. Do not launch hosted multi-user traffic until this client integration has been tested.
-6. Start the stack:
+3. Copy `.env.production.example` to `.env` in this directory and configure real values. Use a long random `VOSI_AGENT_TOKEN`, a separate random `VOSI_IDENTITY_CHALLENGE_SECRET` of at least 32 characters, a real AI provider key, and SMTP credentials.
+4. Set `VOSI_DOMAIN` and `VOSI_CORS_ORIGINS` to the real API domain and exact frontend origins. Never use `*` in production.
+5. Run `python validate_production_config.py` and resolve every error before proceeding.
+6. Ensure the desktop and mobile clients send `X-VOSI-Account-Token` when calling legacy `/ask`, `/screen`, `/history`, `/workflow`, `/state`, `/task`, `/awareness`, and companion-memory routes. Do not launch hosted multi-user traffic until this client integration has been tested.
+7. Start the stack:
 
    ```bash
    docker compose up -d --build
    ```
-7. Check status and readiness:
+8. Check status and readiness:
 
    ```bash
    docker compose ps
@@ -61,7 +74,7 @@ Keep one API replica. SQLite is the supported store in this deployment profile; 
 
 The web-to-Android QR flow is registered at `/identity/pairing` and requires an already verified CHERRY AI account on the web side.
 
-- Set `VOSI_PUBLIC_API_URL` to the public API origin (for example, `https://api.example.com`). It must be reachable from the Android phone and from the browser used to open the approval email.
+- Set `VOSI_PUBLIC_API_URL` to the public API origin. It must be reachable from the Android phone and from the browser used to open the approval email.
 - Keep the existing SMTP variables configured. The API sends a device-approval email after the QR is scanned.
 - The frontend must be served from an origin listed in `VOSI_CORS_ORIGINS`. Configure its API URL in the web pairing panel; production deployments must use HTTPS.
 - The QR credential expires after 2 minutes and can be scanned once. The email approval expires after 5 minutes. Opening the approval page is read-only; the owner must press **Approve device** or **Deny**.
