@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 def validate_base_url(base_url: str) -> str:
     try:
         parsed = urlsplit(base_url)
-        port = parsed.port
+        _ = parsed.port
     except ValueError as exc:
         raise ValueError("base_url must be a valid HTTP(S) origin.") from exc
     if (
@@ -22,7 +22,6 @@ def validate_base_url(base_url: str) -> str:
         or not parsed.hostname
         or parsed.username
         or parsed.password
-        or port not in (None, 80, 443)
         or parsed.path not in ("", "/")
         or parsed.query
         or parsed.fragment
