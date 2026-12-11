@@ -64,14 +64,23 @@ services:
     volumes:
       - vosi_data:/data:ro
       - ./backups:/backups
+    user: "0:0"
     read_only: true
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
     tmpfs:
       - /tmp:size=64m,mode=1777
     # Bypass the API entrypoint: /data is intentionally mounted read-only.
     entrypoint: ["python"]
     command: ["backup_vosi.py"]
-    networks:
-      - private
 
   cloud-browser-worker:
     profiles: ["cloud-worker"]
