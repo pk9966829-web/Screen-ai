@@ -29,6 +29,11 @@ def test_benchmark_rejects_remote_plain_http_and_embedded_credentials():
         validate_base_url("http://api.example.test")
     with pytest.raises(ValueError):
         validate_base_url("https://user:password@api.example.test")
+    with pytest.raises(ValueError):
+        validate_base_url("https://api.example.test/path")
+    with pytest.raises(ValueError):
+        validate_base_url("https://api.example.test?token=secret")
+    assert validate_base_url("http://127.0.0.1:8001") == "http://127.0.0.1:8001"
 
 
 def test_benchmark_parameter_bounds_are_enforced():
