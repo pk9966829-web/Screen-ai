@@ -4,7 +4,7 @@ This is the first production deployment profile for a **single API instance**. I
 
 ## Production preflight
 
-Before starting the stack, copy `.env.production.example` to `.env` in this directory and replace every placeholder. Then run the dependency-free configuration gate:
+Before starting the stack, copy `.env.production.example` to `.env` in this directory and replace every placeholder. Then run the production configuration gate (the validator reads `.env` and lets exported process values override it):
 
 ```bash
 python validate_production_config.py
@@ -12,7 +12,7 @@ python validate_production_config.py
 
 Run it from the `backend/` directory. It checks strict multi-tenant mode, real DNS/HTTPS origins, matching public API and deployment hostnames, distinct high-entropy secrets, provider configuration, SMTP delivery, and explicit CORS origins. It never prints secret values. The command must exit successfully before deployment.
 
-The Compose profile reads the same `.env` file. Do not use the sample placeholder values in a live deployment.
+The Compose profile reads the same `.env` file. Do not use the sample placeholder values in a live deployment. Set `VOSI_API_IMAGE` to a unique release tag for every deployment; `latest`, `local`, and `dev` are rejected.
 
 ## What the stack provides
 
@@ -32,12 +32,13 @@ The Compose profile reads the same `.env` file. Do not use the sample placeholde
 4. Set `VOSI_DOMAIN` and `VOSI_CORS_ORIGINS` to the real API domain and exact frontend origins. Never use `*` in production.
 5. Run `python validate_production_config.py` and resolve every error before proceeding.
 6. Ensure the desktop and mobile clients send `X-VOSI-Account-Token` when calling legacy `/ask`, `/screen`, `/history`, `/workflow`, `/state`, `/task`, `/awareness`, and companion-memory routes. Do not launch hosted multi-user traffic until this client integration has been tested.
-7. Start the stack:
+7. For the first deployment only, start the stack with the versioned image tag:
 
    ```bash
    docker compose up -d --build
    ```
-8. Check status and readiness:
+8. For later API updates, set a new `VOSI_API_IMAGE` tag in `.env` and run `bash deploy_production_update.sh`. The script verifies configuration, takes and validates a backup using the currently running image, builds the new tag, switches the API, checks HTTPS readiness, and rolls back to the previous image if readiness fails. It never automatically restores or deletes database data.
+10. Check status and readiness:
 
    ```bash
    docker compose ps
