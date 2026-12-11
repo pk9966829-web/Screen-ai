@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from verify_backup_vosi import verify_backup
+
 DATA_DIR = Path(os.getenv("VOSI_BACKUP_DATA_DIR", "/data")).resolve()
 OUTPUT_DIR = Path(os.getenv("VOSI_BACKUP_OUTPUT_DIR", "/backups")).resolve()
 UPLOAD_DIR = Path(os.getenv("VOSI_ACCOUNT_UPLOAD_DIR", str(DATA_DIR / "account_uploads")))
@@ -115,6 +117,7 @@ def main() -> int:
                 base_dir=root.name,
             )
             os.chmod(archive_path, 0o600)
+            verify_backup(archive_path)
             os.replace(archive_path, archive)
         finally:
             Path(str(temporary_archive.with_suffix("").with_suffix("")) + ".tar.gz").unlink(missing_ok=True)
