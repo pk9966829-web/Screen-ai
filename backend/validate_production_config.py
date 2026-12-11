@@ -1,13 +1,16 @@
 """Fail-fast validation for the single-node multi-tenant production profile.
 
-This module validates configuration without printing or returning secret values.
-It is intentionally dependency-free so it can run before Docker is started.
+This module reads backend/.env plus process overrides without printing or returning
+secret values. It can run before Docker is started.
 """
 from __future__ import annotations
 
 import os
 import re
 import sys
+from pathlib import Path
+
+from dotenv import dotenv_values
 from urllib.parse import urlsplit
 
 
@@ -116,8 +119,21 @@ def validate_environment(environ: dict[str, str] | None = None) -> list[str]:
     return errors
 
 
+def load_preflight_environment(environ: dict[str, str] | None = None, env_file: str | Path | None = None) -> dict[str, str]:
+    """Read backend/.env, then let explicitly exported process values take precedence."""
+    path = Path(env_file) if env_file is not None else Path(__file__).resolve().with_name(".env")
+    file_values = {
+        key: str(value)
+        for key, value in dotenv_values(path).items()
+        if value is not None
+    }
+    process_values = os.environ if environ is None else environ
+    file_values.update({key: str(value) for key, value in process_values.items()})
+    return file_values
+
+
 def main() -> int:
-    errors = validate_environment()
+    errors = validate_environment(load_preflight_environment())
     if errors:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
