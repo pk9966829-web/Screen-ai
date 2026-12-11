@@ -6,7 +6,8 @@ on:
       - feature/phase13-production-infrastructure-reliability
   pull_request:
     branches:
-      - feature/phase13-production-infrastructure-reliability
+      - feature/phase12-security-permissions-trust
+      - main
   workflow_dispatch:
 
 permissions:
