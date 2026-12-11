@@ -20,7 +20,7 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 
 ## 13.4 — Safe update and migration lifecycle
 - Require unique, explicit API image release tags; reject floating `latest`, `local`, and `dev` tags in production configuration.
-- Build the new API image while the old service remains live, then briefly stop API writes to create and verify a cross-database-consistent backup before switching containers. Restart the old API if backup creation or verification fails, run an HTTPS readiness gate after switching, and roll back to the previous image if the new API does not become ready. The backup window causes temporary API downtime.
+- Build the new API image while the old service remains live, then briefly stop API writes to create and verify a cross-database-consistent backup before switching containers. Restart the old API if backup creation or verification fails, run an HTTPS readiness gate after switching, and attempt rollback to the previous image if container recreation or readiness fails. The backup window causes temporary API downtime.
 - Keep database migrations additive and backward-compatible within a release; require a verified backup and a rehearsed restore before any destructive migration. The update script does not automatically overwrite live data during rollback.
 - Never auto-update desktop/mobile binaries without platform signing, user consent, and release-channel controls.
 
