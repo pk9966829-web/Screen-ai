@@ -41,7 +41,7 @@ if [[ -z "$latest_backup" ]]; then
   echo "No backup archive was created; update aborted." >&2
   exit 1
 fi
-python verify_backup_vosi.py "$latest_backup"
+docker compose --profile backup run --rm --entrypoint python backup verify_backup_vosi.py "/backups/$(basename "$latest_backup")"
 
 echo "Switching API container to the new release."
 docker compose up -d --no-deps --no-build api
