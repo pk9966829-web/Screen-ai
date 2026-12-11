@@ -13,6 +13,8 @@ services:
       VOSI_SCREEN_DB_PATH: /data/screen_ai.db
       VOSI_ACCOUNT_UPLOAD_DIR: /data/account_uploads
       VOSI_CORS_ORIGINS: ${VOSI_CORS_ORIGINS}
+      # The account session belongs only in the worker process, never the API container.
+      VOSI_CLOUD_WORKER_ACCOUNT_TOKEN: ""
     volumes:
       - vosi_data:/data
     expose:
