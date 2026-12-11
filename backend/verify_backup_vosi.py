@@ -101,9 +101,10 @@ def verify_backup(archive_path: str | Path) -> dict:
         upload_directory_present = "vosi/account_uploads" in by_name or bool(upload_members)
         if manifest["account_uploads_included"] != upload_directory_present:
             raise ValueError("Backup upload contents do not match the manifest.")
-        allowed_prefixes = ("vosi/manifest.json", "vosi/databases/", "vosi/account_uploads/")
+        allowed_exact = {"vosi", "vosi/manifest.json", "vosi/databases", "vosi/account_uploads"}
+        allowed_prefixes = ("vosi/databases/", "vosi/account_uploads/")
         for name in by_name:
-            if name != "vosi" and not any(name == prefix or name.startswith(prefix) for prefix in allowed_prefixes):
+            if name not in allowed_exact and not name.startswith(allowed_prefixes):
                 raise ValueError("Backup archive contains unexpected files.")
 
         return {
