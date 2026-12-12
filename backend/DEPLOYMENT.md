@@ -46,6 +46,8 @@ The Compose profile reads the same `.env` file. Do not use the sample placeholde
    curl https://$VOSI_DOMAIN/health/ready
    ```
 
+For a detailed live DNS/TLS/readiness diagnostic, use `python check_production_endpoint.py --url https://$VOSI_DOMAIN` from an operator machine. For a controlled mailbox delivery test, run `docker compose exec api python test_smtp_delivery.py --send --to <mailbox-you-control>`; it sends one minimal email only after the explicit `--send` opt-in. Verify actual inbox delivery separately. See [Phase 13 final operations validation](../docs/PHASE13_FINAL_OPERATIONS_VALIDATION.md) for the isolated restore drill and physical Android/Windows checklists.
+
 ## Performance and resource baseline
 
 The API enforces a 16 MB maximum HTTP request body; the screen-image endpoint keeps its stricter 8 MB image limit. Run a repeatable health-path baseline after deployment and after infrastructure changes:
