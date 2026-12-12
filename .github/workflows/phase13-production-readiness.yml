@@ -53,7 +53,7 @@ jobs:
         run: python backend/validate_production_config.py
 
   android-validation:
-    name: Android unit and instrumentation APK compilation
+    name: Android unit tests and emulator instrumentation
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -79,6 +79,15 @@ jobs:
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
       - name: Run Android unit tests and compile app plus instrumentation test APK
         run: gradle -p android --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run activity smoke instrumentation test on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: gradle -p android --no-daemon :app:connectedDebugAndroidTest
 
   compose-validation:
     name: Production Docker Compose validation
