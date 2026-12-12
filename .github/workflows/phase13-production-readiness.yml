@@ -78,13 +78,26 @@ jobs:
           fi
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+      - name: Enable and verify KVM for the hosted emulator
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "This hosted runner has no /dev/kvm device; hardware-accelerated instrumentation cannot run."
+            exit 1
+          fi
+          sudo chmod 0666 /dev/kvm
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "The runner user still cannot read and write /dev/kvm."
+            id
+            ls -l /dev/kvm
+            exit 1
+          fi
+          id
+          ls -l /dev/kvm
       - name: Run Android unit tests and compile app plus instrumentation test APK
         run: gradle -p android --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run activity smoke instrumentation test on Android emulator
-        # GitHub-hosted runners may not expose KVM. Explicitly allow Android Emulator's
-        # documented TCG software CPU fallback instead of failing at -accel off.
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+        # Make KVM accessible to the hosted runner so the x86_64 emulator uses hardware
+        # acceleration instead of spending the boot window in software CPU emulation.
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -94,7 +107,18 @@ jobs:
           disable-animations: true
           emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
           boot-timeout: 900000
-          script: gradle -p android --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            adb devices -l
+            adb -s emulator-5554 shell getprop sys.boot_completed
+            gradle -p android --no-daemon :app:connectedDebugAndroidTest || {
+              echo "Instrumentation failed; collecting emulator and runner diagnostics."
+              adb devices -l || true
+              adb -s emulator-5554 shell getprop sys.boot_completed || true
+              adb -s emulator-5554 shell pm list packages || true
+              adb -s emulator-5554 shell pm list instrumentation || true
+              adb -s emulator-5554 logcat -d -t 3000 || true
+              exit 1
+            }
 
   compose-validation:
     name: Production Docker Compose validation
