@@ -1,5 +1,3 @@
-import smtplib
-
 import pytest
 
 import check_production_endpoint
