@@ -315,7 +315,7 @@ def _provider_candidates() -> list[dict[str, str]]:
     unique = []
     seen = set()
     for provider in providers:
-        identity = (provider["base_url"], provider["model"], provider["name"])
+        identity = (provider["base_url"].rstrip("/"), provider["model"])
         if identity not in seen:
             seen.add(identity)
             unique.append(provider)
