@@ -15,7 +15,7 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 
 ## 13.3 — Backup and disaster recovery
 - Use SQLite's online backup API, reject symlinks/special upload entries, verify each archive before publishing it atomically, enforce per-database/total backup size limits before copying, and apply restrictive file permissions. Run the backup job isolated with no network, a read-only data mount/root filesystem, and bounded CPU/memory/PIDs.
-- Verify archive paths, manifest declarations, secret-exclusion metadata, bounded sizes, and every SQLite integrity check before any restore. The verifier never extracts files or modifies live data.
+- Verify archive paths, manifest declarations, secret-exclusion metadata, bounded sizes, and every SQLite integrity check before any restore. The verifier never extracts files or modifies live data. Provide a separate restore utility that requires a new, nonexistent destination, stages the verified content, and publishes it only after copy completion; CI performs a seeded backup → verify → isolated restore drill and checks SQLite integrity plus upload recovery.
 - Treat backups as confidential because they contain account databases and user uploads even though deployment secret files are excluded. Document a starting 24-hour RPO / four-hour RTO planning target, encrypted off-host storage, 30-day retention, and require timed restore drills to measure actual recovery.
 
 ## 13.4 — Safe update and migration lifecycle
@@ -37,8 +37,8 @@ Phase 13 makes the existing deployment foundation safer to operate and more pred
 - Document graceful degradation: local/device features remain available when AI providers fail, and email/worker failures do not falsely report successful actions.
 
 ## 13.7 — Final production validation
-- Run full backend, desktop, frontend, Android, container, and security checks on the exact final commit.
-- Review deployment, monitoring, backup/restore, update, performance, and recovery evidence.
+- Run full backend, desktop, frontend, Android unit-test and instrumentation-APK compilation, container, and security checks on the exact final commit.
+- Provide opt-in live DNS/TLS/readiness and SMTP delivery diagnostics, and a documented physical Android/Windows validation runbook. Review deployment, monitoring, backup/restore, update, performance, and recovery evidence.
 - Clearly separate automated CI evidence from required real-device and real-domain operator checks.
 
 ## Completion rule
