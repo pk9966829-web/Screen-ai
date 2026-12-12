@@ -52,6 +52,25 @@ jobs:
           VOSI_CORS_ORIGINS: https://app.cherry-ci.invalid,tauri://localhost
         run: python backend/validate_production_config.py
 
+  android-validation:
+    name: Android unit and instrumentation APK compilation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Run Android unit tests and compile app plus instrumentation test APK
+        run: gradle -p android --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+
   compose-validation:
     name: Production Docker Compose validation
     runs-on: ubuntu-latest
