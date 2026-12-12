@@ -32,7 +32,7 @@ jobs:
       - name: Run deployment preflight and backup regression tests
         env:
           PYTHONPATH: backend
-        run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py backend/tests/test_benchmark_api.py backend/tests/test_phase13_6_fault_tolerance.py tests/test_operational_health.py tests/test_request_limits.py tests/test_companion_brain.py tests/test_cloud_worker.py
+        run: python -m pytest -q backend/tests/test_production_config.py backend/tests/test_backup_vosi.py backend/tests/test_benchmark_api.py backend/tests/test_phase13_6_fault_tolerance.py backend/tests/test_phase13_operational_diagnostics.py tests/test_operational_health.py tests/test_request_limits.py tests/test_companion_brain.py tests/test_cloud_worker.py
       - name: Exercise production preflight command with disposable CI values
         env:
           VOSI_MULTI_TENANT: "true"
@@ -115,7 +115,11 @@ jobs:
       - name: Build production API image
         working-directory: .
         run: docker build -f backend/Dockerfile -t cherry-ai-api:ci-2026-12-12 .
-      - name: Exercise isolated backup and verifier containers
+      - name: Seed disposable CI volume with recoverable test data
+        working-directory: backend
+        run: |
+          docker compose run --rm --no-deps --entrypoint python api -c "import os,sqlite3,pathlib; root=pathlib.Path('/data'); (root/'account_uploads').mkdir(parents=True,exist_ok=True); (root/'account_uploads'/'ci-restore-marker.txt').write_text('restore-check-only'); [(sqlite3.connect(root/name).execute('CREATE TABLE IF NOT EXISTS ci_restore_marker (value TEXT)').connection.close()) for name in ('vosi_agent.db','vosi_companion.sqlite3','screen_ai.db')]"
+      - name: Exercise isolated backup, verifier, and real restore drill
         working-directory: backend
         run: |
           mkdir -p backups
@@ -123,4 +127,7 @@ jobs:
           archive_name="$(basename "$(find backups -maxdepth 1 -type f -name 'vosi-backup-*.tar.gz' -print -quit)")"
           test -n "$archive_name"
           docker compose --profile backup run --rm --entrypoint python backup verify_backup_vosi.py "/backups/$archive_name"
+          docker compose --profile backup run --rm --entrypoint python backup restore_backup_vosi.py "/backups/$archive_name" --destination /tmp/cherry-restore-drill
+          docker compose --profile backup run --rm --entrypoint python backup -c "import pathlib,sqlite3; root=pathlib.Path('/tmp/cherry-restore-drill/data'); assert (root/'account_uploads'/'ci-restore-marker.txt').read_text()=='restore-check-only'; [(sqlite3.connect(root/'databases'/name).execute('PRAGMA integrity_check').fetchone()[0]=='ok') or (_ for _ in ()).throw(RuntimeError('restore DB integrity failed')) for name in ('agent.sqlite3','companion.sqlite3','screen.sqlite3')]; print('Isolated restore drill verified all three SQLite databases and upload marker.')"
           sudo rm -rf backups
+          docker compose down -v
