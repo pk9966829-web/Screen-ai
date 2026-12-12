@@ -49,7 +49,7 @@ Replace the recipient with a mailbox you control. The command verifies SMTP conn
 
 ## 4. Physical Android device validation
 
-Automated Android debug APK build is part of CI. A physical phone test is still necessary for OS permissions, battery policy, local networking, camera/microphone, notification behavior, and OEM restrictions.
+Android debug APK assembly and an activity-launch smoke instrumentation test on an Android emulator are part of CI. A physical phone test is still necessary for OS permissions, battery policy, local networking, camera/microphone, notification behavior, and OEM restrictions.
 
 On a trusted Windows machine with Android platform-tools and the signed/staging APK:
 
