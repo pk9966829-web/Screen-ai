@@ -107,18 +107,7 @@ jobs:
           disable-animations: true
           emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
           boot-timeout: 900000
-          script: |
-            adb devices -l
-            adb -s emulator-5554 shell getprop sys.boot_completed
-            gradle -p android --no-daemon :app:connectedDebugAndroidTest || {
-              echo "Instrumentation failed; collecting emulator and runner diagnostics."
-              adb devices -l || true
-              adb -s emulator-5554 shell getprop sys.boot_completed || true
-              adb -s emulator-5554 shell pm list packages || true
-              adb -s emulator-5554 shell pm list instrumentation || true
-              adb -s emulator-5554 logcat -d -t 3000 || true
-              exit 1
-            }
+          script: gradle -p android --no-daemon :app:connectedDebugAndroidTest || { echo "Instrumentation failed; collecting emulator and runner diagnostics."; adb devices -l || true; adb -s emulator-5554 shell getprop sys.boot_completed || true; adb -s emulator-5554 shell pm list packages || true; adb -s emulator-5554 shell pm list instrumentation || true; adb -s emulator-5554 logcat -d -t 3000 || true; exit 1; }
 
   compose-validation:
     name: Production Docker Compose validation
