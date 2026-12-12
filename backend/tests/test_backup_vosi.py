@@ -165,3 +165,56 @@ def test_backup_enforces_total_upload_size_before_publishing(tmp_path, monkeypat
     with pytest.raises(RuntimeError, match="remaining backup size limit"):
         backup_vosi.main()
     assert not list(output.glob("vosi-backup-*.tar.gz"))
+
+
+
+def test_isolated_restore_rehydrates_verified_backup_without_touching_live_data(tmp_path, monkeypatch):
+    import restore_backup_vosi
+
+    data = tmp_path / "data"
+    output = tmp_path / "backups"
+    uploads = data / "account_uploads"
+    uploads.mkdir(parents=True)
+    (uploads / "receipt.txt").write_text("upload-content", encoding="utf-8")
+    db_paths = {}
+    for name in ("agent", "companion", "screen"):
+        path = data / f"{name}.sqlite3"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE marker (value TEXT)")
+            db.execute("INSERT INTO marker VALUES (?)", (f"db-{name}",))
+        db_paths[name] = path
+
+    monkeypatch.setattr(backup_vosi, "DATA_DIR", data)
+    monkeypatch.setattr(backup_vosi, "OUTPUT_DIR", output)
+    monkeypatch.setattr(backup_vosi, "UPLOAD_DIR", uploads)
+    monkeypatch.setattr(backup_vosi, "DATABASES", db_paths)
+    assert backup_vosi.main() == 0
+    archive = next(output.glob("vosi-backup-*.tar.gz"))
+
+    live_sentinel = data / "live-sentinel.txt"
+    live_sentinel.write_text("must-not-be-overwritten", encoding="utf-8")
+    destination = tmp_path / "isolated-restore"
+    result = restore_backup_vosi.restore_to_new_directory(archive, destination)
+
+    assert result["live_data_modified"] is False
+    assert result["databases_verified"] == ["agent", "companion", "screen"]
+    assert (destination / "data" / "account_uploads" / "receipt.txt").read_text(encoding="utf-8") == "upload-content"
+    for name in db_paths:
+        restored = destination / "data" / "databases" / f"{name}.sqlite3"
+        with sqlite3.connect(restored) as db:
+            assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert db.execute("SELECT value FROM marker").fetchone()[0] == f"db-{name}"
+    assert live_sentinel.read_text(encoding="utf-8") == "must-not-be-overwritten"
+
+
+def test_isolated_restore_refuses_existing_destination(tmp_path):
+    import restore_backup_vosi
+
+    destination = tmp_path / "existing"
+    destination.mkdir()
+    sentinel = destination / "keep.txt"
+    sentinel.write_text("preserve", encoding="utf-8")
+    archive = tmp_path / "not-used.tar.gz"
+    with pytest.raises(ValueError, match="must not exist"):
+        restore_backup_vosi.restore_to_new_directory(archive, destination)
+    assert sentinel.read_text(encoding="utf-8") == "preserve"
