@@ -81,6 +81,10 @@ jobs:
       - name: Run Android unit tests and compile app plus instrumentation test APK
         run: gradle -p android --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run activity smoke instrumentation test on Android emulator
+        # GitHub-hosted runners may not expose KVM. Explicitly allow Android Emulator's
+        # documented TCG software CPU fallback instead of failing at -accel off.
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -89,7 +93,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
-          boot-timeout: 600000
+          boot-timeout: 900000
           script: gradle -p android --no-daemon :app:connectedDebugAndroidTest
 
   compose-validation:
