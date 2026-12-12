@@ -25,16 +25,18 @@ def _safe_member_name(name: str) -> PurePosixPath:
     path = PurePosixPath(name)
     if "\\" in name or path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "vosi":
         raise ValueError("Backup contains an unsafe archive path.")
-    if name != "vosi" and name != "vosi/manifest.json" and not any(name.startswith(prefix) for prefix in _ALLOWED_ROOTS - {"vosi/manifest.json"}):
+    allowed_exact = {"vosi", "vosi/manifest.json", "vosi/databases", "vosi/account_uploads"}
+    allowed_prefixes = ("vosi/databases/", "vosi/account_uploads/")
+    if name not in allowed_exact and not name.startswith(allowed_prefixes):
         raise ValueError("Backup contains an unsupported archive entry.")
     return path
 
 
 def restore_to_new_directory(archive_path: Path, destination: Path) -> dict:
-    archive_path = archive_path.resolve(strict=True)
     destination = destination.absolute()
     if destination.exists() or destination.is_symlink():
         raise ValueError("Restore destination must not exist; refusing to overwrite data.")
+    archive_path = Path(archive_path).resolve(strict=True)
     parent = destination.parent.resolve(strict=True)
     if not parent.is_dir():
         raise ValueError("Restore destination parent must be a directory.")
