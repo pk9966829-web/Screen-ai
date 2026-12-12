@@ -54,7 +54,8 @@ jobs:
 
   android-validation:
     name: Android unit tests and emulator instrumentation
-    runs-on: ubuntu-latest
+    # Pin to the stable 24.04 hosted image; Ubuntu 26.04 runner emulator boot failed.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +88,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          emulator-options: "-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data"
+          boot-timeout: 600000
           script: gradle -p android --no-daemon :app:connectedDebugAndroidTest
 
   compose-validation:
