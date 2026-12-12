@@ -18,9 +18,6 @@ from pathlib import Path, PurePosixPath
 
 from verify_backup_vosi import verify_backup
 
-_ALLOWED_ROOTS = {"vosi/manifest.json", "vosi/databases/", "vosi/account_uploads/"}
-
-
 def _safe_member_name(name: str) -> PurePosixPath:
     path = PurePosixPath(name)
     if "\\" in name or path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "vosi":
@@ -42,7 +39,10 @@ def restore_to_new_directory(archive_path: Path, destination: Path) -> dict:
         raise ValueError("Restore destination parent must be a directory.")
 
     verification = verify_backup(archive_path)
-    staging = Path(tempfile.mkdtemp(prefix=".cherry-restore-", dir=parent))
+    # Reserve the destination atomically so a concurrently created path cannot
+    # be replaced by the final rename. Its permissions keep staging private.
+    destination.mkdir(mode=0o700)
+    staging = Path(tempfile.mkdtemp(prefix=".cherry-restore-", dir=destination))
     try:
         data_root = staging / "data"
         data_root.mkdir(mode=0o700)
@@ -65,8 +65,9 @@ def restore_to_new_directory(archive_path: Path, destination: Path) -> dict:
                     shutil.copyfileobj(source, output, length=1024 * 1024)
                 os.chmod(target, 0o600)
         os.chmod(data_root, 0o700)
-        # Publish only after all files have been copied and independently verified.
-        os.replace(staging, destination)
+        # The destination was reserved with mkdir; publish its data subtree
+        # atomically only after the complete copy has succeeded.
+        os.replace(data_root, destination / "data")
         return {
             "destination": str(destination),
             "databases_verified": verification["databases_verified"],
@@ -75,6 +76,7 @@ def restore_to_new_directory(archive_path: Path, destination: Path) -> dict:
         }
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(destination, ignore_errors=True)
         raise
 
 
